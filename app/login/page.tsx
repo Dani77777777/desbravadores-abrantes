@@ -155,7 +155,10 @@ function LoginContent() {
               Enviámos um link de confirmação para{' '}
               <span className="break-all font-bold text-blue-950">{sentTo}</span>. Abre-o para ativar a tua conta.
             </p>
-            <p className="mt-2 text-sm text-stone-400">Não encontras? Espreita a pasta de spam.</p>
+            <p className="mt-2 text-sm text-stone-400">
+              O link é válido durante 1 hora. Depois disso a conta por confirmar é apagada e tens de te registar outra vez.
+            </p>
+            <p className="mt-1 text-sm text-stone-400">Não encontras? Espreita a pasta de spam.</p>
             <button
               type="button"
               onClick={() => { setSentTo(null); setIsSignUp(false) }}

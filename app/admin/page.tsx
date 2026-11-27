@@ -24,6 +24,7 @@ import { fetchGameSettings } from '@/utils/games'
 import { displayFont } from '@/components/landing/fonts'
 import { STORE_PRODUCT_COLUMNS } from '@/lib/store-economy'
 import { expireUnpaidStoreOrders } from '@/lib/store-maintenance'
+import { deleteExpiredUnconfirmedAccounts, listUnconfirmedAccounts, type UnconfirmedAccount } from '@/lib/unconfirmed-accounts'
 
 export default async function AdminPage({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
   const supabase = await createClient()
@@ -233,6 +234,14 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
     }
   }
 
+  // Contas por confirmar (só a coordenação real vê os emails). Primeiro apaga as que
+  // já expiraram, para a lista e o pg_cron dizerem o mesmo. null = migração por correr.
+  let unconfirmedAccounts: UnconfirmedAccount[] | null = null
+  if (activeTab === 'members' && isRealCoordenador) {
+    await deleteExpiredUnconfirmedAccounts()
+    unconfirmedAccounts = await listUnconfirmedAccounts()
+  }
+
   // Disponibilidade dos jogos (aba "Jogos")
   const gameSettings = activeTab === 'games' ? await fetchGameSettings(supabase) : null
 
@@ -392,6 +401,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
             clubMembers={clubMembers}
             sectionSuggestions={sectionSuggestions || []}
             events={events || []}
+            unconfirmedAccounts={unconfirmedAccounts || []}
           />
         )}
 

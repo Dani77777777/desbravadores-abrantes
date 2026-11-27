@@ -380,6 +380,7 @@ Não há ferramenta de migrações: cada `supabase-*.sql` na raiz é corrido à 
 42. `-points-rebalance`
 43. `-vana-quest-themes`
 44. `supabase-setup-vana-arca.sql` → `-game-analytics-vana-arca`
+45. `-unconfirmed-accounts`
 
 (`-x` = `supabase-migration-x.sql`.)
 </details>

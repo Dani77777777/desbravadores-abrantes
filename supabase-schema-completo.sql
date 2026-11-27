@@ -5,15 +5,15 @@
 -- Cria de raiz TODA a base de dados da plataforma num projeto Supabase novo e
 -- vazio: tipos, tabelas, vistas, funções/RPCs, triggers, índices, RLS,
 -- permissões (incluindo as permissões por coluna do anon), buckets (imagens e
--- comprovativos do Cofre) e as suas políticas, o trigger que cria o perfil no registo, as tabelas do
+-- comprovativos do Cofre) e as suas políticas, o trigger que cria o perfil na confirmação do email, as tabelas do
 -- Realtime e os dados iniciais dos jogos.
 --
 -- É o estado final de todas as migrações supabase-*.sql e supabase/migrations/*
--- do repositório (até 2026-11-21), aplicadas por ordem cronológica. Não inclui
+-- do repositório (até 2026-11-27), aplicadas por ordem cronológica. Não inclui
 -- os ficheiros supabase-teste-*.sql (dados de teste do VanaCoro).
 --
--- Conteúdo: 7 enums · 97 tabelas · 5 vistas · 133 funções · 27 triggers
---           60 índices · 165 políticas RLS (+ 9 no storage) · trigger de perfil em auth.users
+-- Conteúdo: 7 enums · 97 tabelas · 5 vistas · 136 funções · 27 triggers
+--           60 índices · 165 políticas RLS (+ 9 no storage) · 2 triggers de perfil em auth.users
 --           459 linhas de dados iniciais (definições, packs, versículos, perguntas)
 --
 -- COMO CORRER
@@ -15231,9 +15231,12 @@ ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public GRANT ALL ON TABLES 
 -- 2. AUTH: perfil criado no registo
 -- ===========================================================================
 
--- Cada conta nova em auth.users recebe logo um perfil 'desbravador' sem data de
--- nascimento. O /onboarding preenche a data (o trigger on_profile_lifecycle calcula
--- então a classe pela idade) e as contas familiares fazem upsert por cima.
+-- Cada conta em auth.users recebe um perfil 'desbravador' sem data de nascimento
+-- quando o email fica confirmado (logo no registo, se a conta já nasce confirmada).
+-- Contas por confirmar não têm perfil e são apagadas quando o link expira (secção
+-- "Contas por confirmar", mais abaixo). O /onboarding preenche a data (o trigger
+-- on_profile_lifecycle calcula então a classe pela idade) e as contas familiares
+-- fazem upsert por cima.
 -- Vinha do primeiro supabase-setup.sql (fev. 2026) e saiu do ficheiro na reescrita,
 -- mas o código conta com ele: sem isto um projeto novo não consegue criar perfis
 -- (profiles não tem política de INSERT, de propósito: ninguém se cria coordenador).
@@ -15262,10 +15265,95 @@ $$;
 
 REVOKE ALL ON FUNCTION public.handle_new_user() FROM PUBLIC, anon, authenticated;
 
+-- Conta que já nasce confirmada (famílias, contas criadas pelo admin do Supabase).
 DROP TRIGGER IF EXISTS on_auth_user_created ON auth.users;
 CREATE TRIGGER on_auth_user_created
   AFTER INSERT ON auth.users
-  FOR EACH ROW EXECUTE FUNCTION public.handle_new_user();
+  FOR EACH ROW
+  WHEN (NEW.email_confirmed_at IS NOT NULL)
+  EXECUTE FUNCTION public.handle_new_user();
+
+-- Registo normal: o perfil aparece quando a pessoa abre o link de confirmação.
+DROP TRIGGER IF EXISTS on_auth_user_confirmed ON auth.users;
+CREATE TRIGGER on_auth_user_confirmed
+  AFTER UPDATE OF email_confirmed_at ON auth.users
+  FOR EACH ROW
+  WHEN (OLD.email_confirmed_at IS NULL AND NEW.email_confirmed_at IS NOT NULL)
+  EXECUTE FUNCTION public.handle_new_user();
+
+-- Validade do link de confirmação (igual ao "Email OTP Expiration" do Supabase).
+CREATE OR REPLACE FUNCTION public.unconfirmed_account_ttl()
+RETURNS interval
+LANGUAGE sql IMMUTABLE SET search_path = public AS $$
+  SELECT interval '1 hour';
+$$;
+
+-- Contas por confirmar: apagar as que têm o link expirado
+-- Só contas de email que nunca foram confirmadas nem usadas para entrar. As
+-- salvaguardas de baixo nunca deviam falhar (sem confirmação não se entra), mas
+-- garantem que uma conta com cargo ou com onboarding feito nunca é apagada aqui.
+-- Cada conta é apagada à parte: se uma falhar, as outras seguem.
+CREATE OR REPLACE FUNCTION public.delete_expired_unconfirmed_accounts()
+RETURNS integer
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_id uuid;
+  v_deleted integer := 0;
+BEGIN
+  FOR v_id IN
+    SELECT u.id
+    FROM auth.users u
+    WHERE u.email_confirmed_at IS NULL
+      AND u.last_sign_in_at IS NULL
+      AND u.email IS NOT NULL
+      AND COALESCE(u.raw_app_meta_data->>'provider', 'email') = 'email'
+      AND COALESCE(u.confirmation_sent_at, u.created_at) < now() - public.unconfirmed_account_ttl()
+      AND NOT EXISTS (
+        SELECT 1 FROM public.profiles p
+        WHERE p.id = u.id
+          AND (p.role IS DISTINCT FROM 'desbravador' OR p.birth_date IS NOT NULL)
+      )
+  LOOP
+    BEGIN
+      DELETE FROM auth.users WHERE id = v_id;
+      v_deleted := v_deleted + 1;
+    EXCEPTION WHEN OTHERS THEN
+      RAISE WARNING 'delete_expired_unconfirmed_accounts: % não foi apagada (%)', v_id, SQLERRM;
+    END;
+  END LOOP;
+  RETURN v_deleted;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.delete_expired_unconfirmed_accounts() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.delete_expired_unconfirmed_accounts() TO service_role;
+
+-- Contas por confirmar: lista para Gestão → Membros (só o servidor chama)
+DROP FUNCTION IF EXISTS public.list_unconfirmed_accounts();
+CREATE FUNCTION public.list_unconfirmed_accounts()
+RETURNS TABLE (id uuid, email text, sent_at timestamptz, expires_at timestamptz)
+LANGUAGE sql STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT u.id,
+         u.email::text,
+         COALESCE(u.confirmation_sent_at, u.created_at),
+         COALESCE(u.confirmation_sent_at, u.created_at) + public.unconfirmed_account_ttl()
+  FROM auth.users u
+  WHERE u.email_confirmed_at IS NULL
+    AND u.last_sign_in_at IS NULL
+    AND u.email IS NOT NULL
+    AND COALESCE(u.raw_app_meta_data->>'provider', 'email') = 'email'
+  ORDER BY 4;
+$$;
+
+REVOKE ALL ON FUNCTION public.list_unconfirmed_accounts() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.list_unconfirmed_accounts() TO service_role;
+
 
 -- ===========================================================================
 -- 3. STORAGE
@@ -15426,3 +15514,9 @@ COMMIT;
 --
 -- SELECT cron.schedule('store-expire-unpaid-orders', '17 3 * * *',
 --                      'SELECT public.expire_unpaid_store_orders();');
+
+-- 5.4 Contas por confirmar (opcional). Gestão → Membros já apaga as expiradas ao
+--     abrir; com pg_cron corre também a cada 10 minutos:
+--
+-- SELECT cron.schedule('auth-delete-unconfirmed-accounts', '*/10 * * * *',
+--                      'SELECT public.delete_expired_unconfirmed_accounts();');

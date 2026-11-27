@@ -19,6 +19,8 @@ import { SectionSuggestions, type SectionSuggestion } from './SectionSuggestions
 import { GenderReview } from './GenderReview'
 import { ClubFamiliesPanel } from './ClubFamiliesPanel'
 import { InviteEventDialog } from './InviteEventDialog'
+import { UnconfirmedAccounts } from './UnconfirmedAccounts'
+import type { UnconfirmedAccount } from '@/lib/unconfirmed-accounts'
 import { SECTION_LABELS, helperLabel } from '@/utils/permissions'
 import { ROLE_LABELS, SECTION_DOT, SECTION_RING } from './member-constants'
 import { displayFont } from '@/components/landing/fonts'
@@ -33,6 +35,8 @@ interface MemberListProps {
   sectionSuggestions?: SectionSuggestion[]
   /** Eventos visíveis para a liderança (para os convites por email). */
   events?: any[]
+  /** Contas criadas no site por confirmar (só a coordenação real recebe linhas). */
+  unconfirmedAccounts?: UnconfirmedAccount[]
 }
 
 type SortKey = 'name' | 'xp' | 'gold' | 'recent'
@@ -70,7 +74,7 @@ function ageOf(birthDate: string | null | undefined): number | null {
 
 const levelOf = (xp: number) => Math.floor((xp || 0) / 1000) + 1
 
-export function MemberList({ members, currentUserRole, adminProfile, clubMembers = [], sectionSuggestions = [], events = [] }: MemberListProps) {
+export function MemberList({ members, currentUserRole, adminProfile, clubMembers = [], sectionSuggestions = [], events = [], unconfirmedAccounts = [] }: MemberListProps) {
   const canAssignHelpers = currentUserRole === 'coordenador' || currentUserRole === 'dirigente'
   const router = useRouter()
   const supabase = createClient()
@@ -277,6 +281,8 @@ export function MemberList({ members, currentUserRole, adminProfile, clubMembers
       {canAssignHelpers && (
         <HelperManager adminProfile={adminProfile} clubMembers={clubMembers} />
       )}
+
+      <UnconfirmedAccounts accounts={unconfirmedAccounts} />
 
       {currentUserRole === 'coordenador' && <SectionSuggestions suggestions={sectionSuggestions} />}
 
