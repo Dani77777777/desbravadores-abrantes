@@ -46,6 +46,7 @@ Trocar "Desbravadores (de) Abrantes", "DBV Abrantes" e "Abrantes" pelo nome do c
 | Embed dos inquéritos | `app/embed/inquerito/[id]/page.tsx` (109) |
 | Ecrã do Clube (logo e ranking) | `components/club-screen/LogoStage.tsx` (29), `components/club-screen/RankingBoard.tsx` (295) |
 | Imagem de partilha dos eventos | `components/events/EventShareDialog.tsx` (297, 373) |
+| Imagens da retrospetiva da época | `components/retrospective/RetroSlideView.tsx` (148) |
 | Relatório e Excel do Cofre (título, autor e nome do ficheiro) | `app/admin/cofre/relatorio/page.tsx` (71), `app/admin/cofre/exportar/route.ts` (39, 45, 152) |
 | Imagens de partilha e projetores dos jogos | `components/vana-camp/VanaCampVictoryCard.tsx` (144), `components/vana-coro/WinnersShare.tsx` (421), `components/vana-quest/PodiumShareCard.tsx` (181), `components/vana-words/ProjectorView.tsx` (551), `components/vana-words/WinnersShareCard.tsx` (166) |
 | Emails dos convites (remetente e texto) | `lib/email.ts` (`CLUB_NAME`, linha 13) |
@@ -68,6 +69,7 @@ O endereço público vem de `NEXT_PUBLIC_SITE_URL`, mas há sítios com o de Abr
 | `app/sitemap.ts` (4) | `baseUrl` |
 | `app/jogos/vana-trilha/como-jogar/page.tsx` (20) | URL por omissão |
 | `components/events/EventShareDialog.tsx` (40) | `SITE_URL` impresso na imagem de partilha |
+| `components/retrospective/RetroSlideView.tsx` (47) | `SITE_URL` impresso nas imagens da retrospetiva |
 | `components/vana-sketch/ProjectorView.tsx` (194) | "Entra em desbravadores-abrantes → Jogos" |
 | `components/vana-trilha/RunShareCard.tsx` (21) | só o comentário de exemplo |
 
@@ -94,8 +96,8 @@ O "dia do clube" (prémios diários, jogos a solo, rankings semanais, datas nos 
 Tem de ser mudado **no código e no SQL ao mesmo tempo**:
 
 - **Código:** trocar `Europe/Lisbon` por `Atlantic/Azores` em:
-  `app/admin/cofre/exportar/route.ts`, `app/admin/cofre/relatorio/page.tsx`, `app/admin/components/cofre/CofrePanel.tsx`, `app/admin/components/event-utils.ts`, `app/admin/vana-quest/page.tsx`, `app/jogos/page.tsx`, `app/points-history/page.tsx`, `components/events/EventShareDialog.tsx`, `components/landing/NextEventCard.tsx`, `components/perguntas/QuestionBoard.tsx`, `components/vana-arca/ArcaBoards.tsx`, `components/vana-arca/VanaArcaAdmin.tsx`, `components/vana-coro/QuestionQueueAdmin.tsx`, `components/vana-coro/WeeklyParticipation.tsx`, `lib/actions/daily-game-stats.ts`, `lib/email.ts`, `utils/event-rsvp.ts`, `utils/game-analytics.ts`, `utils/vana-arca.ts`, `utils/vana-codigo/day.ts`, `utils/vana-coro/schedule.ts`, `utils/vana-trilha.ts` (e os testes que o usem).
-- **SQL:** em `supabase-schema-completo.sql`, **antes de o correr**, trocar `Europe/Lisbon` por `Atlantic/Azores` em todo o ficheiro (18 linhas: `award_vantur_rewards`, `award_vana_sentinela_rewards`, `get_vana_sentinela_ranking`, `log_singleplayer_play`, `log_vana_sentinela_play`, `vana_codigo_day_start`, o valor por omissão de `vanatrilha_daily_runs.run_date`, no Cofre o valor por omissão de `club_cash_movements.occurred_on` e as funções `set_purchase_receiver`, `cofre_register`, `cofre_reverse` e `cofre_store_summary`, e no VanaArca `vanaarca_start_run` e `vanaarca_next_prize_at`).
+  `app/admin/cofre/exportar/route.ts`, `app/admin/cofre/relatorio/page.tsx`, `app/admin/components/cofre/CofrePanel.tsx`, `app/admin/components/event-utils.ts`, `app/admin/vana-quest/page.tsx`, `app/jogos/page.tsx`, `app/leaderboard/page.tsx`, `app/points-history/page.tsx`, `components/leaderboard/SeasonHistory.tsx`, `components/events/EventShareDialog.tsx`, `components/landing/NextEventCard.tsx`, `components/perguntas/QuestionBoard.tsx`, `components/vana-arca/ArcaBoards.tsx`, `components/vana-arca/VanaArcaAdmin.tsx`, `components/vana-coro/QuestionQueueAdmin.tsx`, `components/vana-coro/WeeklyParticipation.tsx`, `lib/actions/daily-game-stats.ts`, `lib/email.ts`, `utils/event-rsvp.ts`, `utils/game-analytics.ts`, `utils/ranking-seasons.ts`, `utils/vana-arca.ts`, `utils/vana-codigo/day.ts`, `utils/vana-coro/schedule.ts`, `utils/vana-trilha.ts` (e os testes que o usem).
+- **SQL:** em `supabase-schema-completo.sql`, **antes de o correr**, trocar `Europe/Lisbon` por `Atlantic/Azores` em todo o ficheiro (23 linhas: `award_vantur_rewards`, `award_vana_sentinela_rewards`, `get_vana_sentinela_ranking`, `log_singleplayer_play`, `log_vana_sentinela_play`, `vana_codigo_day_start`, o valor por omissão de `vanatrilha_daily_runs.run_date`, no Cofre o valor por omissão de `club_cash_movements.occurred_on` e as funções `set_purchase_receiver`, `cofre_register`, `cofre_reverse` e `cofre_store_summary`, no VanaArca `vanaarca_start_run` e `vanaarca_next_prize_at`, e nas épocas do ranking a data do primeiro reset, `ranking_season_highlights` e `ranking_close_season_internal`).
 
 Comando para fazer as duas coisas de uma vez (Git Bash):
 ```bash

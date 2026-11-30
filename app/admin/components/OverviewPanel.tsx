@@ -130,7 +130,9 @@ export function OverviewPanel({
 
   // ── Top XP ─────────────────────────────────────────────────────────────────
   // Como no ranking: sem contas de teste nem contas só com email.
-  const topPerformers = scouts.filter(m => !isHiddenFromRanking(m.full_name)).sort((a, b) => (b.total_xp || 0) - (a.total_xp || 0)).slice(0, 5)
+  // Como o Ranking XP: XP da época (season_xp; antes da migração das épocas, o XP total).
+  const seasonXp = (m: any): number => m.season_xp ?? m.total_xp ?? 0
+  const topPerformers = scouts.filter(m => !isHiddenFromRanking(m.full_name)).sort((a, b) => seasonXp(b) - seasonXp(a)).slice(0, 5)
 
   // ── Loja ───────────────────────────────────────────────────────────────────
   const pendingOrders = purchases.filter(p => p.status === 'pending')
@@ -425,7 +427,7 @@ export function OverviewPanel({
           )}
         </Panel>
 
-        <Panel icon={Trophy} iconClass="bg-yellow-500" title="Melhores XP" action={<PanelLink href="/leaderboard">Ranking</PanelLink>}>
+        <Panel icon={Trophy} iconClass="bg-yellow-500" title="Melhores XP da época" action={<PanelLink href="/leaderboard">Ranking</PanelLink>}>
           <ol className="space-y-3">
             {topPerformers.map((m, idx) => (
               <li key={m.id} className="flex items-center gap-3">
@@ -437,10 +439,10 @@ export function OverviewPanel({
                 <div className="min-w-0 flex-1">
                   <div className="mb-1 flex items-center justify-between">
                     <span className="truncate pr-2 text-sm font-bold text-blue-950">{m.full_name}</span>
-                    <span className="shrink-0 text-xs font-extrabold text-indigo-600">{(m.total_xp || 0).toLocaleString('pt-PT')}</span>
+                    <span className="shrink-0 text-xs font-extrabold text-indigo-600">{seasonXp(m).toLocaleString('pt-PT')}</span>
                   </div>
                   <div className="h-1.5 w-full overflow-hidden rounded-full bg-stone-100">
-                    <div className="h-full rounded-full bg-gradient-to-r from-indigo-400 to-violet-500" style={{ width: `${((m.total_xp || 0) / (topPerformers[0]?.total_xp || 1)) * 100}%` }} />
+                    <div className="h-full rounded-full bg-gradient-to-r from-indigo-400 to-violet-500" style={{ width: `${(seasonXp(m) / (seasonXp(topPerformers[0] ?? {}) || 1)) * 100}%` }} />
                   </div>
                 </div>
               </li>

@@ -17,8 +17,11 @@ import { ANALYTICS_PERIODS, buildGameAnalytics, lastDays, type AnalyticsPeriod, 
 import { lisbonDateString } from '@/utils/vana-codigo/day'
 import { ToolsPanel } from './components/ToolsPanel'
 import { CofrePanel } from './components/cofre/CofrePanel'
+import { SeasonsPanel } from './components/SeasonsPanel'
+import { RetrospectivePanel } from './components/RetrospectivePanel'
+import { processRankingSeasonReset } from '@/lib/ranking-seasons-server'
 import type { CashMovement, HolderBalance } from '@/lib/cofre'
-import { Users, ListChecks, Megaphone, MessageSquare, LayoutDashboard, CalendarDays, ShoppingBag, QrCode, Gamepad2, ClipboardList, ScrollText, Wrench, Vault } from 'lucide-react'
+import { Users, ListChecks, Megaphone, MessageSquare, LayoutDashboard, CalendarDays, ShoppingBag, QrCode, Gamepad2, ClipboardList, ScrollText, Wrench, Vault, CalendarClock, Sparkles } from 'lucide-react'
 import { effectiveRole, effectiveLeadershipSection, isHelper, helperLabel } from '@/utils/permissions'
 import { fetchGameSettings } from '@/utils/games'
 import { displayFont } from '@/components/landing/fonts'
@@ -49,6 +52,9 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
   if (!profile || (effRole !== 'coordenador' && effRole !== 'dirigente')) {
     redirect('/')
   }
+
+  // Sem pg_cron, abrir a Gestão também fecha a época do ranking quando chega a hora.
+  await processRankingSeasonReset()
 
   // Fetch members (coordenador sees all, dirigente sees their LEADERSHIP section)
   let membersQuery = supabase.from('profiles').select('*').order('full_name')
@@ -205,7 +211,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
   // Auditoria e Loja: só coordenadores REAIS (ajudantes de coordenação não se auditam
   // a si próprios nem mexem em pagamentos, preços e chaves).
   const isRealCoordenador = profile.role === 'coordenador'
-  if ((activeTab === 'audit' || activeTab === 'store' || activeTab === 'cofre') && !isRealCoordenador) {
+  if (['audit', 'store', 'cofre', 'epocas', 'retrospetiva'].includes(activeTab) && !isRealCoordenador) {
     redirect(`/admin?tab=${defaultTab}`)
   }
 
@@ -349,6 +355,8 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
             { id: 'tools', label: 'Ferramentas', icon: Wrench, coordOnly: false, count: 0, countColor: 'blue' },
             { id: 'store', label: 'Loja', icon: ShoppingBag, coordOnly: true, realCoordOnly: true, count: purchases?.filter(p => p.status === 'pending').length || 0, countColor: 'orange' },
             { id: 'cofre', label: 'Cofre', icon: Vault, coordOnly: true, realCoordOnly: true, count: 0, countColor: 'blue' },
+            { id: 'epocas', label: 'Épocas', icon: CalendarClock, coordOnly: true, realCoordOnly: true, count: 0, countColor: 'blue' },
+            { id: 'retrospetiva', label: 'Retrospetiva', icon: Sparkles, coordOnly: true, realCoordOnly: true, count: 0, countColor: 'blue' },
             { id: 'audit', label: 'Auditoria', icon: ScrollText, coordOnly: true, realCoordOnly: true, count: 0, countColor: 'blue' }
           ] as { id: string, label: string, icon: any, coordOnly: boolean, realCoordOnly?: boolean, count: number, countColor: string, href?: string }[])
             .filter(tab => (!tab.coordOnly || isCoordenador) && (!tab.realCoordOnly || isRealCoordenador))
@@ -468,6 +476,10 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
 
         {/* Tools tab */}
         {activeTab === 'tools' && <ToolsPanel />}
+
+        {/* Épocas do ranking e retrospetiva (só coordenação real) */}
+        {activeTab === 'epocas' && isRealCoordenador && <SeasonsPanel />}
+        {activeTab === 'retrospetiva' && isRealCoordenador && <RetrospectivePanel />}
 
         {/* Audit tab */}
         {activeTab === 'audit' && isRealCoordenador && (

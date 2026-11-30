@@ -16,7 +16,7 @@ import { useRouter } from 'next/navigation'
 import { LOCKED_CATEGORIES, MovementCorrectionDialog, type MovementCorrection } from './MovementCorrectionDialog'
 import { SECTION_LABELS, helperLabel } from '@/utils/permissions'
 import { ROLE_LABELS } from './member-constants'
-import { PointsResetCard } from './PointsResetCard'
+import { LegacyPointsSeasons } from './LegacyPointsSeasons'
 
 const PAGE_SIZE = 50
 const LARGE_THRESHOLD = 500
@@ -501,7 +501,7 @@ export function AuditPanel({ members }: { members: any[] }) {
         )}
       </div>
 
-      <PointsResetCard onDone={() => { setPage(0); setOverviewKey((k) => k + 1) }} />
+      <LegacyPointsSeasons />
 
       <MovementCorrectionDialog
         target={correction}
