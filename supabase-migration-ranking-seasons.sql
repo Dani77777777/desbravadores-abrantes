@@ -34,8 +34,20 @@
 -- Requer: supabase-migration-ranking-hide-tests.sql e
 --         supabase-migration-points-security-audit.sql (já corridos).
 -- Corre este ficheiro inteiro no SQL Editor do Supabase. É idempotente.
--- Para desfazer: supabase-migration-ranking-seasons-revert.sql.
+-- Para desfazer: supabase-migration-ranking-seasons-revert.sql (depois do -gold-revert, se o
+-- supabase-migration-ranking-seasons-gold.sql já tiver sido corrido).
 -- ============================================
+
+
+-- 0. Se o Gold da época já existe, este ficheiro já não deve ser corrido sozinho:
+--    voltava a pôr as funções na versão sem Gold da época. Corre o -gold.
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM information_schema.columns
+              WHERE table_schema = 'public' AND table_name = 'profiles' AND column_name = 'season_gold') THEN
+    RAISE EXCEPTION 'Já correste supabase-migration-ranking-seasons-gold.sql: não voltes a correr este ficheiro (corre o -gold, que já inclui tudo o que mudou).';
+  END IF;
+END $$;
 
 
 -- 1. DEFINIÇÕES (uma linha) ------------------------------------------------------

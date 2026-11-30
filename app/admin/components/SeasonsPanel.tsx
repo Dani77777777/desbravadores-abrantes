@@ -32,6 +32,7 @@ type PreviewRow = {
   role: string
   section: string | null
   season_xp: number
+  season_gold: number
   gold: number
   score: number
   rank_global: number
@@ -169,8 +170,9 @@ export function SeasonsPanel() {
               Próximo reset: <strong>{formatLisbonDateTime(settings.next_reset_at)}</strong> <span className="text-slate-400">(hora de Lisboa)</span>
             </p>
             <p className="pt-1 text-xs text-slate-500">
-              No reset, a classificação final e os destaques ficam guardados no histórico e o XP da época de todos volta a 0.
-              O XP total, os níveis, o Gold e as compras não mudam.
+              No reset, a classificação final e os destaques ficam guardados no histórico, e o XP e o Gold da época de todos
+              voltam a 0 (Top Global, Ranking XP e Ranking Gold). O XP total, os níveis, o saldo de Gold para a loja e as compras não mudam.
+              O Gold da época conta tudo o que entra e sai (ganhos, loja, transferências), por isso pode ficar negativo.
             </p>
           </div>
           <Button variant="outline" size="sm" onClick={openEdit} className="shrink-0">
@@ -271,8 +273,8 @@ export function SeasonsPanel() {
                 <p>Normalmente não é preciso: a época fecha sozinha a {formatLisbonDateTime(settings.next_reset_at)}.</p>
                 <ul className="list-disc space-y-1 pl-5">
                   <li>A classificação final e os destaques da Época {year} ficam guardados no histórico.</li>
-                  <li>O XP da época de todos volta a 0 (Top Global e Ranking XP).</li>
-                  <li>O XP total, os níveis, o Gold e as compras <strong>não mudam</strong>.</li>
+                  <li>O XP e o Gold da época de todos voltam a 0 (Top Global, Ranking XP e Ranking Gold).</li>
+                  <li>O XP total, os níveis, o saldo de Gold para a loja e as compras <strong>não mudam</strong>.</li>
                   <li>A Época {year + 1} começa já e fecha a 1 de janeiro de {year + 2} às 00:00.</li>
                 </ul>
                 <p>Não há botão para desfazer.</p>
@@ -326,7 +328,7 @@ function PreviewBody({ preview }: { preview: Preview }) {
               <th className="px-3 py-2 text-left">#</th>
               <th className="px-3 py-2 text-left">Membro</th>
               <th className="px-3 py-2 text-right">XP época</th>
-              <th className="hidden px-3 py-2 text-right sm:table-cell">Gold</th>
+              <th className="hidden px-3 py-2 text-right sm:table-cell">Gold época</th>
               <th className="px-3 py-2 text-right">Top Global</th>
             </tr>
           </thead>
@@ -347,7 +349,7 @@ function PreviewBody({ preview }: { preview: Preview }) {
                   </div>
                 </td>
                 <td className="px-3 py-2 text-right tabular-nums">{nf.format(r.season_xp)}</td>
-                <td className="hidden px-3 py-2 text-right tabular-nums sm:table-cell">{nf.format(r.gold)}</td>
+                <td className="hidden px-3 py-2 text-right tabular-nums sm:table-cell">{nf.format(r.season_gold ?? r.gold)}</td>
                 <td className="px-3 py-2 text-right font-semibold tabular-nums">{nf.format(r.score)}</td>
               </tr>
             ))}

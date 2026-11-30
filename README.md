@@ -74,8 +74,8 @@ Plataforma *mobile-first* de gamificação e gestão do **Clube de Desbravadores
 - Cada membro usa cada código uma vez; limite global opcional. Entrada pela câmara (`/codes/[code]`) ou escrevendo o código no Painel. Os pontos são dados só pelo servidor.
 
 ### Leaderboard e loja
-- **Ranking** público (`/leaderboard`) por **XP da época** (`profiles.season_xp`); os ajudantes continuam no ranking. Contas com "teste" no nome ou que ainda só têm o email ficam de fora (`is_hidden_from_ranking`), mas aparecem nos Membros do admin. Top Global = XP da época + Gold; Ranking Gold = Gold.
-- **Épocas anuais:** a 1 de janeiro às 00:00 (Lisboa) a época fecha sozinha (pg_cron a cada 5 min; sem pg_cron, abrir o Ranking ou a Gestão faz o mesmo). A classificação final e os destaques ficam em `ranking_seasons` / `ranking_season_history` e o XP da época volta a 0. **O XP total (níveis, loja) e o Gold nunca mudam** e nada é escrito no `points_log`. O separador **Histórico** do Ranking mostra o pódio e a lista de cada época fechada.
+- **Ranking** público (`/leaderboard`) por **XP da época** (`profiles.season_xp`); os ajudantes continuam no ranking. Contas com "teste" no nome ou que ainda só têm o email ficam de fora (`is_hidden_from_ranking`), mas aparecem nos Membros do admin. Top Global = XP da época + Gold da época; Ranking Gold = Gold da época (`season_gold`: todo o Gold que entrou e saiu na época — ganhos, loja, transferências, heranças — por isso pode ficar negativo). O saldo de Gold para a loja não muda.
+- **Épocas anuais:** a 1 de janeiro às 00:00 (Lisboa) a época fecha sozinha (pg_cron a cada 5 min; sem pg_cron, abrir o Ranking ou a Gestão faz o mesmo). A classificação final (XP da época, Gold da época e Global) e os destaques ficam em `ranking_seasons` / `ranking_season_history` e o XP e o Gold da época voltam a 0. **O XP total (níveis, loja) e o saldo de Gold nunca mudam** e nada é escrito no `points_log`. O separador **Histórico** do Ranking mostra o pódio e a lista de cada época fechada.
 - Gestão → **Épocas** (coordenação real): data do próximo reset, pré-visualização e fecho manual com "RESETAR". Gestão → **Retrospetiva**: imagens PNG da época (1080×1350 e 1080×1920, em carrossel, com opção de esconder as fotos).
 - **Loja** (`/shop`, pública):
   - preços fixos em euros e o **Gold dá desconto** a uma taxa dinâmica (quanto mais Gold em circulação, mais caro fica o desconto), até um máximo por artigo;
@@ -384,6 +384,7 @@ Não há ferramenta de migrações: cada `supabase-*.sql` na raiz é corrido à 
 44. `supabase-setup-vana-arca.sql` → `-game-analytics-vana-arca`
 45. `-unconfirmed-accounts`
 46. `-ranking-seasons` (para desfazer: `-ranking-seasons-revert`, que apaga o histórico das épocas)
+47. `-ranking-seasons-gold` (para desfazer: `-ranking-seasons-gold-revert`, antes do revert do 46)
 
 (`-x` = `supabase-migration-x.sql`.)
 </details>

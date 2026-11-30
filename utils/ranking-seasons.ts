@@ -62,7 +62,10 @@ export type HighlightPerson = {
 
 export type HighlightTopEntry = HighlightPerson & {
   season_xp: number
+  /** Gold da época (todo o Gold que entrou e saiu na época). */
   gold: number
+  /** Saldo de Gold no fim (só nos destaques gerados depois do Gold da época). */
+  balance?: number
   score: number
   rank: number
 }
@@ -193,10 +196,13 @@ export function buildAwards(h: SeasonHighlights): RetroAward[] {
   return awards
 }
 
+/** Mínimo de partidas de quem jogou mais para o jogo ter destaque (evita "VanaCamp · 1 partida"). */
+export const MIN_GAME_AWARD_PLAYS = 5
+
 /** Quem jogou mais em cada jogo, do jogo com mais partidas para o com menos. */
 export function buildGameAwards(h: SeasonHighlights): RetroAward[] {
   return (h.games ?? [])
-    .filter((g) => g.plays > 0 && g.top && g.top.count > 0)
+    .filter((g) => g.plays > 0 && g.top && g.top.count >= MIN_GAME_AWARD_PLAYS)
     .map((g) => ({
       key: `game-${g.game_id}`,
       title: g.label,

@@ -26,7 +26,10 @@ const SECTION_LABELS = {
 
 export type RankingType = 'xp' | 'gold' | 'combined'
 
-/** Uma linha do ranking. `season_xp` = XP da época (é o que conta no Ranking XP e no Top Global). */
+/**
+ * Uma linha do ranking. Tudo da época: `season_xp` (Ranking XP), `season_gold` (Ranking Gold:
+ * todo o Gold que entrou e saiu na época, pode ser negativo) e `combined_score` (Top Global = os dois).
+ */
 export type RankingRow = {
   id: string
   full_name: string | null
@@ -34,7 +37,7 @@ export type RankingRow = {
   section: string | null
   role: 'desbravador' | 'dirigente' | 'coordenador' | string
   season_xp: number
-  current_gold: number
+  season_gold: number
   combined_score: number
   is_invested: boolean
 }
@@ -58,7 +61,7 @@ export const delay = (ms: number) => ({ '--d': `${ms}ms` }) as CSSProperties
 const REVEAL_MS = [1500, 850, 250]
 
 export function scoreOf(member: RankingRow, type: RankingType) {
-  return type === 'xp' ? member.season_xp : type === 'gold' ? member.current_gold : member.combined_score
+  return type === 'xp' ? member.season_xp : type === 'gold' ? member.season_gold : member.combined_score
 }
 
 /** Ordena para um ranking (empate: ordem alfabética, para ser estável). */

@@ -70,11 +70,13 @@ test('carrossel: divide os cartões pelo formato', () => {
   ])
 })
 
-test('jogos ordenados como vêm (mais partidas primeiro) e sem jogos vazios', () => {
+test('jogos: só com 5 ou mais partidas de quem jogou mais', () => {
   const h: SeasonHighlights = {
     games: [
       { game_id: 'a', label: 'A', kind: 'solo', plays: 9, players: 2, top: { ...p('Ana'), count: 5 } },
       { game_id: 'b', label: 'B', kind: 'live', plays: 0, players: 0, top: { ...p('Ana'), count: 0 } },
+      { game_id: 'camp', label: 'VanaCamp', kind: 'live', plays: 1, players: 1, top: { ...p('Ana'), count: 1 } },
+      { game_id: 'espada', label: 'VanaEspada', kind: 'live', plays: 12, players: 6, top: { ...p('Rui'), count: 4 } },
     ],
   }
   expect(buildGameAwards(h).map((a) => a.title)).toEqual(['A'])

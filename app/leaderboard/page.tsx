@@ -23,6 +23,8 @@ type LeaderboardViewRow = {
   is_invested: boolean
   /** XP da época (só existe depois de supabase-migration-ranking-seasons.sql). */
   season_xp?: number
+  /** Gold da época (só existe depois de supabase-migration-ranking-seasons-gold.sql). */
+  season_gold?: number
 }
 
 async function getLeaderboardData(): Promise<RankingRow[]> {
@@ -35,10 +37,11 @@ async function getLeaderboardData(): Promise<RankingRow[]> {
     console.error('Error fetching leaderboard:', error)
     return []
   }
-  // Antes da migração das épocas, o ranking usa o XP total (como antes).
+  // Antes das migrações das épocas, o ranking usa o XP total e o saldo de Gold (como antes).
   return ((data || []) as LeaderboardViewRow[]).map((m) => ({
     ...m,
     season_xp: m.season_xp ?? m.total_xp,
+    season_gold: m.season_gold ?? m.current_gold,
   }))
 }
 
@@ -132,7 +135,7 @@ export default async function LeaderboardPage() {
             </p>
             {seasonSettings && (
               <p className="lp-rise mx-auto mt-3 max-w-md text-sm text-blue-200/70" style={delay(250)}>
-                Época {seasonSettings.current_year} · o XP da época volta a 0 a{' '}
+                Época {seasonSettings.current_year} · o XP e o Gold da época voltam a 0 a{' '}
                 {lisbonDateTime.format(new Date(seasonSettings.next_reset_at))}
               </p>
             )}

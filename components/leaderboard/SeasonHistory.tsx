@@ -1,7 +1,7 @@
 'use client'
 
 import { useState } from 'react'
-import { History, Star, Trophy } from 'lucide-react'
+import { Coins, History, Star, Trophy } from 'lucide-react'
 import { Podium, RankList, sortRanking, type RankingRow, type RankingType } from './RankingParts'
 
 type Season = { year: number; members_count: number; ended_at: string }
@@ -19,7 +19,7 @@ export function SeasonHistory({
   userId?: string
 }) {
   const [year, setYear] = useState<number | null>(seasons[0]?.year ?? null)
-  const [type, setType] = useState<Extract<RankingType, 'combined' | 'xp'>>('combined')
+  const [type, setType] = useState<RankingType>('combined')
 
   if (seasons.length === 0 || year === null) {
     return (
@@ -59,9 +59,10 @@ export function SeasonHistory({
 
         <div role="radiogroup" aria-label="Ranking" className="inline-flex gap-1 rounded-full bg-white/[0.07] p-1 ring-1 ring-inset ring-white/10">
           {([
-            { value: 'combined', label: 'Top Global', icon: Star },
-            { value: 'xp', label: 'XP da época', icon: Trophy },
-          ] as const).map(({ value, label, icon: Icon }) => (
+            { value: 'combined', label: 'Top Global', short: 'Global', icon: Star },
+            { value: 'xp', label: 'XP da época', short: 'XP', icon: Trophy },
+            { value: 'gold', label: 'Gold da época', short: 'Gold', icon: Coins },
+          ] as const).map(({ value, label, short, icon: Icon }) => (
             <button
               key={value}
               type="button"
@@ -72,7 +73,9 @@ export function SeasonHistory({
                 type === value ? 'bg-white text-blue-950' : 'text-blue-100/70 hover:text-white'
               }`}
             >
-              <Icon className="h-3.5 w-3.5" /> {label}
+              <Icon className="h-3.5 w-3.5" />
+              <span className="sm:hidden">{short}</span>
+              <span className="hidden sm:inline">{label}</span>
             </button>
           ))}
         </div>

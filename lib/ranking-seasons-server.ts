@@ -32,7 +32,7 @@ export type SeasonSummary = {
 
 export type SeasonHistory = {
   seasons: SeasonSummary[]
-  /** Linhas por ano, já no formato do ranking (season_xp = XP da época, combined_score = Top Global). */
+  /** Linhas por ano, já no formato do ranking (XP e Gold da época, combined_score = Top Global). */
   rows: Record<number, RankingRow[]>
 }
 
@@ -44,6 +44,7 @@ type HistoryRow = {
   role: string
   section: string | null
   season_xp: number
+  season_gold?: number
   gold: number
   score: number
   rank_global: number
@@ -65,7 +66,7 @@ export async function loadSeasonHistory(
     for (let page = 0; page < 20; page++) {
       const { data, error: e } = await supabase
         .from('ranking_season_history')
-        .select('year, user_id, full_name, avatar_url, role, section, season_xp, gold, score, rank_global')
+        .select('*')
         .order('year', { ascending: false })
         .order('rank_global', { ascending: true })
         .order('full_name', { ascending: true })
@@ -82,7 +83,8 @@ export async function loadSeasonHistory(
         section: r.section,
         role: r.role,
         season_xp: r.season_xp,
-        current_gold: r.gold,
+        // Antes da migração do Gold da época, o retrato só tinha o saldo.
+        season_gold: r.season_gold ?? r.gold,
         combined_score: r.score,
         is_invested: false,
       })
