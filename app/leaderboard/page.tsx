@@ -148,14 +148,15 @@ export default async function LeaderboardPage() {
 
           <Tabs defaultValue="combined" className="mt-10 w-full">
             <div className="lp-rise flex justify-center" style={delay(350)}>
-              <TabsList className="h-auto flex-wrap justify-center gap-1 rounded-full bg-white/[0.07] p-1.5 ring-1 ring-inset ring-white/10 group-data-[orientation=horizontal]/tabs:h-auto">
+              <TabsList className="h-auto justify-center gap-0.5 rounded-full sm:gap-1 bg-white/[0.07] p-1.5 ring-1 ring-inset ring-white/10 group-data-[orientation=horizontal]/tabs:h-auto">
                 {triggers.map(({ value, label, short, icon: Icon }) => (
                   <TabsTrigger
                     key={value}
                     value={value}
-                    className="cursor-pointer gap-2 rounded-full px-4 py-2.5 font-bold text-blue-100/80 hover:text-white data-[state=active]:bg-yellow-400 data-[state=active]:text-blue-950 data-[state=active]:shadow-lg sm:px-6"
+                    className="cursor-pointer gap-2 rounded-full px-3.5 py-2.5 text-sm font-bold sm:text-base text-blue-100/80 hover:text-white data-[state=active]:bg-yellow-400 data-[state=active]:text-blue-950 data-[state=active]:shadow-lg sm:px-6"
                   >
-                    <Icon className="h-4 w-4" />
+                    {/* No telemóvel, com o Histórico, os ícones não cabem numa linha */}
+                    <Icon className={`h-4 w-4 ${triggers.length > 3 ? 'hidden sm:block' : ''}`} />
                     <span className="sm:hidden">{short}</span>
                     <span className="hidden sm:inline">{label}</span>
                   </TabsTrigger>
