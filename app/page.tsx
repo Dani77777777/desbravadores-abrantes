@@ -320,7 +320,9 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
           {/* Tenda e boleias da próxima saída (só aparece depois de a liderança publicar) */}
           <TripAssignments rows={(tripRows || []) as TripAssignmentRow[]} userId={user.id} displayClass={D} />
 
-          {weeklyQuestion && <WeeklyQuestionCard question={weeklyQuestion} displayClass={D} />}
+          {weeklyQuestion && (
+            <WeeklyQuestionCard question={weeklyQuestion.question} othersToAnswer={weeklyQuestion.othersToAnswer} displayClass={D} />
+          )}
 
           <div className="grid grid-cols-1 gap-8 lg:grid-cols-2">
             {/* Avisos */}

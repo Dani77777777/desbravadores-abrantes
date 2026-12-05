@@ -5,11 +5,13 @@ import {
   NORMAL_RHYTHM,
   TURBO_RHYTHM,
   closingFor,
+  hasPendingQuestions,
   isQuestionOpen,
   lisbonAt,
   nextOpening,
   questionStatus,
   scheduleQueue,
+  scheduleReopen,
 } from './schedule'
 
 describe('lisbonAt', () => {
@@ -100,5 +102,44 @@ describe('questionStatus', () => {
 describe('closingFor', () => {
   test('7 dias depois, às 18:00 de Lisboa', () => {
     expect(closingFor(new Date('2026-10-20T17:00:00Z'), 7).toISOString()).toBe('2026-10-27T18:00:00.000Z')
+  })
+})
+
+describe('reabrir as que têm poucas pessoas', () => {
+  const now = new Date('2026-12-05T20:00:00Z')
+  const base = { opens_at: null, closes_at: null, review_status: 'pending', used_at: null }
+  const closed = { ...base, opens_at: '2026-11-22T18:00:00Z', closes_at: '2026-11-29T18:00:00Z' }
+
+  test('hasPendingQuestions: só fila, agendadas e abertas contam', () => {
+    expect(hasPendingQuestions([closed, { ...closed, review_status: 'ready' }], now)).toBe(false)
+    expect(hasPendingQuestions([closed, base], now)).toBe(true)
+    expect(hasPendingQuestions([closed, { ...base, opens_at: '2026-12-10T18:00:00Z', closes_at: '2026-12-17T18:00:00Z' }], now)).toBe(true)
+    expect(hasPendingQuestions([{ ...base, opens_at: '2026-12-01T18:00:00Z', closes_at: '2026-12-08T18:00:00Z' }], now)).toBe(true)
+  })
+
+  test('até 10: abrem todas já, com o mesmo fecho', () => {
+    const slots = scheduleReopen(
+      [
+        { id: 'a', respondents: 8, closes_at: '2026-11-29T18:00:00Z' },
+        { id: 'b', respondents: 11, closes_at: '2026-11-22T18:00:00Z' },
+      ],
+      7,
+      now,
+    )
+    expect(slots).toEqual([
+      { id: 'b', opens_at: now.toISOString(), closes_at: '2026-12-12T18:00:00.000Z' },
+      { id: 'a', opens_at: now.toISOString(), closes_at: '2026-12-12T18:00:00.000Z' },
+    ])
+  })
+
+  test('mais de 10: lotes seguidos, cada um quando o anterior fecha', () => {
+    const candidates = Array.from({ length: 23 }, (_, i) => ({ id: `q${String(i).padStart(2, '0')}`, respondents: 23 - i, closes_at: null }))
+    const slots = scheduleReopen(candidates, 7, now)
+    expect(slots.map((s) => s.id)).toEqual(candidates.map((c) => c.id))
+    const opens = [...new Set(slots.map((s) => s.opens_at))]
+    expect(opens).toEqual([now.toISOString(), '2026-12-12T18:00:00.000Z', '2026-12-19T18:00:00.000Z'])
+    expect(slots.filter((s) => s.opens_at === opens[0])).toHaveLength(10)
+    expect(slots.filter((s) => s.opens_at === opens[2])).toHaveLength(3)
+    expect(slots[22].closes_at).toBe('2026-12-26T18:00:00.000Z')
   })
 })

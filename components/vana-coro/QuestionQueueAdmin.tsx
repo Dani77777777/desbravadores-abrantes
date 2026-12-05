@@ -17,6 +17,7 @@ import {
   Printer,
   QrCode,
   RefreshCw,
+  RotateCcw,
   Square,
   Trash2,
   Undo2,
@@ -29,6 +30,7 @@ import {
   createQuestions,
   deleteQuestion,
   openQuestionNow,
+  reopenLowTurnoutQuestions,
   rotateInviteToken,
   scheduleQueueAction,
   setTurbo,
@@ -36,7 +38,7 @@ import {
   updateQuestion,
   type ActionResult,
 } from '@/lib/actions/vana-coro'
-import { questionStatus, type QuestionStatus } from '@/utils/vana-coro/schedule'
+import { REOPEN_BATCH_SIZE, questionStatus, type QuestionStatus } from '@/utils/vana-coro/schedule'
 import { MIN_RESPONDENTS, QUESTIONS_PER_GAME, QUESTION_STATUS_LABELS } from '@/utils/vana-coro-labels'
 import type { VanaCoroQuestionWithStats, VanaCoroSettings } from '@/types/vana-coro'
 
@@ -97,6 +99,9 @@ export function QuestionQueueAdmin({ settings, questions, inviteUrl }: Props) {
   const queuedCount = rows.filter((q) => q.status === 'queued').length
   const readyCount = rows.filter((q) => q.status === 'ready').length
   const candidates = rows.filter((q) => q.status === 'review' && q.respondents >= MIN_RESPONDENTS).length
+  // Quando já não há perguntas por fazer: reabrir as que ficaram abaixo do mínimo.
+  const nothingPending = !rows.some((q) => q.status === 'queued' || q.status === 'scheduled' || q.status === 'open')
+  const lowTurnoutCount = rows.filter((q) => q.status === 'review' && q.respondents < MIN_RESPONDENTS).length
 
   return (
     <div className="space-y-6">
@@ -163,6 +168,9 @@ export function QuestionQueueAdmin({ settings, questions, inviteUrl }: Props) {
       {/* Fila */}
       <section className="space-y-3">
         <h2 className="text-lg font-semibold text-gray-800">Perguntas</h2>
+        {nothingPending && lowTurnoutCount > 0 && (
+          <ReopenLowTurnout count={lowTurnoutCount} openDays={settings.open_days} run={run} busy={pending && busyId === 'reopen'} disabled={pending} />
+        )}
         {rows.length === 0 ? (
           <div className="rounded-2xl border bg-white p-8 text-center text-slate-400">Ainda não há perguntas. Escreve as primeiras acima.</div>
         ) : (
@@ -180,6 +188,46 @@ export function QuestionQueueAdmin({ settings, questions, inviteUrl }: Props) {
 }
 
 type Run = (key: string, action: () => Promise<ActionResult & Record<string, unknown>>, success?: string | ((r: Record<string, unknown>) => string)) => void
+
+function ReopenLowTurnout({ count, openDays, run, busy, disabled }: { count: number; openDays: number; run: Run; busy: boolean; disabled: boolean }) {
+  const batches = Math.ceil(count / REOPEN_BATCH_SIZE)
+  const plural = count === 1 ? '' : 's'
+  const plan =
+    batches === 1
+      ? `${count === 1 ? 'Abre' : 'Abrem'} já e ${count === 1 ? 'fica aberta' : 'ficam abertas'} ${openDays} dias.`
+      : `Abrem ${REOPEN_BATCH_SIZE} já; as outras ficam agendadas em ${batches - 1} lote${batches - 1 === 1 ? '' : 's'} de até ${REOPEN_BATCH_SIZE}, cada um quando o anterior fecha (${openDays} dias cada).`
+
+  return (
+    <div className="flex flex-col gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4 sm:flex-row sm:items-center">
+      <div className="min-w-0 flex-1">
+        <p className="font-semibold text-amber-900">
+          Já não há perguntas por fazer. {count} pergunta{plural} fech{count === 1 ? 'ou' : 'aram'} com menos de {MIN_RESPONDENTS} pessoas.
+        </p>
+        <p className="mt-0.5 text-sm text-amber-800">
+          Reabre-as para chegarem ao mínimo: as respostas que já têm ficam. {plan}
+        </p>
+      </div>
+      <button
+        type="button"
+        disabled={disabled}
+        onClick={() => {
+          if (!window.confirm(`Reabrir ${count} pergunta${plural}? ${plan} Ficam logo visíveis em /perguntas.`)) return
+          run('reopen', reopenLowTurnoutQuestions, (r) => {
+            const reopened = Number(r.reopened ?? 0)
+            const scheduled = Number(r.scheduled ?? 0)
+            return scheduled > 0
+              ? `${reopened} reaberta${reopened === 1 ? '' : 's'} e ${scheduled} agendada${scheduled === 1 ? '' : 's'} para depois`
+              : `${reopened} pergunta${reopened === 1 ? '' : 's'} reaberta${reopened === 1 ? '' : 's'}`
+          })
+        }}
+        className="flex shrink-0 items-center justify-center gap-2 rounded-xl bg-amber-500 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-amber-600 disabled:opacity-40"
+      >
+        {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <RotateCcw className="h-4 w-4" />}
+        Reabrir {count > 1 && `as ${count}`}
+      </button>
+    </div>
+  )
+}
 
 function NewQuestionsForm({ run, busy }: { run: Run; busy: boolean }) {
   const [text, setText] = useState('')

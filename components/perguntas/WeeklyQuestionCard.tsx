@@ -2,8 +2,16 @@ import Link from 'next/link'
 import { CheckCircle2, MessageCircleQuestion } from 'lucide-react'
 import type { PublicQuestion } from '@/lib/perguntas/types'
 
-/** Cartão do Painel com a pergunta aberta mais recente. */
-export function WeeklyQuestionCard({ question, displayClass }: { question: PublicQuestion; displayClass: string }) {
+/** Cartão do Painel com uma pergunta aberta (de preferência uma ainda por responder). */
+export function WeeklyQuestionCard({
+  question,
+  othersToAnswer = 0,
+  displayClass,
+}: {
+  question: PublicQuestion
+  othersToAnswer?: number
+  displayClass: string
+}) {
   const given = question.answers.length
   const remaining = 3 - given
   return (
@@ -20,16 +28,21 @@ export function WeeklyQuestionCard({ question, displayClass }: { question: Publi
             {remaining > 0 && <span className="font-normal text-stone-500"> · podes dar mais {remaining}</span>}
           </p>
         )}
+        {othersToAnswer > 0 && (
+          <p className="mt-1 text-sm font-semibold text-blue-700">
+            + {othersToAnswer} pergunta{othersToAnswer === 1 ? '' : 's'} por responder
+          </p>
+        )}
       </div>
       <Link
         href="/perguntas"
         className={`inline-flex h-11 shrink-0 items-center justify-center rounded-2xl px-5 font-bold transition-colors ${
-          given > 0
+          given > 0 && othersToAnswer === 0
             ? 'bg-stone-100 text-blue-950 hover:bg-stone-200'
             : 'bg-yellow-400 text-blue-950 hover:bg-yellow-300'
         }`}
       >
-        {given > 0 ? 'Ver respostas' : 'Responder'}
+        {given > 0 && othersToAnswer === 0 ? 'Ver respostas' : 'Responder'}
       </Link>
     </section>
   )

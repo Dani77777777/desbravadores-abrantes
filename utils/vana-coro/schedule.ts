@@ -117,3 +117,46 @@ export function scheduleQueue(
     return { id: q.id, opens_at: opens.toISOString(), closes_at: closingFor(opens, rhythm.open_days).toISOString() }
   })
 }
+
+// ── Reabrir as que ficaram com poucas pessoas ─────────────────
+
+/** Nunca se reabrem mais do que estas de cada vez: as outras ficam agendadas para depois. */
+export const REOPEN_BATCH_SIZE = 10
+
+export interface ReopenCandidate {
+  id: string
+  respondents: number
+  closes_at: string | null
+}
+
+/** Ainda há perguntas por fazer (na fila, agendadas ou abertas)? */
+export function hasPendingQuestions(questions: QuestionTiming[], now: Date = new Date()): boolean {
+  return questions.some((q) => {
+    const status = questionStatus(q, now)
+    return status === 'queued' || status === 'scheduled' || status === 'open'
+  })
+}
+
+/**
+ * Reabre perguntas em lotes de `batchSize`: as mais perto do mínimo primeiro (empate:
+ * a que fechou há mais tempo). O 1.º lote abre já; cada lote seguinte abre quando o
+ * anterior fecha (às 18:00 de Lisboa). Cada lote fica aberto `openDays`.
+ */
+export function scheduleReopen(
+  candidates: ReopenCandidate[],
+  openDays: number,
+  now: Date = new Date(),
+  batchSize: number = REOPEN_BATCH_SIZE,
+): ScheduledSlot[] {
+  const ordered = [...candidates].sort(
+    (a, b) => b.respondents - a.respondents || (a.closes_at ?? '').localeCompare(b.closes_at ?? '') || a.id.localeCompare(b.id),
+  )
+  const slots: ScheduledSlot[] = []
+  let opens = now
+  for (let i = 0; i < ordered.length; i += batchSize) {
+    if (i > 0) opens = new Date(slots[slots.length - 1].closes_at)
+    const closes = closingFor(opens, openDays).toISOString()
+    for (const q of ordered.slice(i, i + batchSize)) slots.push({ id: q.id, opens_at: opens.toISOString(), closes_at: closes })
+  }
+  return slots
+}

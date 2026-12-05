@@ -44,7 +44,8 @@ export async function loadOpenQuestions(
     .lte('opens_at', now)
     .gt('closes_at', now)
     .order('opens_at', { ascending: false })
-    .limit(10)
+    // Cabe um lote de perguntas reabertas (até 10) mais as da semana.
+    .limit(20)
   if (opts.guest) query = query.eq('allow_guests', true)
   const { data: questions, error } = await query
   if (error || !questions?.length) return []
@@ -72,11 +73,19 @@ export async function loadOpenQuestions(
   }))
 }
 
-/** Para o cartão do Painel: a pergunta aberta mais recente e quantas respostas o membro já deu. */
-export async function latestOpenQuestionFor(profileId: string): Promise<PublicQuestion | null> {
+/**
+ * Para o cartão do Painel: de preferência uma pergunta aberta a que o membro ainda não
+ * respondeu (a mais recente), e quantas outras abertas também estão por responder.
+ */
+export async function latestOpenQuestionFor(
+  profileId: string,
+): Promise<{ question: PublicQuestion; othersToAnswer: number } | null> {
   try {
-    const [latest] = await loadOpenQuestions({ kind: 'member', profileId }, { guest: false })
-    return latest ?? null
+    const open = await loadOpenQuestions({ kind: 'member', profileId }, { guest: false })
+    const unanswered = open.filter((q) => q.answers.length === 0)
+    const question = unanswered[0] ?? open[0]
+    if (!question) return null
+    return { question, othersToAnswer: unanswered.filter((q) => q.id !== question.id).length }
   } catch {
     return null // tabelas por criar (migração por correr)
   }

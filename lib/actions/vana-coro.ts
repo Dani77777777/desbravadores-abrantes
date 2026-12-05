@@ -2,7 +2,16 @@
 
 import { revalidatePath } from 'next/cache'
 import { FORBIDDEN, requireCoordinator, type ServiceClient } from '@/lib/vana-coro/auth'
-import { NORMAL_RHYTHM, TURBO_RHYTHM, closingFor, questionStatus, scheduleQueue } from '@/utils/vana-coro/schedule'
+import {
+  NORMAL_RHYTHM,
+  TURBO_RHYTHM,
+  closingFor,
+  hasPendingQuestions,
+  questionStatus,
+  scheduleQueue,
+  scheduleReopen,
+} from '@/utils/vana-coro/schedule'
+import { MIN_RESPONDENTS } from '@/utils/vana-coro/board'
 import type { VanaCoroQuestion, VanaCoroQuestionWithStats, VanaCoroSettings } from '@/types/vana-coro'
 
 // Admin do VanaCoro (só coordenação): a fila de perguntas da "Pergunta da Semana",
@@ -91,6 +100,12 @@ async function answerCount(service: ServiceClient, questionId: string): Promise<
   return count ?? 0
 }
 
+/** Pessoas diferentes que responderam a cada pergunta. */
+async function respondentsByQuestion(service: ServiceClient): Promise<Map<string, number>> {
+  const { data } = await service.rpc('vanacoro_question_stats')
+  return new Map(((data ?? []) as { question_id: string; respondents: number }[]).map((s) => [s.question_id, Number(s.respondents)]))
+}
+
 async function loadQuestion(service: ServiceClient, id: string) {
   const { data } = await service
     .from(QUESTIONS)
@@ -173,13 +188,18 @@ export async function scheduleQueueAction(): Promise<ActionResult & { scheduled?
   const ctx = await requireCoordinator()
   if (!ctx) return FORBIDDEN
 
-  const [{ data: settings }, { data: questions }] = await Promise.all([
+  const [{ data: settings }, { data: questions }, respondents] = await Promise.all([
     ctx.service.from(SETTINGS).select('cadence_days, open_days').eq('id', 1).maybeSingle(),
     ctx.service.from(QUESTIONS).select('id, opens_at, created_at'),
+    respondentsByQuestion(ctx.service),
   ])
   if (!settings || !questions) return { error: 'Não foi possível ler a fila.' }
 
-  const slots = scheduleQueue(questions, settings)
+  // Uma pergunta reaberta que só abre mais tarde (já tem respostas) corre em paralelo:
+  // não empurra o ritmo das perguntas novas para depois dela.
+  const now = new Date()
+  const anchors = questions.filter((q) => !(q.opens_at && new Date(q.opens_at) > now && (respondents.get(q.id) ?? 0) > 0))
+  const slots = scheduleQueue(anchors, settings, now)
   for (const slot of slots) {
     // .is('opens_at', null): não estraga uma pergunta que outra aba agendou entretanto.
     const { error } = await ctx.service
@@ -225,6 +245,54 @@ export async function closeQuestionNow(id: string): Promise<ActionResult> {
   if (error) return { error: 'Não foi possível fechar.' }
   done()
   return {}
+}
+
+/**
+ * Quando já não há perguntas por fazer, reabre as que fecharam com menos de
+ * MIN_RESPONDENTS pessoas. As respostas que já têm ficam. Até REOPEN_BATCH_SIZE abrem
+ * já; as outras ficam agendadas em lotes, cada um quando o anterior fecha.
+ */
+export async function reopenLowTurnoutQuestions(): Promise<ActionResult & { reopened?: number; scheduled?: number }> {
+  const ctx = await requireCoordinator()
+  if (!ctx) return FORBIDDEN
+
+  const [{ data: settings }, { data: questions }, respondents] = await Promise.all([
+    ctx.service.from(SETTINGS).select('open_days').eq('id', 1).maybeSingle(),
+    ctx.service.from(QUESTIONS).select('id, opens_at, closes_at, review_status, used_at'),
+    respondentsByQuestion(ctx.service),
+  ])
+  if (!questions) return { error: 'Não foi possível ler as perguntas.' }
+
+  const now = new Date()
+  if (hasPendingQuestions(questions, now)) {
+    return { error: 'Ainda há perguntas na fila, agendadas ou abertas. Só se reabre quando acabarem.' }
+  }
+  const candidates = questions
+    .filter((q) => questionStatus(q, now) === 'review' && (respondents.get(q.id) ?? 0) < MIN_RESPONDENTS)
+    .map((q) => ({ id: q.id, respondents: respondents.get(q.id) ?? 0, closes_at: q.closes_at }))
+  if (!candidates.length) return { error: `Não há perguntas fechadas com menos de ${MIN_RESPONDENTS} pessoas.` }
+
+  const slots = scheduleReopen(candidates, settings?.open_days ?? NORMAL_RHYTHM.open_days, now)
+  let reopened = 0
+  let scheduled = 0
+  for (const slot of slots) {
+    // Só mexe se continuar fechada e por jogar (outra aba pode ter mudado entretanto).
+    const { data, error } = await ctx.service
+      .from(QUESTIONS)
+      .update({ opens_at: slot.opens_at, closes_at: slot.closes_at })
+      .eq('id', slot.id)
+      .is('used_at', null)
+      .neq('review_status', 'ready')
+      .lte('closes_at', now.toISOString())
+      .select('id')
+    if (error) return { error: 'Não foi possível reabrir todas as perguntas.' }
+    if (data?.length) {
+      if (new Date(slot.opens_at) <= now) reopened++
+      else scheduled++
+    }
+  }
+  done()
+  return { reopened, scheduled }
 }
 
 /** Tira a data a uma pergunta agendada que ainda não abriu (volta para a fila). */
