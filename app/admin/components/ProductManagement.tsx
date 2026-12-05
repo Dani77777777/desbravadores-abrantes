@@ -12,8 +12,9 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, Dialog
 import { Badge } from '@/components/ui/badge'
 import { toast } from 'sonner'
 import { useRouter } from 'next/navigation'
-import { Plus, Edit, Trash2, Key, Image as ImageIcon, Package, Check, ShoppingBag, Upload, Loader2, X, Coins, Layers, CalendarClock } from 'lucide-react'
+import { Plus, Edit, Trash2, Key, Image as ImageIcon, Package, Check, ShoppingBag, Upload, Loader2, X, Coins, Layers, CalendarClock, Truck, Lock } from 'lucide-react'
 import { DigitalKeyManager } from './DigitalKeyManager'
+import { CoordinatorSelect, coordinatorName, type Coordinator } from './cofre/fields'
 import { computeStoreEconomy, formatEur, goldCostFor, isPreorderOpen, formatDeadline, deadlineFromDateInput, dateInputFromDeadline } from '@/lib/store-economy'
 
 interface ProductManagementProps {
@@ -24,6 +25,11 @@ interface ProductManagementProps {
   goldRate: number
   // Reservas ativas (não reembolsadas) por artigo — para os artigos por encomenda.
   reservationCounts: Record<string, number>
+  // Reservas pagas em dinheiro por artigo: bloqueiam o custo e o responsável.
+  paidCounts: Record<string, number>
+  // Pré-vendas com custo: quem encomenda ao fornecedor (coordenadores reais).
+  coordinators: Coordinator[]
+  currentUserId: string
 }
 
 const SECTION_OPTIONS = [
@@ -34,7 +40,7 @@ const SECTION_OPTIONS = [
   { value: 'embaixadores', label: 'Embaixadores' },
 ]
 
-export function ProductManagement({ products, profile, members, events, goldRate, reservationCounts }: ProductManagementProps) {
+export function ProductManagement({ products, profile, members, events, goldRate, reservationCounts, paidCounts, coordinators, currentUserId }: ProductManagementProps) {
   const supabase = createClient()
   const router = useRouter()
   const [isDialogOpen, setIsDialogOpen] = useState(false)
@@ -52,6 +58,9 @@ export function ProductManagement({ products, profile, members, events, goldRate
   const [stock, setStock] = useState(0)
   const [isPreorder, setIsPreorder] = useState(false)
   const [deadline, setDeadline] = useState('')
+  // Pré-venda com custo: o custo de cada reserva paga fica para o fornecedor (Cofre).
+  const [supplierOn, setSupplierOn] = useState(true)
+  const [supplierOwner, setSupplierOwner] = useState(currentUserId)
   const [imageUrl, setImageUrl] = useState('')
   const [restrictions, setRestrictions] = useState<string[]>([])
   const [minLevel, setMinLevel] = useState(0)
@@ -60,6 +69,13 @@ export function ProductManagement({ products, profile, members, events, goldRate
 
   // Real club data → fair price/level guidance shown live in the dialog.
   const econ = computeStoreEconomy(members, events)
+
+  // Pré-venda com reservas pagas: o custo, o responsável e o "por encomenda" ficam
+  // como estão (a base de dados recusa a mudança; ver store_products_preorder_guard).
+  const hasPaid = !!editingProduct && (paidCounts[editingProduct.id] || 0) > 0
+  const locked = hasPaid && !!editingProduct?.is_preorder && !!editingProduct?.preorder_owner_id
+  // Pré-venda antiga com reservas pagas: já não passa a ter responsável.
+  const supplierBlocked = hasPaid && !!editingProduct?.is_preorder && !editingProduct?.preorder_owner_id
 
   const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
@@ -101,6 +117,8 @@ export function ProductManagement({ products, profile, members, events, goldRate
     setStock(0)
     setIsPreorder(false)
     setDeadline('')
+    setSupplierOn(true)
+    setSupplierOwner(currentUserId)
     setImageUrl('')
     setRestrictions([])
     setMinLevel(0)
@@ -118,6 +136,8 @@ export function ProductManagement({ products, profile, members, events, goldRate
     setStock(product.stock)
     setIsPreorder(!!product.is_preorder)
     setDeadline(dateInputFromDeadline(product.preorder_deadline))
+    setSupplierOn(!!product.preorder_owner_id)
+    setSupplierOwner(product.preorder_owner_id || currentUserId)
     setImageUrl(product.image_url || '')
     setRestrictions(product.restrictions || [])
     setMinLevel(product.min_level || 0)
@@ -131,6 +151,16 @@ export function ProductManagement({ products, profile, members, events, goldRate
       toast.error('Define até quando se pode reservar.')
       return
     }
+    const cost = costPrice.trim() === '' ? null : Math.max(0, Number(costPrice))
+    const withSupplier = preorder && supplierOn && !supplierBlocked
+    if (withSupplier && !locked && (!cost || cost <= 0)) {
+      toast.error('Define o custo por unidade (ou desliga «O custo vai para o fornecedor»).')
+      return
+    }
+    if (withSupplier && !locked && cost !== null && cost > priceEur) {
+      toast.error('O custo por unidade não pode ser maior que o preço.')
+      return
+    }
     setLoading(true)
     try {
       const productData = {
@@ -138,7 +168,9 @@ export function ProductManagement({ products, profile, members, events, goldRate
         description,
         price_eur: priceEur,
         max_discount_percent: maxDiscount,
-        cost_price: costPrice.trim() === '' ? null : Math.max(0, Number(costPrice)),
+        cost_price: cost,
+        // Só pré-vendas; null = o dinheiro das reservas é todo do clube (como antes).
+        preorder_owner_id: withSupplier ? supplierOwner : null,
         type,
         stock: type === 'digital' || preorder ? 0 : stock,
         is_preorder: preorder,
@@ -227,7 +259,7 @@ export function ProductManagement({ products, profile, members, events, goldRate
                 </div>
                 <div className="space-y-2 col-span-2 text-emerald-700">
                   <Label>Custo unitário (€) — opcional</Label>
-                  <Input type="number" min={0} step={0.01} value={costPrice} onChange={e => setCostPrice(e.target.value)} placeholder="Ex: 2.50" />
+                  <Input type="number" min={0} step={0.01} value={costPrice} onChange={e => setCostPrice(e.target.value)} placeholder="Ex: 2.50" disabled={locked} />
                   <p className="text-[11px] text-gray-500">
                     Com custo: desconto por quantidade (5+ un. −5%, 10 un. −10%, só físicos) e o Gold nunca baixa o preço abaixo do custo. Vazio = sem desconto por quantidade.
                   </p>
@@ -263,6 +295,7 @@ export function ProductManagement({ products, profile, members, events, goldRate
                       type="checkbox"
                       checked={isPreorder}
                       onChange={e => setIsPreorder(e.target.checked)}
+                      disabled={locked}
                       className="mt-0.5 h-4 w-4 accent-teal-600 cursor-pointer"
                     />
                     <span className="space-y-0.5">
@@ -272,6 +305,51 @@ export function ProductManagement({ products, profile, members, events, goldRate
                       </span>
                     </span>
                   </label>
+                )}
+                {/* Pré-venda com custo: o custo fica para o fornecedor, só a margem é do clube */}
+                {type === 'physical' && isPreorder && (
+                  <div className="col-span-2 space-y-3 rounded-xl border border-emerald-100 bg-emerald-50/40 p-3">
+                    <label className={`flex items-start gap-3 ${locked || supplierBlocked ? 'cursor-not-allowed opacity-80' : 'cursor-pointer'}`}>
+                      <input
+                        type="checkbox"
+                        checked={supplierOn && !supplierBlocked}
+                        onChange={e => setSupplierOn(e.target.checked)}
+                        disabled={locked || supplierBlocked}
+                        className="mt-0.5 h-4 w-4 accent-emerald-600 cursor-pointer"
+                      />
+                      <span className="space-y-0.5">
+                        <span className="flex items-center gap-1.5 text-xs font-bold text-emerald-800"><Truck className="h-3.5 w-3.5" /> O custo vai para o fornecedor</span>
+                        <span className="block text-[11px] leading-relaxed text-emerald-700/80">
+                          Em cada reserva paga, o custo por unidade fica à parte no Cofre para pagar ao fornecedor. Só a margem é dinheiro do clube.
+                          {priceEur > 0 && Number(costPrice) > 0 && Number(costPrice) <= priceEur && (
+                            <> Ex.: a {formatEur(priceEur)}, {formatEur(Number(costPrice))} vão para o fornecedor e {formatEur(Math.round((priceEur - Number(costPrice)) * 100) / 100)} ficam para o clube.</>
+                          )}
+                        </span>
+                      </span>
+                    </label>
+                    {supplierOn && !supplierBlocked && (
+                      locked ? (
+                        <p className="text-xs text-emerald-900">Responsável: <span className="font-bold">{coordinatorName(coordinators, supplierOwner)}</span></p>
+                      ) : (
+                        <CoordinatorSelect
+                          id="product-supplier-owner"
+                          label="Quem encomenda ao fornecedor (responsável)?"
+                          value={supplierOwner}
+                          onChange={setSupplierOwner}
+                          coordinators={coordinators}
+                          currentUserId={currentUserId}
+                        />
+                      )
+                    )}
+                    {(locked || supplierBlocked) && (
+                      <p className="flex items-start gap-1.5 text-[11px] text-gray-600">
+                        <Lock className="mt-px h-3 w-3 shrink-0" />
+                        {locked
+                          ? 'Já há reservas pagas: o custo e o responsável já não se podem mudar.'
+                          : 'Esta pré-venda já tem reservas pagas: o dinheiro dela continua a ser todo do clube.'}
+                      </p>
+                    )}
+                  </div>
                 )}
                 {/* Guia do desconto — mostra o impacto real do Gold ao preço/percentagem atuais */}
                 <div className="col-span-2 rounded-xl border border-blue-100 bg-blue-50/40 p-3 space-y-2.5">
@@ -405,7 +483,12 @@ export function ProductManagement({ products, profile, members, events, goldRate
                       </Badge>
                       {product.is_preorder && (
                         <Badge variant="outline" className="text-[10px] font-black uppercase bg-teal-50 text-teal-700 border-teal-100">
-                          Por encomenda
+                          {product.ordered_at ? 'Encomendado' : 'Por encomenda'}
+                        </Badge>
+                      )}
+                      {product.is_preorder && product.preorder_owner_id && (
+                        <Badge variant="outline" className="hidden sm:inline-flex text-[10px] font-black uppercase bg-emerald-50 text-emerald-700 border-emerald-100 gap-1" title="O custo de cada reserva paga vai para o fornecedor">
+                          <Truck className="w-3 h-3" /> Custo: {coordinatorName(coordinators, product.preorder_owner_id)}
                         </Badge>
                       )}
                     </div>

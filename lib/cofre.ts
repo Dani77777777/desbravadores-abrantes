@@ -9,7 +9,12 @@
 import { formatEur } from './store-economy'
 
 export type PaymentMethod = 'numerario' | 'mbway' | 'transferencia'
-export type CashMovementKind = 'venda' | 'reembolso' | 'entrada_outra' | 'despesa' | 'estorno' | 'abertura'
+export type CashMovementKind =
+  | 'venda' | 'reembolso' | 'entrada_outra' | 'despesa' | 'estorno' | 'abertura'
+  | 'passagem_saida' | 'passagem_entrada' | 'pagamento_fornecedor' | 'sobra_fornecedor'
+
+/** De quem é o dinheiro: do clube, ou para o fornecedor de uma pré-venda (product_id). */
+export type CashPool = 'clube' | 'fornecedor'
 
 export interface CashMovement {
   id: string
@@ -24,6 +29,10 @@ export interface CashMovement {
   receipt_path: string | null
   created_by: string
   reverses_id: string | null
+  // supabase-migration-store-preorder-costs.sql (antes dela não existem: conta como 'clube')
+  pool?: CashPool
+  product_id?: string | null
+  transfer_id?: string | null
 }
 
 export interface HolderBalance {
@@ -33,7 +42,25 @@ export interface HolderBalance {
   em_mao_eur: number | string
   em_numerario_eur: number | string
   na_conta_eur: number | string
+  para_fornecedor_eur?: number | string
   ultimo_movimento: string | null
+}
+
+export type TransferStatus = 'pendente' | 'confirmada' | 'cancelada'
+
+export interface CofreTransfer {
+  id: string
+  created_at: string
+  created_by: string
+  from_holder: string
+  from_method: PaymentMethod
+  to_holder: string
+  to_method: PaymentMethod
+  amount_eur: number | string
+  pool: CashPool
+  product_id: string | null
+  note: string | null
+  status: TransferStatus
 }
 
 export const METHOD_LABELS: Record<PaymentMethod, string> = {
@@ -51,7 +78,16 @@ export const KIND_LABELS: Record<CashMovementKind, string> = {
   despesa: 'Despesa',
   estorno: 'Estorno',
   abertura: 'Contagem inicial',
+  passagem_saida: 'Passagem (saiu)',
+  passagem_entrada: 'Passagem (entrou)',
+  pagamento_fornecedor: 'Pago ao fornecedor',
+  sobra_fornecedor: 'Sobra do fornecedor',
 }
+
+/** Passagens: o dinheiro só muda de mãos, não entra nem sai do clube. */
+export const isTransferKind = (k: CashMovementKind) => k === 'passagem_saida' || k === 'passagem_entrada'
+
+export const poolOf = (m: Pick<CashMovement, 'pool'>): CashPool => m.pool ?? 'clube'
 
 /** Euros (string ou number vindos da BD) → cêntimos inteiros. */
 export function toCents(value: number | string | null | undefined): number {
@@ -95,7 +131,9 @@ export function parseEurInput(raw: string): number | null {
 /** Sinal de um movimento no "em mão" (igual a public.cofre_sign). */
 export function movementSign(kind: CashMovementKind, reversedKind?: CashMovementKind | null): number {
   const base = (k: CashMovementKind | null | undefined) =>
-    k === 'venda' || k === 'entrada_outra' || k === 'abertura' ? 1 : k === 'reembolso' || k === 'despesa' ? -1 : 0
+    k === 'venda' || k === 'entrada_outra' || k === 'abertura' || k === 'passagem_entrada' || k === 'sobra_fornecedor' ? 1
+      : k === 'reembolso' || k === 'despesa' || k === 'passagem_saida' || k === 'pagamento_fornecedor' ? -1
+        : 0
   return kind === 'estorno' ? 0 - base(reversedKind) : base(kind)
 }
 
@@ -111,18 +149,40 @@ export interface CofreTotals {
   byKind: Record<CashMovementKind, number>
 }
 
-/** Entradas, saídas e totais por tipo (com sinal) de uma lista de movimentos. */
+/**
+ * Entradas, saídas e totais por tipo (com sinal) do dinheiro DO CLUBE: o dinheiro
+ * para o fornecedor das pré-vendas fica de fora, e as passagens (e os seus
+ * estornos) não contam como entradas nem saídas, só mudam o dinheiro de mãos.
+ */
 export function summarize(movements: CashMovement[], byId: Map<string, CashMovement>): CofreTotals {
-  const byKind = { venda: 0, reembolso: 0, entrada_outra: 0, despesa: 0, estorno: 0, abertura: 0 } as Record<CashMovementKind, number>
+  const byKind = Object.fromEntries(Object.keys(KIND_LABELS).map(k => [k, 0])) as Record<CashMovementKind, number>
   let inCents = 0
   let outCents = 0
   for (const m of movements) {
+    if (poolOf(m) !== 'clube') continue
     const c = signedCents(m, byId)
     byKind[m.kind] += c
+    if (isTransferKind(m.kind)) continue
     if (c > 0) inCents += c
     else outCents += -c
   }
   return { inCents, outCents, byKind }
+}
+
+/**
+ * Dinheiro para o fornecedor de cada pré-venda, por coordenador (cêntimos com
+ * sinal). Depois de "Encomendado" o responsável fica negativo enquanto os
+ * outros ainda lhe têm de passar o que receberam.
+ */
+export function supplierHoldings(movements: CashMovement[], byId: Map<string, CashMovement>): Map<string, Map<string, number>> {
+  const out = new Map<string, Map<string, number>>()
+  for (const m of movements) {
+    if (poolOf(m) !== 'fornecedor' || !m.product_id) continue
+    const byHolder = out.get(m.product_id) ?? new Map<string, number>()
+    byHolder.set(m.holder_id, (byHolder.get(m.holder_id) ?? 0) + signedCents(m, byId))
+    out.set(m.product_id, byHolder)
+  }
+  return out
 }
 
 // ── Períodos (datas de Lisboa, YYYY-MM-DD) ──────────────────────────────────

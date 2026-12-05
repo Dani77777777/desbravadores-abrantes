@@ -8,18 +8,20 @@ import Link from 'next/link'
 import { toast } from 'sonner'
 import {
   Vault, Wallet, ArrowDownLeft, ArrowUpRight, Plus, Minus, ClipboardCheck, FileSpreadsheet, Printer,
-  Paperclip, Undo2, AlertTriangle, ChevronRight, Banknote, Smartphone, Info,
+  Paperclip, Undo2, AlertTriangle, ChevronRight, Banknote, Smartphone, Info, ArrowLeftRight, Truck, Check, X,
 } from 'lucide-react'
+import { useRouter } from 'next/navigation'
 import { createClient } from '@/utils/supabase/client'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { displayFont } from '@/components/landing/fonts'
 import {
-  KIND_LABELS, METHOD_LABELS, RECEIPT_BUCKET, formatCents, formatDay, monthRange, periodLabel, signedCents,
-  sinceLabel, summarize, toCents, type CashMovement, type CashMovementKind, type HolderBalance,
+  KIND_LABELS, METHOD_LABELS, RECEIPT_BUCKET, formatCents, formatDay, monthRange, periodLabel, poolOf, signedCents,
+  sinceLabel, summarize, supplierHoldings, toCents, type CashMovement, type CashMovementKind, type CofreTransfer, type HolderBalance,
 } from '@/lib/cofre'
 import { MovementDialog, type ManualKind } from './MovementDialog'
 import { ReverseDialog } from './ReverseDialog'
+import { TransferDialog, type TransferPreset } from './TransferDialog'
 import { coordinatorName, type Coordinator } from './fields'
 
 const D = displayFont.className
@@ -33,6 +35,17 @@ const KIND_STYLES: Record<CashMovementKind, string> = {
   despesa: 'bg-rose-50 text-rose-700 ring-rose-200',
   reembolso: 'bg-orange-50 text-orange-700 ring-orange-200',
   estorno: 'bg-stone-100 text-stone-600 ring-stone-200',
+  passagem_saida: 'bg-indigo-50 text-indigo-700 ring-indigo-200',
+  passagem_entrada: 'bg-indigo-50 text-indigo-700 ring-indigo-200',
+  pagamento_fornecedor: 'bg-amber-50 text-amber-800 ring-amber-200',
+  sobra_fornecedor: 'bg-emerald-50 text-emerald-700 ring-emerald-200',
+}
+
+export interface CofreProduct {
+  id: string
+  name: string
+  preorder_owner_id: string | null
+  ordered_at: string | null
 }
 
 const REVERSIBLE: CashMovementKind[] = ['despesa', 'entrada_outra', 'abertura']
@@ -44,11 +57,17 @@ interface CofrePanelProps {
   currentUserId: string
   today: string
   unregisteredPaidCount: number
+  // Passagens por confirmar e artigos (nomes e responsáveis das pré-vendas).
+  transfers: CofreTransfer[]
+  products: CofreProduct[]
 }
 
-export function CofrePanel({ movements, balances, coordinators, currentUserId, today, unregisteredPaidCount }: CofrePanelProps) {
+export function CofrePanel({ movements, balances, coordinators, currentUserId, today, unregisteredPaidCount, transfers, products }: CofrePanelProps) {
   const supabase = createClient()
+  const router = useRouter()
   const [dialog, setDialog] = useState<ManualKind | null>(null)
+  const [transferPreset, setTransferPreset] = useState<TransferPreset | null>(null)
+  const [busyTransfer, setBusyTransfer] = useState<string | null>(null)
   const [reversing, setReversing] = useState<CashMovement | null>(null)
   const [period, setPeriod] = useState<Period>('this')
   const [customFrom, setCustomFrom] = useState(monthRange(today).from)
@@ -65,6 +84,35 @@ export function CofrePanel({ movements, balances, coordinators, currentUserId, t
   }, [movements])
 
   const name = (id: string) => coordinatorName(coordinators, id)
+  const productById = new Map(products.map(p => [p.id, p]))
+  const productName = (id: string | null | undefined) => (id && productById.get(id)?.name) || 'Artigo'
+
+  // ── Pré-vendas: dinheiro para o fornecedor, por artigo e por pessoa ───────
+  const supplier = Array.from(supplierHoldings(movements, byId).entries())
+    .map(([productId, byHolder]) => {
+      const product = productById.get(productId)
+      const owner = product?.preorder_owner_id ?? null
+      const rows = Array.from(byHolder.entries()).filter(([, c]) => c !== 0)
+      return {
+        productId,
+        name: productName(productId),
+        owner,
+        ordered: !!product?.ordered_at,
+        totalCents: rows.reduce((a, [, c]) => a + c, 0),
+        rows: rows.sort((a, b) => Number(b[0] === owner) - Number(a[0] === owner) || b[1] - a[1]),
+      }
+    })
+    .filter(s => s.rows.length > 0)
+
+  // ── Passagens por confirmar ────────────────────────────────────────────────
+  const runTransfer = async (id: string, fn: 'cofre_transfer_confirm' | 'cofre_transfer_cancel') => {
+    setBusyTransfer(id)
+    const { error } = await supabase.rpc(fn, { p_transfer_id: id })
+    setBusyTransfer(null)
+    if (error) return toast.error(error.message || 'Não foi possível atualizar a passagem.')
+    toast.success(fn === 'cofre_transfer_confirm' ? 'Passagem confirmada.' : 'Passagem cancelada.')
+    router.refresh()
+  }
 
   // ── Saldos ────────────────────────────────────────────────────────────────
   const holders = balances
@@ -137,6 +185,54 @@ export function CofrePanel({ movements, balances, coordinators, currentUserId, t
         </div>
       </section>
 
+      {/* ── Passagens por confirmar ─────────────────────────────── */}
+      {transfers.length > 0 && (
+        <section className="rounded-[1.75rem] bg-indigo-50/60 p-5 ring-1 ring-inset ring-indigo-200 sm:p-6">
+          <SectionTitle icon={ArrowLeftRight} iconClass="bg-indigo-600" title="Passagens por confirmar"
+            subtitle="Só contam quando a outra pessoa confirma. Até lá o dinheiro continua com quem o tinha." />
+          <ul className="space-y-2">
+            {transfers.map(t => {
+              const involved = t.from_holder === currentUserId || t.to_holder === currentUserId
+              const canConfirm = involved && t.created_by !== currentUserId
+              const canCancel = involved || t.created_by === currentUserId
+              const busy = busyTransfer === t.id
+              return (
+                <li key={t.id} className="flex flex-wrap items-center gap-3 rounded-2xl bg-white p-3 ring-1 ring-inset ring-indigo-100">
+                  <div className="min-w-0 flex-1">
+                    <p className="font-bold text-blue-950">
+                      {name(t.from_holder)} <span className="text-stone-400">→</span> {name(t.to_holder)}
+                      <span className="ml-2 font-extrabold tabular-nums">{formatCents(toCents(t.amount_eur))}</span>
+                    </p>
+                    <p className="text-[11px] text-stone-500">
+                      {METHOD_LABELS[t.from_method]} → {METHOD_LABELS[t.to_method]}
+                      {t.pool === 'fornecedor' && <> · <span className="font-bold text-amber-700">fornecedor: {productName(t.product_id)}</span></>}
+                      {t.note && <> · {t.note}</>}
+                      {' '}· registada por {name(t.created_by)} {sinceLabel(t.created_at, now)}
+                    </p>
+                    {involved && !canConfirm && (
+                      <p className="text-[11px] font-bold text-indigo-700">Falta {name(t.from_holder === currentUserId ? t.to_holder : t.from_holder)} confirmar.</p>
+                    )}
+                  </div>
+                  <div className="flex shrink-0 gap-2">
+                    {canConfirm && (
+                      <Button size="sm" className="h-8 gap-1 bg-indigo-600 hover:bg-indigo-700" disabled={busy} onClick={() => runTransfer(t.id, 'cofre_transfer_confirm')}>
+                        <Check className="h-4 w-4" /> Confirmar
+                      </Button>
+                    )}
+                    {canCancel && (
+                      <Button size="sm" variant="outline" className="h-8 gap-1 text-stone-500" disabled={busy}
+                        onClick={() => { if (confirm('Cancelar esta passagem?')) runTransfer(t.id, 'cofre_transfer_cancel') }}>
+                        <X className="h-4 w-4" /> Cancelar
+                      </Button>
+                    )}
+                  </div>
+                </li>
+              )
+            })}
+          </ul>
+        </section>
+      )}
+
       {/* ── Avisos ──────────────────────────────────────────────── */}
       {(unregisteredPaidCount > 0 || !hasOpening) && (
         <div className="grid gap-3 md:grid-cols-2">
@@ -177,6 +273,9 @@ export function CofrePanel({ movements, balances, coordinators, currentUserId, t
           <Button onClick={() => setDialog('entrada_outra')} className="h-10 min-w-0 flex-1 gap-1.5 bg-emerald-600 px-3 hover:bg-emerald-700 sm:flex-none">
             <Plus className="h-4 w-4" /> <span className="truncate">Outra entrada</span>
           </Button>
+          <Button onClick={() => setTransferPreset({ pool: 'clube' })} className="h-10 min-w-0 flex-1 gap-1.5 bg-indigo-600 px-3 hover:bg-indigo-700 sm:flex-none">
+            <ArrowLeftRight className="h-4 w-4" /> <span className="truncate">Passar</span>
+          </Button>
           <Button asChild variant="outline" className="h-10 w-10 shrink-0 gap-1.5 px-0 sm:w-auto sm:px-4">
             <Link href={`/admin/cofre/relatorio?${query}`} title="Relatório" aria-label="Relatório"><Printer className="h-4 w-4" /> <span className="hidden sm:inline">Relatório</span></Link>
           </Button>
@@ -189,7 +288,7 @@ export function CofrePanel({ movements, balances, coordinators, currentUserId, t
       {/* ── Quem tem dinheiro do clube ──────────────────────────── */}
       <section className="rounded-[1.75rem] bg-white p-5 shadow-sm ring-1 ring-stone-200 sm:p-6">
         <SectionTitle icon={Wallet} iconClass="bg-emerald-600" title="Quem tem dinheiro do clube"
-          subtitle="Em numerário ou na conta pessoal. O dinheiro sai daqui com despesas e reembolsos." />
+          subtitle="Em numerário ou na conta pessoal. O dinheiro sai daqui com despesas e reembolsos, e muda de mãos com passagens." />
         {holders.length === 0 ? (
           <p className="py-4 text-center text-sm text-stone-400">Ninguém tem dinheiro do clube registado no Cofre.</p>
         ) : (
@@ -227,6 +326,58 @@ export function CofrePanel({ movements, balances, coordinators, currentUserId, t
           As entregas ao tesoureiro da igreja ainda não estão no Cofre: a direção está a avaliar como vão funcionar.
         </p>
       </section>
+
+      {/* ── Pré-vendas: dinheiro para o fornecedor ───────────────── */}
+      {supplier.length > 0 && (
+        <section className="rounded-[1.75rem] bg-white p-5 shadow-sm ring-1 ring-stone-200 sm:p-6">
+          <SectionTitle icon={Truck} iconClass="bg-amber-500" title="Para o fornecedor"
+            subtitle="O custo das reservas pagas das pré-vendas. Não é dinheiro do clube: junta-se no responsável, que paga ao fornecedor." />
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+            {supplier.map(s => (
+              <div key={s.productId} className="rounded-2xl bg-amber-50/50 p-4 ring-1 ring-inset ring-amber-200">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="truncate font-bold text-blue-950">{s.name}</p>
+                    <p className="text-[11px] text-stone-500">
+                      Responsável: {s.owner ? name(s.owner) : '—'} · {s.ordered ? 'já encomendado' : 'ainda por encomendar'}
+                    </p>
+                  </div>
+                  {!s.ordered && <p className={`${D} shrink-0 text-xl font-extrabold text-blue-950`}>{formatCents(s.totalCents)}</p>}
+                </div>
+                <ul className="mt-3 space-y-1.5 text-xs">
+                  {s.rows.map(([holder, c]) => {
+                    // O que esta pessoa já está a passar (por confirmar) não se volta a pedir.
+                    const pendingCents = transfers
+                      .filter(t => t.pool === 'fornecedor' && t.product_id === s.productId && t.from_holder === holder)
+                      .reduce((acc, t) => acc + toCents(t.amount_eur), 0)
+                    const owes = c - pendingCents > 0 && holder !== s.owner
+                    return (
+                      <li key={holder} className="flex items-center gap-2 rounded-xl bg-white px-2.5 py-2 ring-1 ring-inset ring-stone-200">
+                        <span className="min-w-0 flex-1 truncate">
+                          {name(holder)}{holder === currentUserId && <span className="ml-1 font-extrabold text-emerald-700">(eu)</span>}
+                          {c < 0 && <span className="ml-1 text-stone-500">· pagou ao fornecedor, falta receber</span>}
+                          {owes && s.owner && <span className="ml-1 text-stone-500">· por passar a {name(s.owner)}</span>}
+                          {pendingCents > 0 && <span className="ml-1 font-bold text-indigo-700">· {formatCents(pendingCents)} a passar (por confirmar)</span>}
+                        </span>
+                        <span className={`font-bold tabular-nums ${c < 0 ? 'text-rose-600' : 'text-blue-950'}`}>{formatCents(c)}</span>
+                        {owes && s.owner && (holder === currentUserId || s.owner === currentUserId) && (
+                          <button
+                            type="button"
+                            onClick={() => setTransferPreset({ pool: 'fornecedor', productId: s.productId, productName: s.name, fromHolder: holder, toHolder: s.owner!, amountCents: c - pendingCents })}
+                            className="rounded-full px-2 py-1 text-[10px] font-bold text-indigo-700 hover:bg-indigo-50"
+                          >
+                            Passar
+                          </button>
+                        )}
+                      </li>
+                    )
+                  })}
+                </ul>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* ── Movimentos ──────────────────────────────────────────── */}
       <section className="rounded-[1.75rem] bg-white p-5 shadow-sm ring-1 ring-stone-200 sm:p-6">
@@ -321,6 +472,15 @@ export function CofrePanel({ movements, balances, coordinators, currentUserId, t
         />
       )}
       <ReverseDialog movement={reversing} onClose={() => setReversing(null)} />
+      {transferPreset && (
+        <TransferDialog
+          key={`${transferPreset.pool}-${transferPreset.productId ?? ''}`}
+          preset={transferPreset}
+          onClose={() => setTransferPreset(null)}
+          coordinators={coordinators}
+          currentUserId={currentUserId}
+        />
+      )}
     </div>
   )
 }
@@ -341,6 +501,9 @@ function MovementRow({ m, cents, reversed, holder, createdBy, onReceipt, onRever
         <div className="flex flex-wrap items-center gap-1.5">
           <span className={`rounded-full px-2 py-0.5 text-[10px] font-black uppercase ring-1 ring-inset ${KIND_STYLES[m.kind]}`}>{KIND_LABELS[m.kind]}</span>
           <span className="text-[11px] font-bold text-stone-500">{holder} · {METHOD_LABELS[m.method]}</span>
+          {poolOf(m) === 'fornecedor' && (
+            <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-black uppercase text-amber-800 ring-1 ring-inset ring-amber-200">Fornecedor</span>
+          )}
         </div>
         <p className={`mt-1 text-sm text-gray-800 ${reversed ? 'line-through decoration-stone-400' : ''}`}>{m.description}</p>
         <p className="text-[10px] text-stone-400">Registado por {createdBy} · {new Date(m.created_at).toLocaleString('pt-PT', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Europe/Lisbon' })}</p>

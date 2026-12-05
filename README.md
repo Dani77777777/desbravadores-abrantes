@@ -81,6 +81,8 @@ Plataforma *mobile-first* de gamificação e gestão do **Clube de Desbravadores
   - preços fixos em euros e o **Gold dá desconto** a uma taxa dinâmica (quanto mais Gold em circulação, mais caro fica o desconto), até um máximo por artigo;
   - membros compram com desconto; **convidados sem conta** compram sem desconto;
   - artigos físicos e **chaves digitais** (a chave só é atribuída quando a compra fica paga), artigos **por encomenda** com prazo, 1 a 10 unidades com desconto de quantidade;
+  - **pré-vendas com custo:** um artigo por encomenda pode ter o custo por unidade e um **responsável** (o coordenador que encomenda ao fornecedor). Em cada reserva paga, o custo fica no Cofre como dinheiro **para o fornecedor** e só a margem é do clube. O custo e o responsável ficam bloqueados depois da primeira reserva paga;
+  - **"Encomendado"** (Encomendas): só depois do prazo e com tudo pago. Regista quanto se pagou ao fornecedor (se custou menos, a sobra vai para o clube; se custou mais, a diferença fica com o responsável). Depois disso não há reservas novas, um reembolso sai todo do clube e o cartão passa a "a entregar" até à última entrega. Nas pré-vendas sem responsável só arruma o cartão;
   - pagamento **a um coordenador do clube** (numerário, MB Way ou transferência para a conta dele), confirmado pela coordenação (só coordenadores reais; os ajudantes não mexem na loja), e cancelamento pelo próprio enquanto não houver pagamento;
   - cada encomenda tem uma **referência** (`DA-0427`) que o comprador vê no fim da compra e nos seus pedidos, e diz ao coordenador (ou escreve na descrição do MB Way);
   - ao confirmar o pagamento fica registado **como foi pago e quem recebeu**, e o dinheiro entra no [Cofre](#cofre-dinheiro-do-clube); os reembolsos saem do "em mão" de quem devolve;
@@ -116,8 +118,9 @@ Cada jogo tem também uma página de gestão (`/admin/<jogo>`) para bancos de pe
 
 ### Cofre: dinheiro do clube
 Registo de controlo do dinheiro que passa pelo clube (especificação em `docs/Cofre.md`). **Não é a contabilidade**: a conta do clube é a da igreja. Responde a "quem tem neste momento dinheiro do clube?". Só para coordenadores reais (a aba, a RLS de `club_cash_movements` e as funções `cofre_*`).
-- **Movimentos imutáveis** (`club_cash_movements`): venda da loja, reembolso, outra entrada, despesa, contagem inicial e estorno. Nada se apaga nem se edita (um trigger impede-o, mesmo às funções); os enganos corrigem-se com um **estorno** com motivo.
-- **Em mão** por coordenador (vista `cofre_em_mao`), dividido em numerário e "na conta" (MB Way / transferência para a conta pessoal). As despesas e os reembolsos não podem passar do que a pessoa tem.
+- **Movimentos imutáveis** (`club_cash_movements`): venda da loja, reembolso, outra entrada, despesa, contagem inicial, estorno, passagem, pagamento ao fornecedor e sobra do fornecedor. Nada se apaga nem se edita (um trigger impede-o, mesmo às funções); os enganos corrigem-se com um **estorno** com motivo.
+- **Em mão** por coordenador (vista `cofre_em_mao`), dividido em numerário e "na conta" (MB Way / transferência para a conta pessoal). As despesas e os reembolsos não podem passar do que a pessoa tem. Conta só o dinheiro do clube: o dinheiro **para o fornecedor** das pré-vendas (`club_cash_movements.pool = 'fornecedor'`) aparece à parte, por artigo e por pessoa.
+- **Passagens** (`cofre_transfers`): passar dinheiro a outro coordenador ou de numerário para a conta (e o contrário). Entre duas pessoas só conta quando a **outra pessoa confirma**; a mudança da própria pessoa conta logo. Também servem para juntar no responsável o dinheiro de uma pré-venda.
 - **Loja ligada:** "Pago" pergunta como foi pago e quem recebeu (`mark_purchase_paid`); "Corrigir" estorna a venda errada e regista a certa (`correct_purchase_payment`); as encomendas pagas **antes do Cofre** têm o botão "Quem recebeu?" (`set_purchase_receiver`), que pergunta se o dinheiro ainda está com essa pessoa.
 - **Arranque:** cada coordenador regista uma vez a **contagem inicial** do dinheiro do clube que já tem.
 - **Comprovativos** (fotos ou PDF, até 5 MB) no bucket privado `cofre-comprovativos`.
@@ -385,6 +388,7 @@ Não há ferramenta de migrações: cada `supabase-*.sql` na raiz é corrido à 
 45. `-unconfirmed-accounts`
 46. `-ranking-seasons` (para desfazer: `-ranking-seasons-revert`, que apaga o histórico das épocas)
 47. `-ranking-seasons-gold` (para desfazer: `-ranking-seasons-gold-revert`, antes do revert do 46)
+48. `-store-preorder-costs`
 
 (`-x` = `supabase-migration-x.sql`.)
 </details>

@@ -15,7 +15,8 @@ import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { formatCents, toCents, type PaymentMethod } from '@/lib/cofre'
-import { CoordinatorSelect, MethodPicker, type Coordinator } from './fields'
+import { supplierShareCents } from '@/lib/preorders'
+import { CoordinatorSelect, MethodPicker, coordinatorName, type Coordinator } from './fields'
 
 export type MoneyAction =
   | { mode: 'pay'; order: any; deliver: boolean }
@@ -28,6 +29,8 @@ interface Props {
   onClose: () => void
   coordinators: Coordinator[]
   currentUserId: string
+  // Artigo da encomenda (com cost_price e preorder_owner_id, da gestão): pré-vendas com custo.
+  product?: { cost_price?: number | string | null; preorder_owner_id?: string | null; is_preorder?: boolean | null; ordered_at?: string | null } | null
 }
 
 const TITLES = {
@@ -37,7 +40,7 @@ const TITLES = {
   refund: 'Reembolsar compra',
 }
 
-export function PurchaseMoneyDialog({ action, onClose, coordinators, currentUserId }: Props) {
+export function PurchaseMoneyDialog({ action, onClose, coordinators, currentUserId, product: item }: Props) {
   const supabase = createClient()
   const router = useRouter()
   const { mode, order } = action
@@ -53,6 +56,20 @@ export function PurchaseMoneyDialog({ action, onClose, coordinators, currentUser
   const product = `${order.store_products?.name || 'Artigo'}${(order.quantity || 1) > 1 ? ` × ${order.quantity}` : ''}`
   const buyer = order.profiles?.full_name || order.buyer_name || 'Comprador'
   const receiverIsMe = receiver === currentUserId
+
+  // Pré-venda com custo (igual a cofre_record_sale): parte para o fornecedor e margem do clube.
+  // Depois de encomendada, um reembolso sai todo do clube.
+  const ordered = !!(item?.ordered_at || order.store_products?.ordered_at)
+  const splitSupplier = item?.is_preorder && item?.preorder_owner_id && !(mode === 'refund' && ordered)
+    ? supplierShareCents(toCents(item.cost_price), order.quantity || 1, cents)
+    : 0
+  const splitNote = splitSupplier > 0
+    ? mode === 'refund'
+      ? `Sai ${formatCents(splitSupplier)} do teu dinheiro para o fornecedor e ${formatCents(cents - splitSupplier)} do teu dinheiro do clube.`
+      : `${formatCents(splitSupplier)} ficam para o fornecedor (${coordinatorName(coordinators, item?.preorder_owner_id)} encomenda) e ${formatCents(cents - splitSupplier)} são do clube.`
+    : mode === 'refund' && ordered
+      ? 'Este artigo já foi encomendado ao fornecedor: o valor todo sai do teu dinheiro do clube.'
+      : null
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -107,6 +124,10 @@ export function PurchaseMoneyDialog({ action, onClose, coordinators, currentUser
             </div>
             <p className="shrink-0 text-lg font-black text-green-800">{formatCents(cents)}</p>
           </div>
+
+          {splitNote && (
+            <p className="rounded-xl bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-900 ring-1 ring-inset ring-emerald-200">{splitNote}</p>
+          )}
 
           {mode !== 'refund' && (
             <CoordinatorSelect

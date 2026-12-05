@@ -146,10 +146,10 @@ export default async function CofreReportPage({ searchParams }: { searchParams: 
         <h2 className="text-lg font-extrabold text-blue-950">Movimentos por tipo</h2>
         <table className="w-full max-w-md border-collapse text-right tabular-nums">
           <tbody>
-            {KIND_ORDER.filter(k => movements.some(m => m.kind === k)).map(k => (
+            {KIND_ORDER.filter(k => movements.some(m => m.club && m.kind === k)).map(k => (
               <tr key={k} className="border-b border-stone-100">
                 <td className="py-1.5 text-left">{KIND_LABELS[k]}</td>
-                <td className="text-stone-500">{movements.filter(m => m.kind === k).length}</td>
+                <td className="text-stone-500">{movements.filter(m => m.club && m.kind === k).length}</td>
                 <td className="font-bold">{formatCents(totals.byKind[k])}</td>
               </tr>
             ))}
@@ -210,7 +210,7 @@ export default async function CofreReportPage({ searchParams }: { searchParams: 
                 {movements.map(m => (
                   <tr key={m.id} className={`border-b border-stone-100 align-top ${m.reversed ? 'text-stone-400' : ''}`}>
                     <td className="whitespace-nowrap py-1.5 pr-2">{formatDay(m.occurred_on)}</td>
-                    <td className="whitespace-nowrap pr-2">{KIND_LABELS[m.kind]}</td>
+                    <td className="whitespace-nowrap pr-2">{m.kindLabel}</td>
                     <td className="pr-2">{m.holderName}</td>
                     <td className="whitespace-nowrap pr-2">{METHOD_LABELS[m.method]}</td>
                     <td className={`pr-2 ${m.reversed ? 'line-through' : ''}`}>{m.description}{m.reversed && <span className="ml-1 no-underline">(estornado)</span>}</td>

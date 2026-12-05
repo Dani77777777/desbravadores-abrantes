@@ -64,7 +64,7 @@ export async function GET(request: NextRequest) {
 
   head(resumo, ['Tipo de movimento', 'N.º', 'Total'])
   for (const k of KIND_ORDER) {
-    const n = report.movements.filter(m => m.kind === k).length
+    const n = report.movements.filter(m => m.club && m.kind === k).length
     if (n) money(resumo, [KIND_LABELS[k], n, eur(report.totals.byKind[k])], [3])
   }
   money(resumo, ['Entrou', null, eur(report.totals.inCents)], [3], true)
@@ -131,7 +131,7 @@ export async function GET(request: NextRequest) {
   for (const m of report.movements) {
     mov.addRow({
       date: new Date(`${m.occurred_on}T00:00:00Z`),
-      kind: KIND_LABELS[m.kind],
+      kind: m.kindLabel,
       amount: eur(m.signedCents),
       method: METHOD_LABELS[m.method],
       holder: m.holderName,

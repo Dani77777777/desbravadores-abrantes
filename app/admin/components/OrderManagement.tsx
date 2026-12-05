@@ -7,11 +7,13 @@ import { Card, CardContent } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { toast } from 'sonner'
 import { useRouter } from 'next/navigation'
-import { CheckCircle2, RotateCcw, Clock, Check, Banknote, Key, UserX, Coins, CalendarClock, Trash2, HandCoins, Pencil } from 'lucide-react'
+import { CheckCircle2, RotateCcw, Clock, Check, Banknote, Key, UserX, Coins, CalendarClock, Trash2, HandCoins, Pencil, Truck, PackageCheck, Undo2 } from 'lucide-react'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
-import { formatEur, formatDeadline, isPreorderOpen } from '@/lib/store-economy'
-import { METHOD_LABELS, type PaymentMethod } from '@/lib/cofre'
+import { formatEur, formatDeadline } from '@/lib/store-economy'
+import { METHOD_LABELS, formatCents, supplierHoldings, type CashMovement, type PaymentMethod } from '@/lib/cofre'
+import { preorderStatus } from '@/lib/preorders'
 import { PurchaseMoneyDialog, type MoneyAction } from './cofre/PurchaseMoneyDialog'
+import { PreorderOrderedDialog } from './cofre/PreorderOrderedDialog'
 import { coordinatorName, type Coordinator } from './cofre/fields'
 
 interface OrderManagementProps {
@@ -21,6 +23,8 @@ interface OrderManagementProps {
   // Cofre: quem pode ter recebido o dinheiro (coordenadores reais) e quem está a usar.
   coordinators: Coordinator[]
   currentUserId: string
+  // Cofre: dinheiro para o fornecedor das pré-vendas (pool 'fornecedor').
+  supplierMovements: CashMovement[]
 }
 
 const SECTION_LABELS: Record<string, string> = {
@@ -28,11 +32,16 @@ const SECTION_LABELS: Record<string, string> = {
   companheiros: 'Companheiros', embaixadores: 'Embaixadores',
 }
 
-export function OrderManagement({ initialPurchases, profile, products, coordinators, currentUserId }: OrderManagementProps) {
+export function OrderManagement({ initialPurchases, profile, products, coordinators, currentUserId, supplierMovements }: OrderManagementProps) {
   const supabase = createClient()
   const router = useRouter()
   const [loading, setLoading] = useState<string | null>(null)
   const [moneyAction, setMoneyAction] = useState<MoneyAction | null>(null)
+  const [ordering, setOrdering] = useState<{ product: any; units: number } | null>(null)
+
+  const productById = new Map<string, any>(products.map(p => [p.id, p]))
+  const holdings = supplierHoldings(supplierMovements, new Map(supplierMovements.map(m => [m.id, m])))
+  const holdingsOf = (productId: string) => holdings.get(productId) ?? new Map<string, number>()
 
   const runAction = async (purchaseId: string, action: () => PromiseLike<{ error: any }>, successMsg: string) => {
     setLoading(purchaseId)
@@ -61,7 +70,11 @@ export function OrderManagement({ initialPurchases, profile, products, coordinat
   // Compra paga em dinheiro: o diálogo pergunta como foi devolvido (sai do "em mão" no Cofre).
   const handleRefund = (order: any) => {
     const isPaid = !!order.paid_at
-    if (isPaid && Number(order.amount_due_eur) > 0) return setMoneyAction({ mode: 'refund', order })
+    if (isPaid && Number(order.amount_due_eur) > 0) {
+      // Já encomendado ao fornecedor: o custo já foi gasto, por isso o clube devolve tudo.
+      if (order.store_products?.ordered_at && !confirm(`«${order.store_products?.name}» já foi encomendado ao fornecedor. Se reembolsares, o valor todo (${formatEur(Number(order.amount_due_eur))}) sai do dinheiro do clube. Continuar?`)) return
+      return setMoneyAction({ mode: 'refund', order })
+    }
     const restock = order.store_products?.is_preorder ? '' : ' e as unidades voltam ao stock'
     const msg = isPaid
       ? `Reembolsar esta compra (paga com Gold)? O Gold será devolvido${restock}.`
@@ -97,21 +110,25 @@ export function OrderManagement({ initialPurchases, profile, products, coordinat
   const completedOrders = initialPurchases.filter(p => p.status !== 'pending')
   const unregisteredDelivered = completedOrders.filter(needsReceiver)
 
-  // Artigos por encomenda: quantas unidades pedir (reservas ativas) e quantas já estão pagas.
-  const units = (orders: any[]) => orders.reduce((acc, o) => acc + (o.quantity || 1), 0)
+  // Artigos por encomenda: quantas unidades pedir, "Encomendado" e depois "a entregar".
+  // Encomendados e todos entregues já não aparecem.
+  const STAGE_ORDER = { open: 0, to_order: 1, ordered: 2, done: 3 } as const
   const preorders = products
     .filter(p => p.is_preorder)
-    .map(p => {
-      const active = initialPurchases.filter(o => o.product_id === p.id && o.status !== 'refunded')
-      return {
-        product: p,
-        open: isPreorderOpen(p),
-        total: units(active),
-        paid: units(active.filter(o => o.paid_at)),
-        delivered: units(active.filter(o => o.status === 'delivered')),
-      }
-    })
-    .sort((a, b) => Number(b.open) - Number(a.open))
+    .map(p => ({ product: p, status: preorderStatus(p, initialPurchases) }))
+    .filter(({ status }) => !status.hidden)
+    .sort((a, b) => STAGE_ORDER[a.status.stage] - STAGE_ORDER[b.status.stage])
+
+  const handleUndoOrdered = (product: any) => {
+    const reason = prompt(`Anular «Encomendado» em ${product.name}? O pagamento ao fornecedor fica estornado no Cofre. Escreve o motivo:`)
+    if (reason === null) return
+    if (!reason.trim()) return toast.error('Escreve o motivo.')
+    runAction(
+      product.id,
+      () => supabase.rpc('store_preorder_undo_ordered', { p_product_id: product.id, p_reason: reason.trim() }),
+      'Encomendado anulado.'
+    )
+  }
 
   const buyerName = (order: any) => order.profiles?.full_name || order.buyer_name || 'Desconhecido'
 
@@ -270,29 +287,85 @@ export function OrderManagement({ initialPurchases, profile, products, coordinat
             <CalendarClock className="w-4 h-4" /> Reservas por Encomenda
           </h3>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            {preorders.map(({ product, open, total, paid, delivered }) => (
-              <Card key={product.id} className="min-w-0 border-teal-100 bg-teal-50/30">
-                <CardContent className="p-4 flex items-center gap-4">
-                  <div className="text-center shrink-0 w-16">
-                    <p className="text-3xl font-black text-teal-800 leading-none">{total}</p>
-                    <p className="text-[9px] font-black uppercase text-teal-600 mt-1">a pedir</p>
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <p className="font-bold text-gray-900 truncate">{product.name}</p>
-                    <p className="text-[11px] font-bold text-gray-500">
-                      {product.preorder_deadline
-                        ? open
-                          ? <span className="text-teal-700">Aberta até {formatDeadline(product.preorder_deadline)}</span>
-                          : <span>Fechou a {formatDeadline(product.preorder_deadline)}</span>
-                        : <span className="text-teal-700">Sem prazo</span>}
-                    </p>
-                    <p className="text-[11px] text-gray-500 mt-0.5">
-                      {paid} pagas · {total - paid} por pagar{delivered > 0 && ` · ${delivered} entregues`}
-                    </p>
-                  </div>
-                </CardContent>
-              </Card>
-            ))}
+            {preorders.map(({ product, status }) => {
+              const { total, paid, delivered, unpaidOrders, stage, canMarkOrdered } = status
+              const ordered = stage === 'ordered'
+              const owner = product.preorder_owner_id as string | null
+              const held = holdingsOf(product.id)
+              const heldCents = Array.from(held.values()).reduce((a, b) => a + b, 0)
+              // Depois de encomendado: quem ainda tem de passar dinheiro do fornecedor ao responsável.
+              const toPass = Array.from(held.entries()).filter(([id, c]) => id !== owner && c > 0)
+              return (
+                <Card key={product.id} className={`min-w-0 ${ordered ? 'border-blue-100 bg-blue-50/30' : 'border-teal-100 bg-teal-50/30'}`}>
+                  <CardContent className="p-4 flex items-center gap-4">
+                    <div className="text-center shrink-0 w-16">
+                      {ordered ? (
+                        <>
+                          <p className="text-3xl font-black text-blue-800 leading-none">{total - delivered}</p>
+                          <p className="text-[9px] font-black uppercase text-blue-600 mt-1">a entregar</p>
+                        </>
+                      ) : (
+                        <>
+                          <p className="text-3xl font-black text-teal-800 leading-none">{total}</p>
+                          <p className="text-[9px] font-black uppercase text-teal-600 mt-1">a pedir</p>
+                        </>
+                      )}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="font-bold text-gray-900 truncate">{product.name}</p>
+                      <p className="text-[11px] font-bold text-gray-500">
+                        {ordered
+                          ? <span className="text-blue-700">Encomendado a {new Date(product.ordered_at).toLocaleDateString('pt-PT', { day: 'numeric', month: 'long' })} · {delivered} de {total} entregues</span>
+                          : product.preorder_deadline
+                            ? stage === 'open'
+                              ? <span className="text-teal-700">Aberta até {formatDeadline(product.preorder_deadline)}</span>
+                              : <span>Fechou a {formatDeadline(product.preorder_deadline)}</span>
+                            : <span className="text-teal-700">Sem prazo</span>}
+                      </p>
+                      {!ordered && (
+                        <p className="text-[11px] text-gray-500 mt-0.5">
+                          {paid} pagas · {total - paid} por pagar{delivered > 0 && ` · ${delivered} entregues`}
+                        </p>
+                      )}
+                      {owner && !ordered && heldCents > 0 && (
+                        <p className="mt-0.5 flex items-center gap-1 text-[11px] font-bold text-emerald-700" title="Custo das reservas pagas, à parte no Cofre">
+                          <Truck className="h-3 w-3 shrink-0" /> {formatCents(heldCents)} para o fornecedor · {coordinatorName(coordinators, owner)}
+                        </p>
+                      )}
+                      {ordered && toPass.length > 0 && (
+                        <p className="mt-0.5 text-[11px] font-bold text-amber-700">
+                          Por passar a {coordinatorName(coordinators, owner)}: {toPass.map(([id, c]) => `${coordinatorName(coordinators, id)} ${formatCents(c)}`).join(' · ')}
+                        </p>
+                      )}
+                      {stage === 'to_order' && unpaidOrders > 0 && (
+                        <p className="mt-0.5 text-[11px] font-bold text-orange-700">
+                          Encomenda-se quando estiver tudo pago ({unpaidOrders} {unpaidOrders === 1 ? 'reserva' : 'reservas'} por pagar).
+                        </p>
+                      )}
+                      {canMarkOrdered && (
+                        <Button
+                          size="sm"
+                          className="mt-2 h-8 gap-1.5 bg-teal-700 hover:bg-teal-800"
+                          onClick={() => setOrdering({ product, units: total })}
+                        >
+                          <PackageCheck className="h-4 w-4" /> Encomendado
+                        </Button>
+                      )}
+                      {ordered && (
+                        <button
+                          type="button"
+                          onClick={() => handleUndoOrdered(product)}
+                          disabled={loading === product.id}
+                          className="mt-1 inline-flex items-center gap-1 text-[10px] font-bold text-gray-400 hover:text-red-600"
+                        >
+                          <Undo2 className="h-3 w-3" /> Anular «Encomendado»
+                        </button>
+                      )}
+                    </div>
+                  </CardContent>
+                </Card>
+              )
+            })}
           </div>
         </div>
       )}
@@ -429,6 +502,18 @@ export function OrderManagement({ initialPurchases, profile, products, coordinat
           onClose={() => setMoneyAction(null)}
           coordinators={coordinators}
           currentUserId={currentUserId}
+          product={productById.get(moneyAction.order.product_id) ?? null}
+        />
+      )}
+
+      {ordering && (
+        <PreorderOrderedDialog
+          key={ordering.product.id}
+          product={ordering.product}
+          units={ordering.units}
+          holdings={holdingsOf(ordering.product.id)}
+          coordinators={coordinators}
+          onClose={() => setOrdering(null)}
         />
       )}
     </div>

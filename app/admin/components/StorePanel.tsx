@@ -13,6 +13,7 @@ import { ShoppingBag, Package, ClipboardList, Coins, TrendingUp } from 'lucide-r
 import { ProductManagement } from './ProductManagement'
 import { OrderManagement } from './OrderManagement'
 import type { GoldRateInfo } from '@/lib/store-economy'
+import type { CashMovement } from '@/lib/cofre'
 
 interface StorePanelProps {
   profile: any
@@ -22,9 +23,11 @@ interface StorePanelProps {
   events: any[]
   rateInfo: GoldRateInfo | null
   settings: any | null
+  // Cofre: dinheiro para o fornecedor das pré-vendas (para o "Encomendado").
+  supplierMovements: CashMovement[]
 }
 
-export function StorePanel({ profile, products, initialPurchases, members, events, rateInfo, settings }: StorePanelProps) {
+export function StorePanel({ profile, products, initialPurchases, members, events, rateInfo, settings, supplierMovements }: StorePanelProps) {
   const supabase = createClient()
   const router = useRouter()
   const [ecoOpen, setEcoOpen] = useState(false)
@@ -66,10 +69,14 @@ export function StorePanel({ profile, products, initialPurchases, members, event
   const pendingCount = initialPurchases.filter(p => p.status === 'pending').length
 
   // Unidades reservadas por artigo (reembolsadas/canceladas não contam).
+  // Reservas pagas em dinheiro: bloqueiam o custo e o responsável de uma pré-venda.
   const reservationCounts: Record<string, number> = {}
+  const paidCounts: Record<string, number> = {}
   for (const p of initialPurchases) {
     if (p.status !== 'refunded') reservationCounts[p.product_id] = (reservationCounts[p.product_id] || 0) + (p.quantity || 1)
+    if (p.status !== 'refunded' && p.paid_at && Number(p.amount_due_eur) > 0) paidCounts[p.product_id] = (paidCounts[p.product_id] || 0) + 1
   }
+  const coordinators = members.filter(m => m.role === 'coordenador').map(m => ({ id: m.id, full_name: m.full_name }))
 
   return (
     <div className="space-y-6">
@@ -165,7 +172,17 @@ export function StorePanel({ profile, products, initialPurchases, members, event
         </TabsList>
 
         <TabsContent value="products" className="mt-6">
-          <ProductManagement products={products} profile={profile} members={members} events={events} goldRate={goldRate} reservationCounts={reservationCounts} />
+          <ProductManagement
+            products={products}
+            profile={profile}
+            members={members}
+            events={events}
+            goldRate={goldRate}
+            reservationCounts={reservationCounts}
+            paidCounts={paidCounts}
+            coordinators={coordinators}
+            currentUserId={profile.id}
+          />
         </TabsContent>
 
         <TabsContent value="orders" className="mt-6">
@@ -173,8 +190,9 @@ export function StorePanel({ profile, products, initialPurchases, members, event
             initialPurchases={initialPurchases}
             profile={profile}
             products={products}
-            coordinators={members.filter(m => m.role === 'coordenador').map(m => ({ id: m.id, full_name: m.full_name }))}
+            coordinators={coordinators}
             currentUserId={profile.id}
+            supplierMovements={supplierMovements}
           />
         </TabsContent>
       </Tabs>

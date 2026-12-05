@@ -20,7 +20,7 @@ import { CofrePanel } from './components/cofre/CofrePanel'
 import { SeasonsPanel } from './components/SeasonsPanel'
 import { RetrospectivePanel } from './components/RetrospectivePanel'
 import { processRankingSeasonReset } from '@/lib/ranking-seasons-server'
-import type { CashMovement, HolderBalance } from '@/lib/cofre'
+import type { CashMovement, CofreTransfer, HolderBalance } from '@/lib/cofre'
 import { Users, ListChecks, Megaphone, MessageSquare, LayoutDashboard, CalendarDays, ShoppingBag, QrCode, Gamepad2, ClipboardList, ScrollText, Wrench, Vault, CalendarClock, Sparkles } from 'lucide-react'
 import { effectiveRole, effectiveLeadershipSection, isHelper, helperLabel } from '@/utils/permissions'
 import { fetchGameSettings } from '@/utils/games'
@@ -150,6 +150,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
   let purchases = []
   let storeRateInfo = null
   let storeSettings = null
+  let supplierMovements: CashMovement[] = []
 
   // Loja (dinheiro, preços e chaves): só coordenadores REAIS, nunca ajudantes.
   if (profile.role === 'coordenador') {
@@ -160,15 +161,27 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
       supabase.from('store_products').select(STORE_PRODUCT_COLUMNS).order('created_at', { ascending: false }),
       supabase.rpc('get_store_product_costs'),
     ])
-    const costById = new Map<string, number | null>((costs || []).map((c: { product_id: string; cost_price: number | null }) => [c.product_id, c.cost_price]))
-    products = (storeProducts || []).map((p) => ({ ...p, cost_price: costById.get(p.id) ?? null }))
+    // Responsável da pré-venda e valor pago ao fornecedor também vêm daqui
+    // (supabase-migration-store-preorder-costs.sql; antes dela só há o custo).
+    type ProductCost = { product_id: string; cost_price: number | null; preorder_owner_id?: string | null; supplier_paid_eur?: number | null; ordered_by?: string | null }
+    const costById = new Map<string, ProductCost>((costs || []).map((c: ProductCost) => [c.product_id, c]))
+    products = (storeProducts || []).map((p) => {
+      const c = costById.get(p.id)
+      return {
+        ...p,
+        cost_price: c?.cost_price ?? null,
+        preorder_owner_id: c?.preorder_owner_id ?? null,
+        supplier_paid_eur: c?.supplier_paid_eur ?? null,
+        ordered_by: c?.ordered_by ?? null,
+      }
+    })
 
     const { data: storePurchases } = await supabase
       .from('store_purchases')
       .select(`
         *,
         profiles:user_id(full_name, section, avatar_url),
-        store_products:product_id(name, type, price_eur, max_discount_percent, is_preorder)
+        store_products:product_id(name, type, price_eur, max_discount_percent, is_preorder, ordered_at)
       `)
       .order('created_at', { ascending: false })
     purchases = storePurchases || []
@@ -179,6 +192,13 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
     ])
     storeRateInfo = rateData || null
     storeSettings = settingsData || null
+
+    // Dinheiro para o fornecedor das pré-vendas (Cofre): quanto está reservado e com quem.
+    const { data: supplierRows, error: supplierErr } = await supabase
+      .from('club_cash_movements')
+      .select('id, kind, amount_eur, holder_id, product_id, reverses_id, pool, method, occurred_on, created_at, created_by, purchase_id, description, receipt_path, transfer_id')
+      .eq('pool', 'fornecedor')
+    supplierMovements = supplierErr ? [] : ((supplierRows as CashMovement[]) || [])
   }
 
   // Fetch Surveys (coord-only tab; load all surveys with options + responses)
@@ -219,6 +239,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
   // também só deixa a coordenação real ler. null = migração por correr.
   let cofreMovements: CashMovement[] | null = null
   let cofreBalances: HolderBalance[] = []
+  let cofreTransfers: CofreTransfer[] = []
   if (activeTab === 'cofre' && isRealCoordenador) {
     const rows: CashMovement[] = []
     let failed = false
@@ -237,6 +258,9 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
       cofreMovements = rows
       const { data: bal } = await supabase.from('cofre_em_mao').select('*')
       cofreBalances = (bal as HolderBalance[]) || []
+      // Passagens por confirmar (supabase-migration-store-preorder-costs.sql; antes dela: nenhuma).
+      const { data: tr } = await supabase.from('cofre_transfers').select('*').eq('status', 'pendente').order('created_at')
+      cofreTransfers = (tr as CofreTransfer[]) || []
     }
   }
 
@@ -505,6 +529,8 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
               currentUserId={profile.id}
               today={lisbonDateString()}
               unregisteredPaidCount={purchases.filter((p: any) => p.paid_at && p.status !== 'refunded' && Number(p.amount_due_eur) > 0 && !p.received_by).length}
+              transfers={cofreTransfers}
+              products={products.map(p => ({ id: String(p.id), name: String(p.name ?? ''), preorder_owner_id: (p.preorder_owner_id as string | null) ?? null, ordered_at: (p.ordered_at as string | null) ?? null }))}
             />
           )
         )}
@@ -519,6 +545,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
             events={events || []}
             rateInfo={storeRateInfo}
             settings={storeSettings}
+            supplierMovements={supplierMovements}
           />
         )}
       </main>

@@ -7,7 +7,7 @@
 // select('*') falha com "permission denied". Coluna nova na tabela = acrescentar aqui
 // e voltar a correr o bloco de permissões da migração.
 export const STORE_PRODUCT_COLUMNS =
-  'id, name, description, price, type, stock, image_url, restrictions, is_active, min_level, created_at, updated_at, price_eur, max_discount_percent, is_preorder, preorder_deadline'
+  'id, name, description, price, type, stock, image_url, restrictions, is_active, min_level, created_at, updated_at, price_eur, max_discount_percent, is_preorder, preorder_deadline, ordered_at'
 
 export interface PriceTier {
   key: string
@@ -93,8 +93,9 @@ export const userMaxDiscountEur = (
 // depois as unidades reservadas. O servidor (process_purchase) valida o prazo.
 // ---------------------------------------------------------------------------
 
-export const isPreorderOpen = (product: { is_preorder?: boolean; preorder_deadline?: string | null }) =>
-  !!product.is_preorder && (!product.preorder_deadline || new Date(product.preorder_deadline).getTime() > Date.now())
+// Depois de "Encomendado" (ordered_at) já não se reserva, mesmo sem prazo.
+export const isPreorderOpen = (product: { is_preorder?: boolean; preorder_deadline?: string | null; ordered_at?: string | null }) =>
+  !!product.is_preorder && !product.ordered_at && (!product.preorder_deadline || new Date(product.preorder_deadline).getTime() > Date.now())
 
 export const formatDeadline = (deadline: string) =>
   new Date(deadline).toLocaleDateString('pt-PT', { day: 'numeric', month: 'long' })

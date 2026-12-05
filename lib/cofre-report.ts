@@ -6,7 +6,7 @@
 
 import type { SupabaseClient } from '@supabase/supabase-js'
 import {
-  isIsoDate, monthRange, signedCents, summarize, toCents,
+  KIND_LABELS, isIsoDate, monthRange, poolOf, signedCents, summarize, toCents,
   type CashMovement, type CashMovementKind, type CofreTotals, type HolderBalance,
 } from './cofre'
 
@@ -27,6 +27,10 @@ export interface ReportMovement extends CashMovement {
   holderName: string
   createdByName: string
   purchaseRef: string | null
+  /** Tipo para mostrar; o dinheiro para o fornecedor das pré-vendas vem marcado. */
+  kindLabel: string
+  /** Conta nos totais do clube (não é dinheiro para o fornecedor). */
+  club: boolean
 }
 
 export interface CofreReport {
@@ -85,6 +89,8 @@ export async function loadCofreReport(supabase: SupabaseClient, from: string, to
     holderName: nameOf(m.holder_id),
     createdByName: nameOf(m.created_by),
     purchaseRef: /^DA-\d+/.exec(m.description)?.[0] ?? null,
+    kindLabel: KIND_LABELS[m.kind] + (poolOf(m) === 'fornecedor' ? ' (fornecedor)' : ''),
+    club: poolOf(m) === 'clube',
   }))
 
   const store: StoreSummaryRow[] = (summary || []).map((r: any) => ({
@@ -126,4 +132,6 @@ export async function loadCofreReport(supabase: SupabaseClient, from: string, to
   }
 }
 
-export const KIND_ORDER: CashMovementKind[] = ['abertura', 'venda', 'entrada_outra', 'reembolso', 'despesa', 'estorno']
+export const KIND_ORDER: CashMovementKind[] = [
+  'abertura', 'venda', 'entrada_outra', 'sobra_fornecedor', 'reembolso', 'despesa', 'estorno', 'passagem_entrada', 'passagem_saida',
+]

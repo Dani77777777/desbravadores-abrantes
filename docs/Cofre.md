@@ -415,3 +415,41 @@ comprador pagar diretamente à igreja.
    à igreja (Fase 3) fica como opção futura.
 5. **Limites de entrega:** quais são os valores? A spec sugere aviso aos 14 dias ou 50 € e alerta aos
    30 dias ou 100 €.
+
+---
+
+## 11. Pré-vendas com custo e passagens (2026-12-05)
+
+Migração `supabase-migration-store-preorder-costs.sql` (correr depois da do Cofre).
+
+### 11.1 Dinheiro para o fornecedor
+- `store_products.preorder_owner_id`: o **responsável** de uma pré-venda (coordenador que encomenda ao
+  fornecedor). Só em artigos por encomenda com `cost_price`; o trigger `store_products_preorder_guard`
+  verifica-o e bloqueia o custo, o responsável e o "por encomenda" depois da primeira reserva paga.
+- `club_cash_movements.pool`: `'clube'` (omissão) ou `'fornecedor'` (com `product_id`). Quando uma
+  reserva de uma pré-venda com responsável é paga, `cofre_record_sale` cria duas vendas:
+  `min(custo × quantidade, pago)` no pool do fornecedor e o resto (margem) no do clube.
+- `cofre_em_mao.em_mao_eur` (e numerário/conta) contam **só o clube**; `para_fornecedor_eur` à parte.
+  `cofre_balance(holder, método, pool, artigo)` idem.
+- Correção (`correct_purchase_payment`) estorna e volta a criar cada parte; reembolso antes de
+  encomendado devolve cada parte do pool certo de quem devolve.
+
+### 11.2 "Encomendado ao fornecedor"
+- `store_preorder_mark_ordered(artigo, pago, método)`: só depois do prazo e sem reservas por pagar.
+  Com responsável e dinheiro reservado R e pago P: `pagamento_fornecedor` de R no responsável (pool
+  fornecedor); se P < R, `sobra_fornecedor` de R − P (dinheiro do clube, com o responsável); se P > R,
+  a diferença fica com o responsável e não entra no Cofre. Guarda `ordered_at`, `ordered_by`,
+  `supplier_paid_eur`.
+- Depois: `process_purchase` recusa reservas novas e `refund_purchase` tira tudo do clube.
+- `store_preorder_undo_ordered(artigo, motivo)`: estorna o pagamento e a sobra e limpa o encomendado.
+- Sem responsável (pré-vendas antigas): só marca `ordered_at`, sem movimentos.
+
+### 11.3 Passagens
+- `cofre_transfers` (só leitura para a coordenação real; escrita pelas funções).
+- `cofre_transfer_create`: entre duas pessoas fica `pendente`; a própria pessoa (numerário ↔ conta)
+  fica logo `confirmada`. Não deixa passar mais do que a pessoa tem menos o que já está a passar.
+- `cofre_transfer_confirm`: só quem passa ou quem recebe, e nunca quem a registou (quatro olhos).
+  Verifica outra vez o dinheiro e cria `passagem_saida` + `passagem_entrada` (com `transfer_id`).
+- `cofre_transfer_cancel`: quem registou ou uma das pessoas, enquanto está pendente.
+- As passagens não se estornam (faz-se a passagem ao contrário) e não contam como entradas nem
+  saídas nos totais do clube.
