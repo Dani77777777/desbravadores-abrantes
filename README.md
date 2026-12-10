@@ -111,22 +111,26 @@ Plataforma *mobile-first* de gamificação e gestão do **Clube de Desbravadores
 | Jogos | todos (dirigentes só leem) | disponibilidade de cada jogo, analítica dos jogos a solo, multiplicador de pontos |
 | Ferramentas | todos | ferramentas do projetor (ver abaixo) |
 | Loja | coordenador real | produtos, encomendas, entregas, taxa do Gold, caducidade das encomendas |
-| Cofre | coordenador real | quem tem dinheiro do clube, despesas, outras entradas, estornos, relatório e Excel |
+| Cofre | coordenador real | quem tem dinheiro do clube, despesas, entradas (outra, donativo, juros), mudar tipo, estornos, relatório e Excel |
+| Quotas | coordenador real | ligar/desligar, mensais ou anuais, confirmar "Já paguei", registar pagamentos, perdoar e isentar |
 | Auditoria | coordenador real | auditoria de pontos, corrigir ou apagar movimentos e reset de fim de época |
 
 Cada jogo tem também uma página de gestão (`/admin/<jogo>`) para bancos de perguntas, versículos, palavras, packs e relatórios por sessão.
 
 ### Cofre: dinheiro do clube
 Registo de controlo do dinheiro que passa pelo clube (especificação em `docs/Cofre.md`). **Não é a contabilidade**: a conta do clube é a da igreja. Responde a "quem tem neste momento dinheiro do clube?". Só para coordenadores reais (a aba, a RLS de `club_cash_movements` e as funções `cofre_*`).
-- **Movimentos imutáveis** (`club_cash_movements`): venda da loja, reembolso, outra entrada, despesa, contagem inicial, estorno, passagem, pagamento ao fornecedor e sobra do fornecedor. Nada se apaga nem se edita (um trigger impede-o, mesmo às funções); os enganos corrigem-se com um **estorno** com motivo.
+- **Movimentos imutáveis** (`club_cash_movements`): venda da loja, quotas, donativo, juros, reembolso, outra entrada, despesa, contagem inicial, estorno, passagem, pagamento ao fornecedor e sobra do fornecedor. Nada se apaga nem se edita (um trigger impede-o, mesmo às funções); os enganos corrigem-se com um **estorno** com motivo.
 - **Em mão** por coordenador (vista `cofre_em_mao`), dividido em numerário e "na conta" (MB Way / transferência para a conta pessoal). As despesas e os reembolsos não podem passar do que a pessoa tem. Conta só o dinheiro do clube: o dinheiro **para o fornecedor** das pré-vendas (`club_cash_movements.pool = 'fornecedor'`) aparece à parte, por artigo e por pessoa.
 - **Passagens** (`cofre_transfers`): passar dinheiro a outro coordenador ou de numerário para a conta (e o contrário). Entre duas pessoas só conta quando a **outra pessoa confirma**; a mudança da própria pessoa conta logo. Também servem para juntar no responsável o dinheiro de uma pré-venda.
 - **Loja ligada:** "Pago" pergunta como foi pago e quem recebeu (`mark_purchase_paid`); "Corrigir" estorna a venda errada e regista a certa (`correct_purchase_payment`); as encomendas pagas **antes do Cofre** têm o botão "Quem recebeu?" (`set_purchase_receiver`), que pergunta se o dinheiro ainda está com essa pessoa.
+- **Dar a mais:** ao confirmar o pagamento de uma encomenda (ou de quotas), "Recebido" acima do valor regista o extra como **donativo**, à parte da venda (as margens não mudam). Numa encomenda já paga há o botão "Deu a mais" (`store_purchase_add_extra`). O extra fica em `store_purchases.extra_eur` e o comprador vê-o no histórico.
+- **Juros** (só na conta, nunca em numerário) e **donativos** soltos registam-se em "Entrada". **Mudar tipo** (`cofre_reclassify`) passa uma outra entrada, um donativo ou juros a outro destes tipos (estorno + movimento novo) e pode ligar um donativo à encomenda de onde veio.
 - **Arranque:** cada coordenador regista uma vez a **contagem inicial** do dinheiro do clube que já tem.
 - **Comprovativos** (fotos ou PDF, até 5 MB) no bucket privado `cofre-comprovativos`.
 - **Relatório** (`/admin/cofre/relatorio`, para imprimir) e **Excel** (`/admin/cofre/exportar`, com as folhas Resumo, Loja e Movimentos) por período: vendas por artigo com descontos Gold, recebido, custo e margem.
 - **Coordenação** (`club_mandates`, em Membros → Gerir → Cargo, só para coordenadores): mandatos com pessoa, função (Diretor, Vice-Diretor, Secretário, Tesoureiro ou outra), desde e até. O relatório termina com as **assinaturas** de quem estava em funções no período; sem mandatos, imprime linhas em branco.
 - **Mudanças de cargo marcadas** (`club_role_changes`, em Membros → Gerir → Cargo): o cargo novo (com a classe ou a função) muda sozinho no dia marcado; quem deixa de ser coordenador fica com as funções terminadas na véspera. Faz-se por `club_process_role_changes()` (pg_cron de hora a hora; sem pg_cron, ao abrir a Gestão ou o relatório do Cofre). O clube nunca fica sem coordenador.
+- **Quotas** (aba própria, `quota_*`): mensais ou anuais, com valor, dia do prazo e meses sem quota (`quota_plans`; mudar só conta depois dos períodos já abertos). Cada período (`quota_periods`) abre sozinho por `quota_sync()` (pg_cron de hora a hora; sem pg_cron, ao abrir o Painel ou a aba) e cria uma quota (`quota_charges`) para cada desbravador e dirigente (sem contas de teste nem isentos) que já estava no clube. No Painel, o membro (e um adulto pelas crianças da família) vê o que falta e diz **"Já paguei"** (`quota_declare_payment`, também adiantado); um coordenador **confirma** ou recusa, ou regista logo como pago. Só ao confirmar entra no Cofre (movimento `quota`). Perdoar quotas, perdoar um período a todos e isentar não mexem no Cofre e desfazem-se.
 - **Ainda não:** entregas ao tesoureiro da igreja e pagamento direto à conta da igreja (a direção está a avaliar).
 
 ### Ajudantes
@@ -393,6 +397,7 @@ Não há ferramenta de migrações: cada `supabase-*.sql` na raiz é corrido à 
 48. `-store-preorder-costs`
 49. `-cofre-mandatos`
 50. `-mudancas-cargo`
+51. `-cofre-quotas`
 
 (`-x` = `supabase-migration-x.sql`.)
 </details>

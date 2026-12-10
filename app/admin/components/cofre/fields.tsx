@@ -4,7 +4,8 @@
 
 import { Banknote, Smartphone, Landmark } from 'lucide-react'
 import { Label } from '@/components/ui/label'
-import { METHOD_LABELS, PAYMENT_METHODS, type PaymentMethod } from '@/lib/cofre'
+import { Input } from '@/components/ui/input'
+import { METHOD_LABELS, PAYMENT_METHODS, formatCents, parseEurInput, type PaymentMethod } from '@/lib/cofre'
 
 export interface Coordinator {
   id: string
@@ -84,4 +85,67 @@ export const coordinatorName = (coordinators: Coordinator[], id: string | null |
   if (!id) return '—'
   if (id === currentUserId) return 'Eu'
   return coordinators.find(c => c.id === id)?.full_name || 'Coordenador'
+}
+
+/**
+ * "Recebido": quanto a pessoa deu de facto. Se deu mais do que devia, pergunta se o
+ * extra fica para o clube (donativo) ou se se deu o troco. Devolve o extra em
+ * cêntimos (0 = nada a registar) por onExtraChange.
+ */
+export function ReceivedField({ id, dueCents, value, onChange, keepExtra, onKeepExtraChange }: {
+  id: string
+  dueCents: number
+  value: string
+  onChange: (v: string) => void
+  keepExtra: boolean
+  onKeepExtraChange: (v: boolean) => void
+}) {
+  const received = parseEurInput(value)
+  const extra = received !== null ? received - dueCents : 0
+  return (
+    <div className="space-y-1.5">
+      <Label htmlFor={id}>Recebido (€)</Label>
+      <Input
+        id={id}
+        inputMode="decimal"
+        autoComplete="off"
+        placeholder={formatCents(dueCents).replace(/\s?€/, '')}
+        value={value}
+        onChange={e => onChange(e.target.value)}
+        className="font-bold"
+      />
+      {value && received === null && <p className="text-[11px] font-bold text-red-600">Valor inválido</p>}
+      {received !== null && extra < 0 && (
+        <p className="text-[11px] font-bold text-red-600">É menos do que o valor a pagar ({formatCents(dueCents)}).</p>
+      )}
+      {extra > 0 && (
+        <div className="space-y-1.5 rounded-xl bg-emerald-50 p-2.5 ring-1 ring-inset ring-emerald-200">
+          <p className="text-xs font-bold text-emerald-900">Deu {formatCents(extra)} a mais.</p>
+          <div className="grid grid-cols-2 gap-2">
+            {([[true, 'Fica para o clube', 'Entra como donativo.'], [false, 'Dei o troco', 'Não se regista nada a mais.']] as [boolean, string, string][]).map(([v, label, sub]) => (
+              <button
+                key={String(v)}
+                type="button"
+                role="radio"
+                aria-checked={keepExtra === v}
+                onClick={() => onKeepExtraChange(v)}
+                className={`rounded-xl p-2 text-left ring-1 ring-inset transition-colors ${keepExtra === v ? 'bg-emerald-700 text-white ring-emerald-700' : 'bg-white text-stone-700 ring-stone-200 hover:bg-stone-50'}`}
+              >
+                <span className="block text-xs font-bold">{label}</span>
+                <span className={`block text-[10px] ${keepExtra === v ? 'text-emerald-50/80' : 'text-stone-500'}`}>{sub}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
+/** O extra (em cêntimos) que o ReceivedField manda registar; null se o recebido for inválido ou a menos. */
+export function extraFromReceived(value: string, dueCents: number, keepExtra: boolean): number | null {
+  if (!value.trim()) return 0
+  const received = parseEurInput(value)
+  if (received === null || received < dueCents) return null
+  return keepExtra ? received - dueCents : 0
 }

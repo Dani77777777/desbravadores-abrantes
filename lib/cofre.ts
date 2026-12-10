@@ -12,6 +12,8 @@ export type PaymentMethod = 'numerario' | 'mbway' | 'transferencia'
 export type CashMovementKind =
   | 'venda' | 'reembolso' | 'entrada_outra' | 'despesa' | 'estorno' | 'abertura'
   | 'passagem_saida' | 'passagem_entrada' | 'pagamento_fornecedor' | 'sobra_fornecedor'
+  // supabase-migration-cofre-quotas.sql
+  | 'quota' | 'donativo' | 'juros'
 
 /** De quem é o dinheiro: do clube, ou para o fornecedor de uma pré-venda (product_id). */
 export type CashPool = 'clube' | 'fornecedor'
@@ -33,6 +35,8 @@ export interface CashMovement {
   pool?: CashPool
   product_id?: string | null
   transfer_id?: string | null
+  // supabase-migration-cofre-quotas.sql
+  quota_payment_id?: string | null
 }
 
 export interface HolderBalance {
@@ -82,7 +86,13 @@ export const KIND_LABELS: Record<CashMovementKind, string> = {
   passagem_entrada: 'Passagem (entrou)',
   pagamento_fornecedor: 'Pago ao fornecedor',
   sobra_fornecedor: 'Sobra do fornecedor',
+  quota: 'Quotas',
+  donativo: 'Donativo',
+  juros: 'Juros',
 }
+
+/** Tipos para que uma "Outra entrada" (ou um donativo / juros) pode mudar (cofre_reclassify). */
+export const RECLASSIFIABLE_KINDS: CashMovementKind[] = ['entrada_outra', 'donativo', 'juros']
 
 /** Passagens: o dinheiro só muda de mãos, não entra nem sai do clube. */
 export const isTransferKind = (k: CashMovementKind) => k === 'passagem_saida' || k === 'passagem_entrada'
@@ -131,7 +141,8 @@ export function parseEurInput(raw: string): number | null {
 /** Sinal de um movimento no "em mão" (igual a public.cofre_sign). */
 export function movementSign(kind: CashMovementKind, reversedKind?: CashMovementKind | null): number {
   const base = (k: CashMovementKind | null | undefined) =>
-    k === 'venda' || k === 'entrada_outra' || k === 'abertura' || k === 'passagem_entrada' || k === 'sobra_fornecedor' ? 1
+    k === 'venda' || k === 'entrada_outra' || k === 'abertura' || k === 'passagem_entrada' || k === 'sobra_fornecedor'
+      || k === 'quota' || k === 'donativo' || k === 'juros' ? 1
       : k === 'reembolso' || k === 'despesa' || k === 'passagem_saida' || k === 'pagamento_fornecedor' ? -1
         : 0
   return kind === 'estorno' ? 0 - base(reversedKind) : base(kind)

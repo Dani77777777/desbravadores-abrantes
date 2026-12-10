@@ -35,6 +35,7 @@ export default async function ProfilePage({ searchParams }: { searchParams: Prom
       volume_discount_percent,
       volume_discount_eur,
       amount_due_eur,
+      extra_eur,
       quantity,
       gold_spent,
       paid_at,

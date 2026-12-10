@@ -7,7 +7,7 @@ import { Card, CardContent } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { toast } from 'sonner'
 import { useRouter } from 'next/navigation'
-import { CheckCircle2, RotateCcw, Clock, Check, Banknote, Key, UserX, Coins, CalendarClock, Trash2, HandCoins, Pencil, Truck, PackageCheck, Undo2 } from 'lucide-react'
+import { CheckCircle2, RotateCcw, Clock, Check, Banknote, Key, UserX, Coins, CalendarClock, Trash2, HandCoins, Pencil, Truck, PackageCheck, Undo2, Gift } from 'lucide-react'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { formatEur, formatDeadline } from '@/lib/store-economy'
 import { METHOD_LABELS, formatCents, supplierHoldings, type CashMovement, type PaymentMethod } from '@/lib/cofre'
@@ -150,10 +150,20 @@ export function OrderManagement({ initialPurchases, profile, products, coordinat
     ) : order.received_by ? (
       <div className="mt-1 flex flex-wrap items-center gap-x-2 text-[11px] font-bold text-gray-500">
         <span className="inline-flex items-center gap-1"><HandCoins className="h-3 w-3" /> {receivedLabel(order)}</span>
+        {Number(order.extra_eur) > 0 && (
+          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-1.5 text-emerald-700 ring-1 ring-inset ring-emerald-200">
+            <Gift className="h-3 w-3" /> +{formatEur(Number(order.extra_eur))} a mais
+          </span>
+        )}
         {order.status !== 'refunded' && (
-          <button type="button" onClick={() => setMoneyAction({ mode: 'correct', order })} className="inline-flex items-center gap-0.5 text-blue-700 hover:underline">
-            <Pencil className="h-3 w-3" /> Corrigir
-          </button>
+          <>
+            <button type="button" onClick={() => setMoneyAction({ mode: 'correct', order })} className="inline-flex items-center gap-0.5 text-blue-700 hover:underline">
+              <Pencil className="h-3 w-3" /> Corrigir
+            </button>
+            <button type="button" onClick={() => setMoneyAction({ mode: 'extra', order })} className="inline-flex items-center gap-0.5 text-emerald-700 hover:underline">
+              <Gift className="h-3 w-3" /> Deu a mais
+            </button>
+          </>
         )}
       </div>
     ) : null

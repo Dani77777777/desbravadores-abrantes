@@ -489,3 +489,52 @@ deixou de ter. Para o relatório levar as assinaturas da coordenação **dessa a
   (verificação própria, porque o trigger só verifica com sessão).
 - UI: Membros → Gerir → Cargo → "Mudança marcada" (`ScheduledRoleChange.tsx`), a partir de amanhã
   (para hoje usa-se "Guardar cargo"). Selo "Muda a dd/mm" na lista.
+
+## 13. Quotas, dar a mais e juros (2026-12-10)
+
+Migração `supabase-migration-cofre-quotas.sql` (correr **antes** do deploy, depois da `-mudancas-cargo`).
+Tipos de movimento novos: `quota`, `donativo` e `juros` (todos entram no "em mão"; só no dinheiro do clube).
+
+### 13.1 Quotas
+- Aba **Quotas** do `/admin` (só coordenação real), com o número de "Já paguei" por confirmar.
+- **Interruptor** (`quota_settings.enabled`) e **plano** (`quota_plans`): mensal ou anual, valor, dia do prazo
+  (1–28) e, nas mensais, meses sem quota. No máximo um plano aberto. Mudar o valor ou a periodicidade fecha o
+  plano no fim do **último período já aberto** (incluindo os pagos adiantado) e cria um plano novo a seguir:
+  os períodos que já existem nunca mudam de valor. Enquanto o plano não abriu nenhum período muda-se como está.
+  Desligar fecha o plano aberto (ou apaga-o, se ainda não abriu nada); as quotas que existem ficam.
+- **Períodos** (`quota_periods`): um mês, ou 12 meses a contar do mês em que o plano começou (ex.: setembro a
+  agosto). Abrem-se por `quota_sync()` (pg_cron `quotas-sync`, de hora a hora; sem pg_cron, ao abrir o Painel
+  ou a aba). Cada período novo cria uma quota (`quota_charges`) para cada **desbravador e dirigente** (sem
+  contas de teste, `is_hidden_from_ranking`, nem isentos) que já estava no clube nesse período
+  (`profiles.created_at`). No período em curso, quem entra (ou deixa de estar isento) recebe a quota.
+- **Pagamentos** (`quota_payments`): um pagamento cobre várias quotas e várias pessoas. O membro (ou um adulto
+  da família pelas crianças, `quota_can_act_for`) diz **"Já paguei"** no Painel (`quota_declare_payment`), com
+  o método e o coordenador a quem pagou, e pode pagar **adiantado** (até 12 meses ou 1 ano; o período abre-se
+  logo, só com a quota de quem paga). Fica `a_confirmar` até um coordenador **confirmar**
+  (`quota_confirm_payment`, pode corrigir quem recebeu, o método e o que deu a mais) ou **recusar** com motivo
+  (o membro vê-o 30 dias). Quem disse pode **desfazer** enquanto não é confirmado. A coordenação também
+  **regista logo como pago** (`quota_record_payment`). Só ao confirmar entra no Cofre: movimento `quota`
+  (+ `donativo` com o extra), com `quota_payment_id`. Um engano **anula-se** nas Quotas
+  (`quota_reverse_payment`: estornos no Cofre e as quotas voltam a "por pagar"); o `cofre_reverse` recusa-o.
+- **Perdões** (não mexem no Cofre, desfazem-se): perdoar quotas a uma pessoa (`quota_forgive`), perdoar um
+  período a todos (`quota_forgive_period`: as já pagas ficam pagas; quem entra depois não recebe a quota) e
+  **isentar** (`quota_exemptions`, `quota_set_exempt`: sem quotas novas e, por omissão, as por pagar perdoadas).
+  No Painel, uma quota perdoada simplesmente não aparece.
+- Os membros não leem `quota_charges` nem `quota_payments`: o Painel usa `quota_my_overview()`
+  (a pessoa e as crianças da sua família).
+
+### 13.2 Dar a mais
+- `mark_purchase_paid(..., p_extra_eur)`: o diálogo "Pago" tem o campo **Recebido**; acima do valor pergunta se o
+  extra fica para o clube (donativo) ou se se deu o troco. Numa encomenda **já paga**: botão "Deu a mais"
+  (`store_purchase_add_extra`, por omissão com quem recebeu a encomenda e o mesmo método).
+- O extra é um movimento `donativo` ligado à encomenda (`purchase_id`), à parte da venda: o resumo da loja e as
+  margens não mudam. Nas pré-vendas vai todo para o clube. Fica em `store_purchases.extra_eur` (o comprador vê-o
+  no histórico). "Corrigir" leva também o donativo; estornar o donativo tira o extra da encomenda; um reembolso
+  **não** devolve o extra (se for preciso, estorna-se o donativo no Cofre).
+
+### 13.3 Juros e mudar tipo
+- "Entrada" no Cofre escolhe **Outra entrada**, **Donativo** ou **Juros**. Juros só na conta (MB Way /
+  transferência), nunca em numerário (também uma `CHECK` na tabela).
+- **Mudar tipo** (`cofre_reclassify`) numa outra entrada, donativo ou juros: estorno + movimento novo com o mesmo
+  valor, pessoa, método, dia e comprovativo. Um donativo pode ficar ligado a uma encomenda paga (ex.: a
+  "Extra da Kelly" registada à mão passa a donativo da encomenda DA-0008).

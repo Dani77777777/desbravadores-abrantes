@@ -8,13 +8,17 @@ import { AnnouncementsFeed } from '@/components/dashboard/AnnouncementsFeed'
 import { EventDashboard } from '@/components/events/EventDashboard'
 import { TripAssignments, type TripAssignmentRow } from '@/components/dashboard/TripAssignments'
 import { pendingRsvpCount } from '@/utils/event-rsvp'
-import { User, Trophy, Coins, Megaphone, History, ListChecks, CheckCircle2, Clock, ShieldCheck, Hourglass, CalendarCheck, AlertTriangle } from 'lucide-react'
+import { User, Trophy, Coins, Megaphone, History, ListChecks, CheckCircle2, Clock, ShieldCheck, Hourglass, CalendarCheck, AlertTriangle, Receipt } from 'lucide-react'
 import { switchableAccounts } from '@/lib/family-accounts'
 import { hasImplausibleBirthDate } from '@/utils/birth-date'
 import { displayFont } from '@/components/landing/fonts'
 import { SiteFooter } from '@/components/landing/SiteFooter'
 import { WeeklyQuestionCard } from '@/components/perguntas/WeeklyQuestionCard'
 import { latestOpenQuestionFor } from '@/lib/perguntas/data'
+import { QuotaCard } from '@/components/dashboard/QuotaCard'
+import { processQuotaSync } from '@/lib/quotas-server'
+import { formatCents } from '@/lib/cofre'
+import { quotaMissingCents, quotaPeople, type QuotaOverview } from '@/lib/quotas'
 
 import { LandingPage } from '@/components/landing/LandingPage'
 import type { PublicEvent } from '@/components/landing/NextEventCard'
@@ -152,6 +156,14 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   // Tenda/boleias publicadas das saídas em que o membro aparece (a RPC só devolve essas).
   const { data: tripRows } = await supabase.rpc('get_my_trip_assignments')
 
+  // Quotas do membro e das crianças da sua família (supabase-migration-cofre-quotas.sql).
+  // Sem pg_cron, abrir o Painel abre também o mês (ou ano) novo. null = migração por correr.
+  await processQuotaSync()
+  const { data: quotaData, error: quotaError } = await supabase.rpc('quota_my_overview')
+  const quotaOverview = quotaError ? null : (quotaData as QuotaOverview | null)
+  const quotaMissing = quotaMissingCents(quotaOverview)
+  const showQuotas = !!quotaOverview?.enabled && quotaPeople(quotaOverview).length > 0
+
   // Pergunta da Semana aberta (null se não houver nenhuma)
   const weeklyQuestion = await latestOpenQuestionFor(user.id)
 
@@ -240,7 +252,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
                   </span>
                 )}
               </div>
-              {(unreadAnnouncements > 0 || openTasks.length > 0 || missingGender || pendingRsvps > 0 || wrongBirthDateAccounts.length > 0) && (
+              {(unreadAnnouncements > 0 || openTasks.length > 0 || missingGender || pendingRsvps > 0 || wrongBirthDateAccounts.length > 0 || quotaMissing > 0) && (
                 <div className="mt-4 flex flex-wrap justify-center gap-2 sm:justify-start">
                   {unreadAnnouncements > 0 && (
                     <a href="#avisos" className="inline-flex items-center gap-1.5 rounded-full bg-yellow-400 px-3.5 py-1.5 text-sm font-extrabold text-blue-950 transition-transform hover:-translate-y-0.5">
@@ -255,6 +267,11 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
                   {pendingRsvps > 0 && (
                     <a href="#agenda" className="inline-flex items-center gap-1.5 rounded-full bg-violet-500 px-3.5 py-1.5 text-sm font-extrabold text-white transition-transform hover:-translate-y-0.5">
                       <CalendarCheck className="h-4 w-4" /> {pendingRsvps} {pendingRsvps === 1 ? 'evento à espera da tua resposta' : 'eventos à espera da tua resposta'}
+                    </a>
+                  )}
+                  {quotaMissing > 0 && (
+                    <a href="#quotas" className="inline-flex items-center gap-1.5 rounded-full bg-rose-500 px-3.5 py-1.5 text-sm font-extrabold text-white transition-transform hover:-translate-y-0.5">
+                      <Receipt className="h-4 w-4" /> Quotas: {formatCents(quotaMissing)} em falta
                     </a>
                   )}
                   {missingGender && (
@@ -319,6 +336,8 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
         <main className="mx-auto max-w-7xl space-y-10 px-4 sm:px-6 lg:px-8">
           {/* Tenda e boleias da próxima saída (só aparece depois de a liderança publicar) */}
           <TripAssignments rows={(tripRows || []) as TripAssignmentRow[]} userId={user.id} displayClass={D} />
+
+          {showQuotas && quotaOverview?.enabled && <QuotaCard overview={quotaOverview} displayClass={D} />}
 
           {weeklyQuestion && (
             <WeeklyQuestionCard question={weeklyQuestion.question} othersToAnswer={weeklyQuestion.othersToAnswer} displayClass={D} />

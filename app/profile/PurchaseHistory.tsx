@@ -2,7 +2,7 @@
 
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
-import { ShoppingBag, Key, Clock, CheckCircle2, XCircle, Eye, EyeOff, Banknote, Coins, Undo2 } from 'lucide-react'
+import { ShoppingBag, Key, Clock, CheckCircle2, XCircle, Eye, EyeOff, Banknote, Coins, Undo2, Heart } from 'lucide-react'
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
@@ -98,6 +98,11 @@ export function PurchaseHistory({ purchases }: PurchaseHistoryProps) {
                     <span className="flex items-center gap-1"><Clock className="w-3 h-3" /> {date}</span>
                     {purchase.payment_ref && <span className="font-mono font-bold text-gray-600">{purchase.payment_ref}</span>}
                     <span className="font-bold text-gray-700">{formatEur(amountDue)}</span>
+                    {Number(purchase.extra_eur) > 0 && (
+                      <span className="flex items-center gap-0.5 font-bold text-pink-700">
+                        <Heart className="w-3 h-3" /> +{formatEur(Number(purchase.extra_eur))} oferecidos ao clube
+                      </span>
+                    )}
                     {Number(purchase.volume_discount_eur) > 0 && (
                       <span className="text-emerald-700 font-bold">
                         −{formatEur(Number(purchase.volume_discount_eur))} qtd. ({Number(purchase.volume_discount_percent)}%)

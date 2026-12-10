@@ -133,5 +133,5 @@ export async function loadCofreReport(supabase: SupabaseClient, from: string, to
 }
 
 export const KIND_ORDER: CashMovementKind[] = [
-  'abertura', 'venda', 'entrada_outra', 'sobra_fornecedor', 'reembolso', 'despesa', 'estorno', 'passagem_entrada', 'passagem_saida',
+  'abertura', 'venda', 'quota', 'donativo', 'juros', 'entrada_outra', 'sobra_fornecedor', 'reembolso', 'despesa', 'estorno', 'passagem_entrada', 'passagem_saida',
 ]

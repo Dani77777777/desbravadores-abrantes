@@ -8,7 +8,7 @@ import Link from 'next/link'
 import { toast } from 'sonner'
 import {
   Vault, Wallet, ArrowDownLeft, ArrowUpRight, Plus, Minus, ClipboardCheck, FileSpreadsheet, Printer,
-  Paperclip, Undo2, AlertTriangle, ChevronRight, Banknote, Smartphone, Info, ArrowLeftRight, Truck, Check, X,
+  Paperclip, Undo2, AlertTriangle, ChevronRight, Banknote, Smartphone, Info, ArrowLeftRight, Truck, Check, X, Shuffle,
 } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { createClient } from '@/utils/supabase/client'
@@ -16,12 +16,13 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { displayFont } from '@/components/landing/fonts'
 import {
-  KIND_LABELS, METHOD_LABELS, RECEIPT_BUCKET, formatCents, formatDay, monthRange, periodLabel, poolOf, signedCents,
+  KIND_LABELS, METHOD_LABELS, RECEIPT_BUCKET, RECLASSIFIABLE_KINDS, formatCents, formatDay, monthRange, periodLabel, poolOf, signedCents,
   sinceLabel, summarize, supplierHoldings, toCents, type CashMovement, type CashMovementKind, type CofreTransfer, type HolderBalance,
 } from '@/lib/cofre'
 import { MovementDialog, type ManualKind } from './MovementDialog'
 import { ReverseDialog } from './ReverseDialog'
 import { TransferDialog, type TransferPreset } from './TransferDialog'
+import { ReclassifyDialog, type PaidOrderOption } from './ReclassifyDialog'
 import { coordinatorName, type Coordinator } from './fields'
 
 const D = displayFont.className
@@ -39,6 +40,9 @@ const KIND_STYLES: Record<CashMovementKind, string> = {
   passagem_entrada: 'bg-indigo-50 text-indigo-700 ring-indigo-200',
   pagamento_fornecedor: 'bg-amber-50 text-amber-800 ring-amber-200',
   sobra_fornecedor: 'bg-emerald-50 text-emerald-700 ring-emerald-200',
+  quota: 'bg-violet-50 text-violet-700 ring-violet-200',
+  donativo: 'bg-pink-50 text-pink-700 ring-pink-200',
+  juros: 'bg-cyan-50 text-cyan-700 ring-cyan-200',
 }
 
 export interface CofreProduct {
@@ -48,7 +52,7 @@ export interface CofreProduct {
   ordered_at: string | null
 }
 
-const REVERSIBLE: CashMovementKind[] = ['despesa', 'entrada_outra', 'abertura']
+const REVERSIBLE: CashMovementKind[] = ['despesa', 'entrada_outra', 'abertura', 'donativo', 'juros']
 
 interface CofrePanelProps {
   movements: CashMovement[]
@@ -60,15 +64,18 @@ interface CofrePanelProps {
   // Passagens por confirmar e artigos (nomes e responsáveis das pré-vendas).
   transfers: CofreTransfer[]
   products: CofreProduct[]
+  // Encomendas pagas: para ligar um donativo à encomenda de onde veio (Mudar tipo).
+  paidOrders: PaidOrderOption[]
 }
 
-export function CofrePanel({ movements, balances, coordinators, currentUserId, today, unregisteredPaidCount, transfers, products }: CofrePanelProps) {
+export function CofrePanel({ movements, balances, coordinators, currentUserId, today, unregisteredPaidCount, transfers, products, paidOrders }: CofrePanelProps) {
   const supabase = createClient()
   const router = useRouter()
   const [dialog, setDialog] = useState<ManualKind | null>(null)
   const [transferPreset, setTransferPreset] = useState<TransferPreset | null>(null)
   const [busyTransfer, setBusyTransfer] = useState<string | null>(null)
   const [reversing, setReversing] = useState<CashMovement | null>(null)
+  const [reclassifying, setReclassifying] = useState<CashMovement | null>(null)
   const [period, setPeriod] = useState<Period>('this')
   const [customFrom, setCustomFrom] = useState(monthRange(today).from)
   const [customTo, setCustomTo] = useState(today)
@@ -179,7 +186,7 @@ export function CofrePanel({ movements, balances, coordinators, currentUserId, t
           <HeaderStat icon={Wallet} tone="from-emerald-500 to-teal-700" label="Em mão (total)" value={formatCents(totalInHand)}
             sub={holders.length ? `${holders.length} ${holders.length === 1 ? 'coordenador' : 'coordenadores'}` : 'ninguém tem dinheiro do clube'} />
           <HeaderStat icon={ArrowDownLeft} tone="from-sky-500 to-blue-700" label="Entrou este mês" value={formatCents(monthTotals.inCents)}
-            sub={`vendas ${formatCents(monthTotals.byKind.venda)}`} />
+            sub={`vendas ${formatCents(monthTotals.byKind.venda)}${monthTotals.byKind.quota ? ` · quotas ${formatCents(monthTotals.byKind.quota)}` : ''}${monthTotals.byKind.donativo ? ` · donativos ${formatCents(monthTotals.byKind.donativo)}` : ''}`} />
           <HeaderStat icon={ArrowUpRight} tone="from-rose-500 to-pink-700" label="Saiu este mês" value={formatCents(monthTotals.outCents)}
             sub={`despesas ${formatCents(-monthTotals.byKind.despesa)} · reembolsos ${formatCents(-monthTotals.byKind.reembolso)}`} />
         </div>
@@ -271,7 +278,7 @@ export function CofrePanel({ movements, balances, coordinators, currentUserId, t
             <Minus className="h-4 w-4" /> Despesa
           </Button>
           <Button onClick={() => setDialog('entrada_outra')} className="h-10 min-w-0 flex-1 gap-1.5 bg-emerald-600 px-3 hover:bg-emerald-700 sm:flex-none">
-            <Plus className="h-4 w-4" /> <span className="truncate">Outra entrada</span>
+            <Plus className="h-4 w-4" /> <span className="truncate">Entrada</span>
           </Button>
           <Button onClick={() => setTransferPreset({ pool: 'clube' })} className="h-10 min-w-0 flex-1 gap-1.5 bg-indigo-600 px-3 hover:bg-indigo-700 sm:flex-none">
             <ArrowLeftRight className="h-4 w-4" /> <span className="truncate">Passar</span>
@@ -440,7 +447,8 @@ export function CofrePanel({ movements, balances, coordinators, currentUserId, t
                     holder={name(m.holder_id)}
                     createdBy={name(m.created_by)}
                     onReceipt={openReceipt}
-                    onReverse={REVERSIBLE.includes(m.kind) && !reversal ? () => setReversing(m) : undefined}
+                    onReverse={REVERSIBLE.includes(m.kind) && !reversal && !m.quota_payment_id ? () => setReversing(m) : undefined}
+                    onReclassify={RECLASSIFIABLE_KINDS.includes(m.kind) && !reversal && !m.quota_payment_id ? () => setReclassifying(m) : undefined}
                   />
                   {reversal && filteredIds.has(reversal.id) && (
                     <div className="ml-4 mt-2 border-l-2 border-stone-200 pl-3">
@@ -472,6 +480,9 @@ export function CofrePanel({ movements, balances, coordinators, currentUserId, t
         />
       )}
       <ReverseDialog movement={reversing} onClose={() => setReversing(null)} />
+      {reclassifying && (
+        <ReclassifyDialog key={reclassifying.id} movement={reclassifying} onClose={() => setReclassifying(null)} paidOrders={paidOrders} />
+      )}
       {transferPreset && (
         <TransferDialog
           key={`${transferPreset.pool}-${transferPreset.productId ?? ''}`}
@@ -485,7 +496,7 @@ export function CofrePanel({ movements, balances, coordinators, currentUserId, t
   )
 }
 
-function MovementRow({ m, cents, reversed, holder, createdBy, onReceipt, onReverse }: {
+function MovementRow({ m, cents, reversed, holder, createdBy, onReceipt, onReverse, onReclassify }: {
   m: CashMovement
   cents: number
   reversed: boolean
@@ -493,6 +504,7 @@ function MovementRow({ m, cents, reversed, holder, createdBy, onReceipt, onRever
   createdBy: string
   onReceipt: (path: string) => void
   onReverse?: () => void
+  onReclassify?: () => void
 }) {
   return (
     <div className="flex flex-wrap items-start gap-x-3 gap-y-1.5">
@@ -516,6 +528,11 @@ function MovementRow({ m, cents, reversed, holder, createdBy, onReceipt, onRever
           {m.receipt_path && (
             <button type="button" onClick={() => onReceipt(m.receipt_path!)} className="inline-flex items-center gap-1 rounded-full px-2 py-1 text-[10px] font-bold text-blue-700 hover:bg-blue-50">
               <Paperclip className="h-3 w-3" /> Comprovativo
+            </button>
+          )}
+          {onReclassify && (
+            <button type="button" onClick={onReclassify} className="inline-flex items-center gap-1 rounded-full px-2 py-1 text-[10px] font-bold text-stone-400 hover:bg-blue-50 hover:text-blue-700">
+              <Shuffle className="h-3 w-3" /> Mudar tipo
             </button>
           )}
           {onReverse && (
