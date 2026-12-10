@@ -20,7 +20,6 @@ import { GenderReview } from './GenderReview'
 import { ClubFamiliesPanel } from './ClubFamiliesPanel'
 import { InviteEventDialog } from './InviteEventDialog'
 import { UnconfirmedAccounts } from './UnconfirmedAccounts'
-import { MandatesSection } from './MandatesSection'
 import { isActiveOn, compareMandates, type ClubMandate } from '@/lib/cofre-mandates'
 import type { UnconfirmedAccount } from '@/lib/unconfirmed-accounts'
 import { SECTION_LABELS, helperLabel } from '@/utils/permissions'
@@ -297,14 +296,6 @@ export function MemberList({ members, currentUserRole, adminProfile, clubMembers
         <HelperManager adminProfile={adminProfile} clubMembers={clubMembers} />
       )}
 
-      {mandates !== undefined && (
-        <MandatesSection
-          mandates={mandates}
-          people={members.filter(m => m.role === 'coordenador' || m.role === 'dirigente').map(m => ({ id: m.id, full_name: m.full_name, role: m.role }))}
-          today={today}
-        />
-      )}
-
       <UnconfirmedAccounts accounts={unconfirmedAccounts} />
 
       {currentUserRole === 'coordenador' && <SectionSuggestions suggestions={sectionSuggestions} />}
@@ -556,6 +547,8 @@ export function MemberList({ members, currentUserRole, adminProfile, clubMembers
         currentUserRole={currentUserRole}
         suggestion={sectionSuggestions.find((s) => s.id === managedMember?.id) ?? null}
         coordinatorCount={members.filter((m) => m.role === 'coordenador').length}
+        mandates={mandates === undefined ? undefined : mandates && mandates.filter((m) => m.profile_id === managedMember?.id)}
+        today={today}
         onRequestDelete={(m) => {
           setManageId(null)
           setDeleteTarget(m)

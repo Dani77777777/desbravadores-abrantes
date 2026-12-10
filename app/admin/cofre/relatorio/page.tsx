@@ -244,7 +244,7 @@ export default async function CofreReportPage({ searchParams }: { searchParams: 
           <p className="rounded-lg bg-amber-50 p-3 text-xs text-amber-900 ring-1 ring-inset ring-amber-200 print:hidden">
             {mandatesError
               ? 'Os mandatos ainda não estão na base de dados (supabase-migration-cofre-mandatos.sql). Por agora imprimem-se linhas em branco.'
-              : 'Não há mandatos registados neste período. Regista-os em Membros → Coordenação para os nomes saírem já impressos.'}
+              : 'Não há mandatos registados neste período. Em Membros, abre cada coordenador (Gerir → Cargo) e indica a função para os nomes saírem já impressos.'}
           </p>
         )}
         <div className="grid grid-cols-1 gap-x-10 gap-y-8 pt-6 sm:grid-cols-2 print:grid-cols-2">

@@ -21,6 +21,8 @@ import { ROLE_LABELS, SECTION_DOT } from './member-constants'
 import type { SectionSuggestion } from './SectionSuggestions'
 import { detectGender } from '@/utils/name-gender'
 import { IMPLAUSIBLE_BIRTH_DATE_MESSAGE, hasImplausibleBirthDate } from '@/utils/birth-date'
+import type { ClubMandate } from '@/lib/cofre-mandates'
+import { MemberMandates } from './MemberMandates'
 
 const PRESETS = [5, 10, 25, 50, 100]
 
@@ -33,10 +35,13 @@ interface ManageMemberDialogProps {
   suggestion?: SectionSuggestion | null
   coordinatorCount?: number
   onRequestDelete: (member: any) => void
+  /** Funções na coordenação deste membro (só coordenação real): undefined = não mostrar; null = migração por correr. */
+  mandates?: ClubMandate[] | null
+  today?: string
 }
 
 export function ManageMemberDialog({
-  member, open, onOpenChange, adminProfile, currentUserRole, suggestion, coordinatorCount = 0, onRequestDelete,
+  member, open, onOpenChange, adminProfile, currentUserRole, suggestion, coordinatorCount = 0, onRequestDelete, mandates, today: lisbonToday = '',
 }: ManageMemberDialogProps) {
   const router = useRouter()
   const supabase = createClient()
@@ -191,6 +196,15 @@ export function ManageMemberDialog({
         if (error) throw error
       }
       if (onlyRoleChanged) {
+        // Deixa de ser coordenador: as funções em curso terminam hoje. Antes de mudar o
+        // cargo, porque quem tira o próprio cargo perde logo o acesso aos mandatos (RLS).
+        const ending = member.role === 'coordenador' && tempRole !== 'coordenador'
+          ? (mandates || []).filter(m => m.starts_on <= lisbonToday && (m.ends_on === null || m.ends_on > lisbonToday)).map(m => m.id)
+          : []
+        if (ending.length > 0) {
+          const { error: endError } = await supabase.from('club_mandates').update({ ends_on: lisbonToday }).in('id', ending)
+          if (endError) throw endError
+        }
         const { error } = await supabase
           .from('profiles')
           .update({
@@ -555,6 +569,11 @@ export function ManageMemberDialog({
               <Button onClick={handleRole} disabled={!roleChanged || savingRole || removesLastCoordinator} className="w-full h-11 font-bold bg-blue-800 hover:bg-blue-900">
                 {savingRole ? 'A guardar...' : sectionChanged ? `Mudar para ${SECTION_LABELS[tempSection]}` : 'Guardar cargo'}
               </Button>
+
+              {/* Função na coordenação (Diretor, Tesoureiro, ...): só coordenadores, não dirigentes */}
+              {mandates !== undefined && (member.role === 'coordenador' || (mandates?.length ?? 0) > 0) && (
+                <MemberMandates member={member} mandates={mandates} today={lisbonToday} />
+              )}
 
               {sectionHistory.length > 0 && (
                 <div className="pt-2 border-t space-y-2">
