@@ -27,12 +27,19 @@ export function EventAttendanceManager({ event, members, profile, onComplete }: 
   const [rsvps, setRsvps] = useState<Record<string, boolean>>({})
   // Quem marcou presença sozinho pelo QR do Ecrã do Clube (fica no rascunho até confirmares).
   const [viaQr, setViaQr] = useState<Set<string>>(new Set())
+  // Evento pago: quem disse «Vou» e ainda não pagou a inscrição (só avisa, não bloqueia).
+  const [unpaid, setUnpaid] = useState<Record<string, 'por_pagar' | 'a_confirmar'>>({})
 
   useEffect(() => {
     async function fetchAttendance() {
       if (event.rsvp_enabled) {
         const { data: rs } = await supabase.from('event_rsvps').select('user_id, going').eq('event_id', event.id)
         setRsvps(Object.fromEntries((rs || []).map((r) => [r.user_id, r.going])))
+      }
+      if (event.price_eur != null) {
+        // supabase-migration-cofre-inscricoes.sql; sem ela não há avisos.
+        const { data: up } = await supabase.rpc('event_unpaid_registrations', { p_event_id: event.id })
+        setUnpaid(Object.fromEntries(((up as { user_id: string; status: 'por_pagar' | 'a_confirmar' }[] | null) || []).map((r) => [r.user_id, r.status])))
       }
       const { data, error } = await supabase
         .from('event_attendance')
@@ -52,7 +59,7 @@ export function EventAttendanceManager({ event, members, profile, onComplete }: 
       setLoading(false)
     }
     fetchAttendance()
-  }, [event.id, event.rsvp_enabled, supabase])
+  }, [event.id, event.rsvp_enabled, event.price_eur, supabase])
 
   // Enquanto o evento está aberto, quem marca pelo QR vai aparecendo (sem mexer no que já marcaste).
   useEffect(() => {
@@ -303,6 +310,11 @@ export function EventAttendanceManager({ event, members, profile, onComplete }: 
                           }`}
                         >
                           {said === true ? 'Disse que ia' : said === false ? 'Disse que não ia' : 'Sem resposta'}
+                        </span>
+                      )}
+                      {unpaid[member.id] && (
+                        <span className={`rounded-full px-1.5 py-0.5 normal-case tracking-normal ${unpaid[member.id] === 'por_pagar' ? 'bg-rose-100 text-rose-700' : 'bg-amber-100 text-amber-800'}`}>
+                          {unpaid[member.id] === 'por_pagar' ? 'Não pagou a inscrição' : 'Inscrição a confirmar'}
                         </span>
                       )}
                     </p>

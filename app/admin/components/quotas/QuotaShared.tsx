@@ -27,7 +27,7 @@ export const PAYMENT_STATUS: Record<QuotaPayment['status'], { label: string; cls
 /** Confirmar, recusar e anular pagamentos (iguais nas quotas e nas contribuições). */
 export function usePaymentActions({ linesOf, memberName, setPayAction, setReason, what }: {
   linesOf: (p: QuotaPayment) => PayLine[]
-  memberName: (id: string) => string
+  memberName: (id: string | null) => string
   setPayAction: (a: QuotaPayAction) => void
   setReason: (r: ReasonRequest) => void
   /** "as quotas" / "as contribuições" */
@@ -76,7 +76,7 @@ export function PendingPayments({ payments, linesOf, who, memberName, now, onCon
   payments: QuotaPayment[]
   linesOf: (p: QuotaPayment) => PayLine[]
   who: (id: string | null) => string
-  memberName: (id: string) => string
+  memberName: (id: string | null) => string
   now: number
   onConfirm: (p: QuotaPayment) => void
   onReject: (p: QuotaPayment) => void
@@ -163,10 +163,16 @@ export function PaymentHistory({ payments, linesOf, who, onReverse }: {
   )
 }
 
-export function Stat({ icon: Icon, tone, label, value, sub, fuchsia = false }: {
+const STAT_TEXT = {
+  violet: ['text-violet-100/70', 'text-violet-100/60'],
+  fuchsia: ['text-fuchsia-100/70', 'text-fuchsia-100/60'],
+  emerald: ['text-emerald-100/70', 'text-emerald-100/60'],
+} as const
+
+export function Stat({ icon: Icon, tone, label, value, sub, accent = 'violet' }: {
   icon: React.ElementType; tone: string; label: string; value: string; sub: string
-  /** Separador das contribuições (texto secundário noutra cor). */
-  fuchsia?: boolean
+  /** Cor do texto secundário: quotas (violeta), contribuições (fúcsia), inscrições (esmeralda). */
+  accent?: keyof typeof STAT_TEXT
 }) {
   return (
     <div className="relative flex items-center gap-3 overflow-hidden rounded-2xl bg-white/[0.07] p-3 ring-1 ring-inset ring-white/10 sm:block sm:p-4">
@@ -174,9 +180,9 @@ export function Stat({ icon: Icon, tone, label, value, sub, fuchsia = false }: {
         <Icon className="h-4 w-4" />
       </span>
       <div className="min-w-0 flex-1">
-        <p className={`truncate text-[11px] font-extrabold uppercase tracking-wider sm:mt-3 ${fuchsia ? 'text-fuchsia-100/70' : 'text-violet-100/70'}`}>{label}</p>
+        <p className={`truncate text-[11px] font-extrabold uppercase tracking-wider sm:mt-3 ${STAT_TEXT[accent][0]}`}>{label}</p>
         <p className={`${D} text-2xl font-extrabold leading-tight sm:text-3xl`}>{value}</p>
-        <p className={`mt-0.5 truncate text-[11px] ${fuchsia ? 'text-fuchsia-100/60' : 'text-violet-100/60'}`} title={sub}>{sub}</p>
+        <p className={`mt-0.5 truncate text-[11px] ${STAT_TEXT[accent][1]}`} title={sub}>{sub}</p>
       </div>
     </div>
   )

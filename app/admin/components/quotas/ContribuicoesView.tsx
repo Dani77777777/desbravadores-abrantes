@@ -56,7 +56,7 @@ export function ContribuicoesView({ settings, events, charges, payments, exempti
   const chargeById = useMemo(() => new Map(charges.map(c => [c.id, c])), [charges])
   const exemptionByUser = useMemo(() => new Map(exemptions.map(e => [e.user_id, e])), [exemptions])
   const memberById = useMemo(() => new Map(members.map(m => [m.id, m])), [members])
-  const memberName = (id: string) => memberById.get(id)?.full_name || 'Membro'
+  const memberName = (id: string | null) => (id ? memberById.get(id)?.full_name || 'Membro' : 'Visita')
   const who = (id: string | null) => coordinatorName(coordinators, id, currentUserId)
   const statusOf = (c: QuotaCharge) => chargeStatus(c, paymentById)
 
@@ -81,7 +81,7 @@ export function ContribuicoesView({ settings, events, charges, payments, exempti
   // ── Pessoas ────────────────────────────────────────────────────────────────
   const byUser = useMemo(() => {
     const map = new Map<string, QuotaCharge[]>()
-    for (const c of charges) map.set(c.user_id, [...(map.get(c.user_id) ?? []), c])
+    for (const c of charges) if (c.user_id) map.set(c.user_id, [...(map.get(c.user_id) ?? []), c])
     return map
   }, [charges])
   const people = members
@@ -152,10 +152,10 @@ export function ContribuicoesView({ settings, events, charges, payments, exempti
         </div>
 
         <div className="relative mt-6 grid grid-cols-1 gap-3 sm:grid-cols-3">
-          <Stat fuchsia icon={Wallet} tone="from-emerald-500 to-teal-700" label="Recebido" value={formatCents(totals.paidCents)} sub={`${totals.paidCount} contribuições pagas`} />
-          <Stat fuchsia icon={Clock} tone="from-amber-400 to-orange-600" label="A confirmar" value={String(pendingPayments.length)}
+          <Stat accent="fuchsia" icon={Wallet} tone="from-emerald-500 to-teal-700" label="Recebido" value={formatCents(totals.paidCents)} sub={`${totals.paidCount} contribuições pagas`} />
+          <Stat accent="fuchsia" icon={Clock} tone="from-amber-400 to-orange-600" label="A confirmar" value={String(pendingPayments.length)}
             sub={pendingPayments.length ? `${formatCents(pendingPayments.reduce((a, p) => a + toCents(p.amount_eur), 0))} por confirmar` : 'nada à espera'} />
-          <Stat fuchsia icon={AlertTriangle} tone="from-rose-500 to-pink-700" label="Em falta" value={formatCents(totals.missingCents)}
+          <Stat accent="fuchsia" icon={AlertTriangle} tone="from-rose-500 to-pink-700" label="Em falta" value={formatCents(totals.missingCents)}
             sub={`${totals.missingCount} por pagar${totals.forgivenCount ? ` · ${totals.forgivenCount} perdoadas` : ''}`} />
         </div>
       </section>

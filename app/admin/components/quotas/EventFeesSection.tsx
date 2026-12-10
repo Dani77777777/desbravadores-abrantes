@@ -32,7 +32,7 @@ export function EventFeesSection({ events, charges, paymentById, memberName, ena
   events: QuotaEvent[]
   charges: QuotaCharge[]
   paymentById: Map<string, QuotaPayment>
-  memberName: (id: string) => string
+  memberName: (id: string | null) => string
   enabled: boolean
   defaultCents: number
   onPay: (action: QuotaPayAction) => void

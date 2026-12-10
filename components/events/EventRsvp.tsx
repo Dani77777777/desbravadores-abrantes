@@ -6,6 +6,7 @@ import { toast } from 'sonner'
 import { Check, Loader2, Lock, X } from 'lucide-react'
 import { createClient } from '@/utils/supabase/client'
 import { fmtRsvpDeadline, isRsvpOpen, rsvpClosesAt, type RsvpEvent } from '@/utils/event-rsvp'
+import { formatEur } from '@/lib/store-economy'
 
 /** Selo pequeno para a lista de eventos do Painel. */
 export function RsvpBadge({ event, answer, now }: { event: RsvpEvent; answer: boolean | undefined; now: number }) {
@@ -76,6 +77,13 @@ export function EventRsvp({
         </div>
         {!open && <Lock className="h-4 w-4 shrink-0 text-violet-400" />}
       </div>
+
+      {event.price_eur != null && (
+        <p className="rounded-lg bg-emerald-50 px-3 py-2 text-[11px] font-semibold text-emerald-900 ring-1 ring-inset ring-emerald-200">
+          Evento pago: {formatEur(Number(event.price_eur))} por pessoa. Ao dizeres «Vou» ficas inscrito e passas a dever a inscrição
+          (vê no cartão «Inscrições» do Painel). Se desistires antes de pagar, deixas de a dever.
+        </p>
+      )}
 
       <div className="grid grid-cols-2 gap-2">
         {([true, false] as const).map((going) => {

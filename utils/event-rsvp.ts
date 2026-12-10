@@ -7,6 +7,8 @@ export type RsvpEvent = {
   is_finished?: boolean | null
   rsvp_enabled?: boolean | null
   rsvp_deadline?: string | null
+  /** Evento pago: preço da inscrição (supabase-migration-cofre-inscricoes.sql). */
+  price_eur?: number | string | null
 }
 
 export type RsvpRow = { event_id: string; user_id: string; going: boolean }

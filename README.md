@@ -112,7 +112,7 @@ Plataforma *mobile-first* de gamificação e gestão do **Clube de Desbravadores
 | Ferramentas | todos | ferramentas do projetor (ver abaixo) |
 | Loja | coordenador real | produtos, encomendas, entregas, taxa do Gold, caducidade das encomendas |
 | Cofre | coordenador real | quem tem dinheiro do clube, despesas, entradas (outra, donativo, juros), mudar tipo, estornos, relatório e Excel |
-| Quotas | coordenador real | separadores **Quotas** (mensais ou anuais) e **Contribuições** (por evento), cada um com o seu interruptor: confirmar "Já paguei", registar pagamentos, perdoar e isentar |
+| Quotas | coordenador real | separadores **Quotas** (mensais ou anuais), **Contribuições** (por evento) e **Inscrições** (eventos pagos): confirmar "Já paguei", registar pagamentos, perdoar e isentar |
 | Auditoria | coordenador real | auditoria de pontos, corrigir ou apagar movimentos e reset de fim de época |
 
 Cada jogo tem também uma página de gestão (`/admin/<jogo>`) para bancos de perguntas, versículos, palavras, packs e relatórios por sessão.
@@ -132,6 +132,7 @@ Registo de controlo do dinheiro que passa pelo clube (especificação em `docs/C
 - **Mudanças de cargo marcadas** (`club_role_changes`, em Membros → Gerir → Cargo): o cargo novo (com a classe ou a função) muda sozinho no dia marcado; quem deixa de ser coordenador fica com as funções terminadas na véspera. Faz-se por `club_process_role_changes()` (pg_cron de hora a hora; sem pg_cron, ao abrir a Gestão ou o relatório do Cofre). O clube nunca fica sem coordenador.
 - **Quotas** (aba própria, `quota_*`): mensais ou anuais, com valor, dia do prazo e meses sem quota (`quota_plans`; mudar só conta depois dos períodos já abertos). Cada período (`quota_periods`) abre sozinho por `quota_sync()` (pg_cron de hora a hora; sem pg_cron, ao abrir o Painel ou a aba) e cria uma quota (`quota_charges`) para cada desbravador e dirigente (sem contas de teste nem isentos) que já estava no clube. No Painel, o membro (e um adulto pelas crianças da família) vê o que falta e diz **"Já paguei"** (`quota_declare_payment`, também adiantado); um coordenador **confirma** ou recusa, ou regista logo como pago. Só ao confirmar entra no Cofre (movimento `quota`). Perdoar quotas, perdoar um período a todos e isentar não mexem no Cofre e desfazem-se.
 - **Contribuições por evento** (`supabase-migration-cofre-contribuicoes.sql`): coisa à parte das quotas, no separador **Contribuições** da mesma aba, com o seu interruptor (liga-se sem quotas) e o valor por omissão (ex.: 1 €). Cada evento pode "Pedir contribuição" (`events.fee_eur`); quem fica **presente ou atrasado** (desbravador ou dirigente, sem contas de teste) deve-a. Nasce sozinha das presenças (trigger em `event_attendance`) como uma `quota_charges` com `event_id` (reaproveita o "Já paguei", a confirmação e os perdões), mas paga-se sempre **em separado** das quotas, tem **isenções próprias** (`event_fee_exemptions`), um **cartão próprio** no Painel e entra no Cofre como `contribuicao`. Cada evento tem "Pagaram na reunião". Um evento com contribuições pagas não se apaga.
+- **Eventos pagos / inscrições** (`supabase-migration-cofre-inscricoes.sql`): no formulário do evento, "Dinheiro" é Gratuito, Contribuição ou **Pago (inscrição)** (`events.price_eur`, pede confirmação de presença). Quem diz **«Vou»** fica a dever a inscrição (`quota_charges.kind = 'inscricao'`, por trigger em `event_rsvps`); desistir antes de pagar tira-a, depois de pagar o dinheiro fica e há **Reembolsar** (`quota_refund_charge`, sai do "em mão" de quem devolve). Paga-se como as quotas, mas à parte (cartão "Inscrições" no Painel, separador próprio, movimento `inscricao`). As visitas sem conta registam-se já pagas (`quota_register_guest`). As presenças avisam quem não pagou (`event_unpaid_registrations`), sem bloquear.
 - **Ainda não:** entregas ao tesoureiro da igreja e pagamento direto à conta da igreja (a direção está a avaliar).
 
 ### Ajudantes
@@ -400,6 +401,7 @@ Não há ferramenta de migrações: cada `supabase-*.sql` na raiz é corrido à 
 50. `-mudancas-cargo`
 51. `-cofre-quotas`
 52. `-cofre-contribuicoes`
+53. `-cofre-inscricoes`
 
 (`-x` = `supabase-migration-x.sql`.)
 </details>

@@ -23,7 +23,7 @@ import { EventPlaceField } from '@/components/events/EventPlaceField'
 import { googleMapsUrl, placeCoords, type Coords, type EventPlace } from '@/utils/maps'
 import { isOnlineEvent, normalizeUrl, onlineLabel, onlinePlatform, type OnlinePlace } from '@/utils/online-event'
 import { displayFont } from '@/components/landing/fonts'
-import { EventFeeSettings, feeToSave } from './EventFeeSettings'
+import { EventMoneySettings, moneyToSave, type MoneyMode } from './EventMoneySettings'
 import { formatCents, toCents } from '@/lib/cofre'
 import {
   SECTION_LABELS, attendanceByEvent, averageRate, daysUntil, fmtLong, fmtParts, fmtShort, relativeDayLabel,
@@ -47,7 +47,7 @@ type Filter = 'upcoming' | 'overdue' | 'history'
 /** Texto automático do comunicado de um evento novo. */
 function newEventAnnouncement(f: {
   title: string; startAt: string; location: string; description: string; xp: number; gold: number; rsvp: boolean; rsvpDeadline: string
-  online: boolean; onlineUrl: string; fee?: string | null
+  online: boolean; onlineUrl: string; fee?: string | null; price?: string | null
 }) {
   const when = f.startAt ? fmtLong(new Date(f.startAt).toISOString()) : '(data por definir)'
   const url = f.online ? normalizeUrl(f.onlineUrl) : null
@@ -58,6 +58,7 @@ function newEventAnnouncement(f: {
   if (f.online) parts.push(url ? `Link para entrar: ${url}` : 'O link para entrar vai estar no Painel.')
   if (f.xp > 0 || f.gold > 0) parts.push(`Recompensas: ${f.xp} XP e ${f.gold} Gold.`)
   if (f.fee) parts.push(`Contribuição: ${f.fee} por pessoa (traz no dia ou paga a um coordenador).`)
+  if (f.price) parts.push(`Inscrição: ${f.price} por pessoa. Diz «Vou» no Painel e paga a um coordenador antes do evento.`)
   if (f.rsvp) {
     parts.push(
       f.rsvpDeadline
@@ -96,8 +97,9 @@ export function EventPanel({ profile, members, events, attendance = [], rsvps = 
   const [rsvpDeadline, setRsvpDeadline] = useState('')
   // Contribuição do evento (só com as contribuições ligadas). Por omissão: pede o valor por omissão.
   const defaultFee = eventFees ? formatCents(eventFees.defaultCents).replace(/\s?€/, '') : ''
-  const [feeOn, setFeeOn] = useState(!!eventFees)
+  const [moneyMode, setMoneyMode] = useState<MoneyMode>(eventFees ? 'contribuicao' : 'gratis')
   const [feeAmount, setFeeAmount] = useState(defaultFee)
+  const [priceAmount, setPriceAmount] = useState('')
   const [creating, setCreating] = useState(false)
   // Comunicado do evento novo (opcional). Enquanto não for editado à mão, acompanha o formulário.
   const [announceCreate, setAnnounceCreate] = useState(true)
@@ -149,8 +151,9 @@ export function EventPanel({ profile, members, events, attendance = [], rsvps = 
   const [editAbsentPenalty, setEditAbsentPenalty] = useState(0)
   const [editRsvpEnabled, setEditRsvpEnabled] = useState(false)
   const [editRsvpDeadline, setEditRsvpDeadline] = useState('')
-  const [editFeeOn, setEditFeeOn] = useState(false)
+  const [editMoneyMode, setEditMoneyMode] = useState<MoneyMode>('gratis')
   const [editFeeAmount, setEditFeeAmount] = useState(defaultFee)
+  const [editPriceAmount, setEditPriceAmount] = useState('')
   const [updating, setUpdating] = useState(false)
 
   // Quem vai / não vai / sem resposta
@@ -167,7 +170,8 @@ export function EventPanel({ profile, members, events, attendance = [], rsvps = 
   // Texto automático do comunicado (até ser editado à mão)
   const autoAnn = newEventAnnouncement({
     title, startAt, location, description, xp: xpReward, gold: goldReward, rsvp: rsvpEnabled, rsvpDeadline,
-    fee: eventFees && feeOn && feeToSave(true, feeAmount) ? formatCents(toCents(feeToSave(true, feeAmount) as string)) : null,
+    fee: moneyMode === 'contribuicao' && moneyToSave(true, feeAmount) ? formatCents(toCents(moneyToSave(true, feeAmount) as string)) : null,
+    price: moneyMode === 'pago' && moneyToSave(true, priceAmount) ? formatCents(toCents(moneyToSave(true, priceAmount) as string)) : null,
     online, onlineUrl,
   })
   const shownAnnTitle = annEdited ? annTitle : autoAnn.title
@@ -222,9 +226,18 @@ export function EventPanel({ profile, members, events, attendance = [], rsvps = 
       toast.error('O link da reunião não é válido.')
       return
     }
-    const fee = eventFees ? feeToSave(feeOn, feeAmount) : null
+    const fee = moneyToSave(moneyMode === 'contribuicao', feeAmount)
+    const price = moneyToSave(moneyMode === 'pago', priceAmount)
     if (fee === false) {
       toast.error('Escreve o valor da contribuição (ex.: 1,00).')
+      return
+    }
+    if (price === false) {
+      toast.error('Escreve o preço da inscrição (ex.: 30,00).')
+      return
+    }
+    if (price && !rsvpEnabled) {
+      toast.error('Um evento pago precisa de «Pedir confirmação de presença».')
       return
     }
     setCreating(true)
@@ -244,7 +257,9 @@ export function EventPanel({ profile, members, events, attendance = [], rsvps = 
         rsvp_enabled: rsvpEnabled,
         rsvp_deadline: rsvpEnabled && rsvpDeadline ? new_date_with_time(rsvpDeadline) : null,
         // Só com as contribuições ligadas (funciona antes da migração delas).
-        ...(eventFees ? { fee_eur: fee } : {}),
+        // Só vão quando contam (funciona antes das migrações das contribuições e inscrições).
+        ...(eventFees || fee ? { fee_eur: fee } : {}),
+        ...(price ? { price_eur: price } : {}),
         created_by: profile.id,
       })
 
@@ -322,9 +337,18 @@ export function EventPanel({ profile, members, events, attendance = [], rsvps = 
       toast.error('O link da reunião não é válido.')
       return
     }
-    const editFee = eventFees ? feeToSave(editFeeOn, editFeeAmount) : null
+    const editFee = moneyToSave(editMoneyMode === 'contribuicao', editFeeAmount)
+    const editPrice = moneyToSave(editMoneyMode === 'pago', editPriceAmount)
     if (editFee === false) {
       toast.error('Escreve o valor da contribuição (ex.: 1,00).')
+      return
+    }
+    if (editPrice === false) {
+      toast.error('Escreve o preço da inscrição (ex.: 30,00).')
+      return
+    }
+    if (editPrice && !editRsvpEnabled) {
+      toast.error('Um evento pago precisa de «Pedir confirmação de presença».')
       return
     }
     setUpdating(true)
@@ -339,7 +363,8 @@ export function EventPanel({ profile, members, events, attendance = [], rsvps = 
         absent_penalty_percent: editAbsentPenalty / 100,
         rsvp_enabled: editRsvpEnabled,
         rsvp_deadline: editRsvpEnabled && editRsvpDeadline ? new_date_with_time(editRsvpDeadline) : null,
-        ...(eventFees ? { fee_eur: editFee } : {}),
+        ...(eventFees || editFee || editingEvent.fee_eur != null ? { fee_eur: editFee } : {}),
+        ...(editPrice || editingEvent.price_eur != null ? { price_eur: editPrice } : {}),
         updated_at: new Date().toISOString()
       }).eq('id', editingEvent.id)
 
@@ -409,8 +434,9 @@ export function EventPanel({ profile, members, events, attendance = [], rsvps = 
     setAbsentPenalty(0)
     setRsvpEnabled(false)
     setRsvpDeadline('')
-    setFeeOn(!!eventFees)
+    setMoneyMode(eventFees ? 'contribuicao' : 'gratis')
     setFeeAmount(defaultFee)
+    setPriceAmount('')
     setAnnounceCreate(true)
     setAnnEdited(false)
     setAnnTitle('')
@@ -450,8 +476,9 @@ export function EventPanel({ profile, members, events, attendance = [], rsvps = 
         : '',
     )
     // Contribuição: a mesma do evento duplicado.
-    setFeeOn(event.fee_eur != null)
+    setMoneyMode(event.price_eur != null ? 'pago' : event.fee_eur != null ? 'contribuicao' : 'gratis')
     setFeeAmount(event.fee_eur != null ? formatCents(toCents(event.fee_eur)).replace(/\s?€/, '') : defaultFee)
+    setPriceAmount(event.price_eur != null ? formatCents(toCents(event.price_eur)).replace(/\s?€/, '') : '')
     setCreateOpen(true)
   }
 
@@ -469,8 +496,9 @@ export function EventPanel({ profile, members, events, attendance = [], rsvps = 
     setEditAbsentPenalty(Math.round((event.absent_penalty_percent ?? 0) * 100))
     setEditRsvpEnabled(!!event.rsvp_enabled)
     setEditRsvpDeadline(event.rsvp_deadline ? toLocalInput(event.rsvp_deadline) : '')
-    setEditFeeOn(event.fee_eur != null)
+    setEditMoneyMode(event.price_eur != null ? 'pago' : event.fee_eur != null ? 'contribuicao' : 'gratis')
     setEditFeeAmount(event.fee_eur != null ? formatCents(toCents(event.fee_eur)).replace(/\s?€/, '') : defaultFee)
+    setEditPriceAmount(event.price_eur != null ? formatCents(toCents(event.price_eur)).replace(/\s?€/, '') : '')
     setEditOpen(true)
   }
 
@@ -854,9 +882,16 @@ export function EventPanel({ profile, members, events, attendance = [], rsvps = 
                 onDeadlineChange={setRsvpDeadline}
                 maxDeadline={startAt}
               />
-              {eventFees && (
-                <EventFeeSettings id="event-fee" enabled={feeOn} onEnabledChange={setFeeOn} amount={feeAmount} onAmountChange={setFeeAmount} />
-              )}
+              <EventMoneySettings
+                id="event-money"
+                mode={moneyMode}
+                onModeChange={m => { setMoneyMode(m); if (m === 'pago') setRsvpEnabled(true) }}
+                amount={feeAmount}
+                onAmountChange={setFeeAmount}
+                price={priceAmount}
+                onPriceChange={setPriceAmount}
+                contributions={!!eventFees}
+              />
             </FormSection>
 
             <FormSection title="Para quem e recompensas">
@@ -1073,9 +1108,16 @@ export function EventPanel({ profile, members, events, attendance = [], rsvps = 
               onDeadlineChange={setEditRsvpDeadline}
               maxDeadline={editingEvent ? toLocalInput(editingEvent.start_at) : ''}
             />
-            {eventFees && (
-              <EventFeeSettings id="edit-event-fee" enabled={editFeeOn} onEnabledChange={setEditFeeOn} amount={editFeeAmount} onAmountChange={setEditFeeAmount} />
-            )}
+            <EventMoneySettings
+              id="edit-event-money"
+              mode={editMoneyMode}
+              onModeChange={m => { setEditMoneyMode(m); if (m === 'pago') setEditRsvpEnabled(true) }}
+              amount={editFeeAmount}
+              onAmountChange={setEditFeeAmount}
+              price={editPriceAmount}
+              onPriceChange={setEditPriceAmount}
+              contributions={!!eventFees}
+            />
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => setEditOpen(false)}>Cancelar</Button>
               <Button type="submit" className="bg-blue-950 hover:bg-blue-900" disabled={updating}>

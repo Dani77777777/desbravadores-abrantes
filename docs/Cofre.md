@@ -557,3 +557,18 @@ contribuições (`quota_collect_charges` recusa).
 - Pagamentos como nas quotas, mas à parte: "Já paguei" no cartão "Contribuições" do Painel, confirmar, registar
   ("Pagaram na reunião", vários de uma vez), anular e perdoar.
 - Um evento com contribuições pagas ou à espera de confirmação **não se apaga** (`quota_event_keep_paid`).
+
+### 13.5 Eventos pagos (inscrições)
+Migração `supabase-migration-cofre-inscricoes.sql` (depois da `-cofre-contribuicoes`). Tipo de movimento novo: `inscricao`.
+- No formulário do evento, **Dinheiro**: Gratuito, Contribuição (só com as contribuições ligadas) ou **Pago (inscrição)**,
+  com o preço por pessoa (`events.price_eur`). Um evento não tem as duas coisas, e um evento pago pede confirmação de
+  presença (`events_money_mode_check`). Não há interruptor geral: cada evento decide.
+- **Quem deve:** quem diz **«Vou»** (qualquer cargo, sem contas de teste). `quota_charges` ganha `kind`
+  (`quota` / `contribuicao` / `inscricao`). Nasce/sai com as respostas (trigger `quota_event_rsvp_changed`) e segue o
+  preço enquanto não está paga. Mudar para «Não vou» antes de pagar tira a inscrição; depois de pagar, fica.
+- Paga-se de uma vez, como as quotas, mas à parte (um pagamento nunca junta tipos): cartão **Inscrições** no Painel
+  (conta logo, mesmo antes do evento), separador **Inscrições** na aba Quotas com "Pagaram", perdoar, **Reembolsar**
+  (`quota_refund_charge`: movimento `reembolso` no "em mão" de quem devolve; um pagamento com reembolsos já não se
+  anula) e **Registar visita** (`quota_register_guest`: `guest_name`, já paga; anular uma visita deixa-a perdoada).
+- **Presenças:** `event_unpaid_registrations` mostra "Não pagou a inscrição" / "Inscrição a confirmar" (só avisa).
+- Um evento com contribuições pagas não passa a pago, nem o contrário (`quota_event_mode_guard`).

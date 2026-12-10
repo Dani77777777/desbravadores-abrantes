@@ -47,13 +47,23 @@ export interface QuotaPeriod {
   forgiven_reason: string | null
 }
 
+/** O que é uma quota: de um período, contribuição de um evento ou inscrição num evento pago. */
+export type ChargeKind = 'quota' | 'contribuicao' | 'inscricao'
+
 export interface QuotaCharge {
   id: string
   /** Quota de um período (mês/ano)... */
   period_id: string | null
-  /** ...ou contribuição de um evento (supabase-migration-cofre-contribuicoes.sql). */
+  /** null numa visita sem conta (inscrições). */
+  user_id: string | null
+  /** ...ou contribuição / inscrição de um evento (supabase-migration-cofre-contribuicoes.sql). */
   event_id?: string | null
-  user_id: string
+  // supabase-migration-cofre-inscricoes.sql (antes dela não existem)
+  kind?: ChargeKind
+  /** Visita sem conta numa inscrição (então user_id é null). */
+  guest_name?: string | null
+  refunded_at?: string | null
+  refund_reason?: string | null
   amount_eur: number | string
   payment_id: string | null
   forgiven_at: string | null
@@ -90,8 +100,8 @@ export interface QuotaExemption {
 
 export interface OverviewCharge {
   id: string
-  /** 'evento' = contribuição de um evento (starts_on = dia do evento). */
-  kind?: 'quota' | 'evento'
+  /** 'evento' = contribuição de um evento; 'inscricao' = evento pago (starts_on = dia do evento). */
+  kind?: 'quota' | 'evento' | 'inscricao'
   starts_on: string
   ends_on: string
   due_on: string
@@ -116,6 +126,8 @@ export interface OverviewPerson {
   // Contribuições por evento (à parte das quotas)
   event_exempt?: boolean
   rejected_events?: { reason: string | null; at: string } | null
+  // Inscrições (eventos pagos)
+  rejected_inscriptions?: { reason: string | null; at: string } | null
 }
 
 export interface OverviewFuture {
@@ -308,7 +320,7 @@ export const isHiddenAccount = (name: string | null | undefined) =>
 // ── Painel ───────────────────────────────────────────────────────────────────
 
 /** Quotas e contribuições são coisas à parte: cada uma tem o seu cartão no Painel. */
-export type QuotaKind = 'quotas' | 'contribuicoes'
+export type QuotaKind = 'quotas' | 'contribuicoes' | 'inscricoes'
 
 type EnabledOverview = Extract<QuotaOverview, { enabled: true }>
 
@@ -319,9 +331,18 @@ type EnabledOverview = Extract<QuotaOverview, { enabled: true }>
 export function quotaView(o: QuotaOverview | null, kind: QuotaKind): EnabledOverview | null {
   if (!o || !o.enabled) return null
   const isEvent = (c: OverviewCharge) => c.kind === 'evento'
+  const isInscription = (c: OverviewCharge) => c.kind === 'inscricao'
   if (kind === 'quotas') {
     if (o.quotas_enabled === false) return null
-    return { ...o, people: o.people.map(p => ({ ...p, charges: p.charges.filter(c => !isEvent(c)) })) }
+    return { ...o, people: o.people.map(p => ({ ...p, charges: p.charges.filter(c => !isEvent(c) && !isInscription(c)) })) }
+  }
+  if (kind === 'inscricoes') {
+    return {
+      ...o,
+      plan: null,
+      future: [],
+      people: o.people.map(p => ({ ...p, charges: p.charges.filter(isInscription), payer: true, rejected: p.rejected_inscriptions ?? null })),
+    }
   }
   if (!o.events_enabled) return null
   return {
@@ -343,24 +364,34 @@ export function quotaPeople(view: QuotaOverview | null, kind: QuotaKind): Overvi
   return view.people.filter(p => (kind === 'quotas' ? p.payer || p.charges.length > 0 : p.charges.length > 0))
 }
 
-/** Total em falta num cartão (só o que já começou), em cêntimos. */
+/** Uma quota já se deve: as quotas quando o período começa; contribuições e inscrições logo (as inscrições pagam-se antes do evento). */
+export const isDueNow = (c: Pick<OverviewCharge, 'periodicity' | 'starts_on'>, today: string) =>
+  !c.periodicity || c.starts_on <= today
+
+/** Total em falta num cartão, em cêntimos. */
 export function quotaMissingCents(view: QuotaOverview | null, kind: QuotaKind): number {
   if (!view || !view.enabled) return 0
   return quotaPeople(view, kind).reduce((acc, p) => acc + p.charges
-    .filter(c => c.status === 'por_pagar' && c.starts_on <= view.today)
+    .filter(c => c.status === 'por_pagar' && isDueNow(c, view.today))
     .reduce((a, c) => a + toCents(c.amount_eur), 0), 0)
 }
 
 // ── Contribuições por evento ─────────────────────────────────────────────────
 
-/** Um evento com contribuição (ou que já teve), para a gestão. */
+/** Um evento com contribuição ou inscrição (ou que já teve), para a gestão. */
 export interface QuotaEvent {
   id: string
   title: string
   start_at: string
   fee_eur: number | string | null
+  /** Preço da inscrição (evento pago); antes da migração das inscrições não vem. */
+  price_eur?: number | string | null
   target_section: string | null
 }
+
+/** Tipo de uma quota (antes da migração das inscrições não vem: deduz-se). */
+export const chargeKind = (c: Pick<QuotaCharge, 'kind' | 'period_id'>): ChargeKind =>
+  c.kind ?? (c.period_id ? 'quota' : 'contribuicao')
 
 /** Dia de Lisboa (YYYY-MM-DD) de um timestamp. */
 export const lisbonDay = (iso: string) =>

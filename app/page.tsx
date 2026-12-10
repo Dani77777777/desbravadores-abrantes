@@ -8,7 +8,7 @@ import { AnnouncementsFeed } from '@/components/dashboard/AnnouncementsFeed'
 import { EventDashboard } from '@/components/events/EventDashboard'
 import { TripAssignments, type TripAssignmentRow } from '@/components/dashboard/TripAssignments'
 import { pendingRsvpCount } from '@/utils/event-rsvp'
-import { User, Trophy, Coins, Megaphone, History, ListChecks, CheckCircle2, Clock, ShieldCheck, Hourglass, CalendarCheck, AlertTriangle, Receipt, Ticket } from 'lucide-react'
+import { User, Trophy, Coins, Megaphone, History, ListChecks, CheckCircle2, Clock, ShieldCheck, Hourglass, CalendarCheck, AlertTriangle, Receipt, Ticket, Wallet } from 'lucide-react'
 import { switchableAccounts } from '@/lib/family-accounts'
 import { hasImplausibleBirthDate } from '@/utils/birth-date'
 import { displayFont } from '@/components/landing/fonts'
@@ -166,6 +166,8 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   const feesView = quotaView(quotaOverview, 'contribuicoes')
   const quotaMissing = quotaMissingCents(quotasView, 'quotas')
   const feesMissing = quotaMissingCents(feesView, 'contribuicoes')
+  const inscriptionsView = quotaView(quotaOverview, 'inscricoes')
+  const inscriptionsMissing = quotaMissingCents(inscriptionsView, 'inscricoes')
 
   // Pergunta da Semana aberta (null se não houver nenhuma)
   const weeklyQuestion = await latestOpenQuestionFor(user.id)
@@ -255,7 +257,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
                   </span>
                 )}
               </div>
-              {(unreadAnnouncements > 0 || openTasks.length > 0 || missingGender || pendingRsvps > 0 || wrongBirthDateAccounts.length > 0 || quotaMissing > 0 || feesMissing > 0) && (
+              {(unreadAnnouncements > 0 || openTasks.length > 0 || missingGender || pendingRsvps > 0 || wrongBirthDateAccounts.length > 0 || quotaMissing > 0 || feesMissing > 0 || inscriptionsMissing > 0) && (
                 <div className="mt-4 flex flex-wrap justify-center gap-2 sm:justify-start">
                   {unreadAnnouncements > 0 && (
                     <a href="#avisos" className="inline-flex items-center gap-1.5 rounded-full bg-yellow-400 px-3.5 py-1.5 text-sm font-extrabold text-blue-950 transition-transform hover:-translate-y-0.5">
@@ -280,6 +282,11 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
                   {feesMissing > 0 && (
                     <a href="#contribuicoes" className="inline-flex items-center gap-1.5 rounded-full bg-fuchsia-600 px-3.5 py-1.5 text-sm font-extrabold text-white transition-transform hover:-translate-y-0.5">
                       <Ticket className="h-4 w-4" /> Contribuições: {formatCents(feesMissing)} em falta
+                    </a>
+                  )}
+                  {inscriptionsMissing > 0 && (
+                    <a href="#inscricoes" className="inline-flex items-center gap-1.5 rounded-full bg-emerald-600 px-3.5 py-1.5 text-sm font-extrabold text-white transition-transform hover:-translate-y-0.5">
+                      <Wallet className="h-4 w-4" /> Inscrições: {formatCents(inscriptionsMissing)} por pagar
                     </a>
                   )}
                   {missingGender && (
@@ -347,6 +354,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
 
           {quotasView && quotaPeople(quotasView, 'quotas').length > 0 && <QuotaCard overview={quotasView} kind="quotas" displayClass={D} />}
           {feesView && quotaPeople(feesView, 'contribuicoes').length > 0 && <QuotaCard overview={feesView} kind="contribuicoes" displayClass={D} />}
+          {inscriptionsView && quotaPeople(inscriptionsView, 'inscricoes').length > 0 && <QuotaCard overview={inscriptionsView} kind="inscricoes" displayClass={D} />}
 
           {weeklyQuestion && (
             <WeeklyQuestionCard question={weeklyQuestion.question} othersToAnswer={weeklyQuestion.othersToAnswer} displayClass={D} />

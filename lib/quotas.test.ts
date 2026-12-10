@@ -126,3 +126,25 @@ describe('Painel: quotas e contribuições à parte', () => {
     expect(quotaView(ex, 'contribuicoes')!.people[0].payer).toBe(false)
   })
 })
+
+describe('inscrições (eventos pagos)', () => {
+  const ins = { id: 'i', kind: 'inscricao' as const, starts_on: '2026-12-20', ends_on: '2026-12-20', due_on: '2026-12-20', periodicity: null, event_title: 'Acampamento', amount_eur: '30', status: 'por_pagar' as const, payment_id: null, paid_to: null, method: null, declared_by_me: false }
+  const quota = { ...ins, id: 'q', kind: 'quota' as const, starts_on: '2026-12-01', ends_on: '2026-12-31', due_on: '2026-12-08', periodicity: 'mensal' as const, event_title: null, amount_eur: '3' }
+  const o = {
+    enabled: true as const, quotas_enabled: false, events_enabled: false, today: '2026-12-10', plan: null, future: [], coordinators: [],
+    people: [{ user_id: 'u', full_name: 'Ana', is_me: true, payer: false, charges: [ins, quota], rejected: null, rejected_inscriptions: { reason: 'x', at: 'y' } }],
+  }
+  test('o cartão das inscrições existe sempre e só tem inscrições', () => {
+    const v = quotaView(o, 'inscricoes')!
+    expect(v.people[0].charges.map(c => c.id)).toEqual(['i'])
+    expect(v.people[0].rejected?.reason).toBe('x')
+    expect(quotaView(o, 'quotas')).toBeNull()
+    expect(chargeLabel(ins)).toBe('Acampamento 20/12')
+  })
+  test('em falta: a inscrição de um evento futuro já conta (paga-se antes)', () => {
+    expect(quotaMissingCents(quotaView(o, 'inscricoes'), 'inscricoes')).toBe(3000)
+  })
+  test('inscrição entra no Cofre (igual a public.cofre_sign)', () => {
+    expect(movementSign('inscricao')).toBe(1)
+  })
+})

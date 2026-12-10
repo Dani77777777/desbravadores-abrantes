@@ -3,7 +3,8 @@
 // Aba "Quotas" da Gestão (só coordenação real), com dois separadores à parte:
 //   Quotas        → mensais ou anuais: definições, "Já paguei" por confirmar,
 //                   grelha de quem pagou cada mês/ano, perdões e isenções;
-//   Contribuições → por evento (ex.: 1 € por reunião): ContribuicoesView.
+//   Contribuições → por evento (ex.: 1 € por reunião): ContribuicoesView;
+//   Inscrições    → eventos pagos (quem diz «Vou» paga antes): InscricoesView.
 // O dinheiro só entra no Cofre quando um coordenador confirma.
 
 import { useMemo, useState } from 'react'
@@ -16,7 +17,7 @@ import { displayFont } from '@/components/landing/fonts'
 import { SECTION_LABELS } from '@/utils/permissions'
 import { formatCents, toCents } from '@/lib/cofre'
 import {
-  CHARGE_STATUS_LABELS, addToTotals, chargeStatus, emptyTotals, futurePeriodStarts, isHiddenAccount, isOverdue, longDay, monthsList,
+  CHARGE_STATUS_LABELS, addToTotals, chargeKind, chargeStatus, emptyTotals, futurePeriodStarts, isHiddenAccount, isOverdue, longDay, monthsList,
   periodicityUnit, quotaPeriodLabel, quotaPeriodLongLabel,
   type ChargeStatus, type QuotaCharge, type QuotaEvent, type QuotaExemption, type QuotaPayment, type QuotaPeriod, type QuotaPlan, type QuotaSettings,
 } from '@/lib/quotas'
@@ -27,6 +28,7 @@ import { QuotaPersonDialog, type QuotaMember } from './QuotaPersonDialog'
 import { ReasonDialog, type ReasonRequest } from './ReasonDialog'
 import { PaymentHistory, PendingPayments, Stat, Title, usePaymentActions } from './QuotaShared'
 import { ContribuicoesView } from './ContribuicoesView'
+import { InscricoesView } from './InscricoesView'
 
 const D = displayFont.className
 
@@ -54,38 +56,41 @@ interface Props {
 
 type Filter = 'todos' | 'em_falta' | 'a_confirmar' | 'isentos'
 
-type Tab = 'quotas' | 'contribuicoes'
+type Tab = 'quotas' | 'contribuicoes' | 'inscricoes'
 
-/** Uma quota de um pagamento é contribuição se for de um evento. */
-const isEventPayment = (p: QuotaPayment, chargeById: Map<string, QuotaCharge>) =>
-  p.charge_ids.some(id => !!chargeById.get(id)?.event_id)
+/** De que separador é um pagamento (todas as quotas dele são do mesmo tipo). */
+const paymentKind = (p: QuotaPayment, chargeById: Map<string, QuotaCharge>) => {
+  const c = p.charge_ids.map(id => chargeById.get(id)).find(Boolean)
+  return c ? chargeKind(c) : 'quota'
+}
 
 export function QuotasPanel(props: Props) {
   const { data } = props
   const quotasInUse = !!data.settings?.enabled || data.plans.length > 0
-  const feesInUse = !!data.settings?.event_fees_enabled || data.charges.some(c => c.event_id)
-  // Quem só usa contribuições abre logo nesse separador.
-  const [tab, setTab] = useState<Tab>(!quotasInUse && feesInUse ? 'contribuicoes' : 'quotas')
+  const feesInUse = !!data.settings?.event_fees_enabled || data.charges.some(c => chargeKind(c) === 'contribuicao')
+  const inscriptionsInUse = data.events.some(e => e.price_eur != null) || data.charges.some(c => chargeKind(c) === 'inscricao')
+  // Abre no separador que se usa (as quotas primeiro).
+  const [tab, setTab] = useState<Tab>(quotasInUse ? 'quotas' : feesInUse ? 'contribuicoes' : inscriptionsInUse ? 'inscricoes' : 'quotas')
 
   // Cada separador só vê o que é seu.
   const split = useMemo(() => {
     const chargeById = new Map(data.charges.map(c => [c.id, c]))
-    const feePayments = data.payments.filter(p => isEventPayment(p, chargeById))
-    const feePaymentIds = new Set(feePayments.map(p => p.id))
-    return {
-      quotas: { ...data, charges: data.charges.filter(c => c.period_id), payments: data.payments.filter(p => !feePaymentIds.has(p.id)) },
-      fees: { charges: data.charges.filter(c => c.event_id), payments: feePayments },
-    }
+    const of = (k: 'quota' | 'contribuicao' | 'inscricao') => ({
+      charges: data.charges.filter(c => chargeKind(c) === k),
+      payments: data.payments.filter(p => paymentKind(p, chargeById) === k),
+    })
+    return { quotas: { ...data, ...of('quota') }, fees: of('contribuicao'), inscriptions: of('inscricao') }
   }, [data])
   const pending = (list: QuotaPayment[]) => list.filter(p => p.status === 'a_confirmar').length
   const tabs: [Tab, string, React.ElementType, number, string][] = [
     ['quotas', 'Quotas', Receipt, pending(split.quotas.payments), 'bg-violet-700'],
     ['contribuicoes', 'Contribuições', Ticket, pending(split.fees.payments), 'bg-fuchsia-700'],
+    ['inscricoes', 'Inscrições', Wallet, pending(split.inscriptions.payments), 'bg-emerald-700'],
   ]
 
   return (
     <div className="space-y-6">
-      <div role="tablist" aria-label="Quotas ou contribuições" className="flex w-fit gap-1 rounded-2xl bg-white p-1.5 shadow-sm ring-1 ring-stone-200">
+      <div role="tablist" aria-label="Quotas, contribuições ou inscrições" className="flex w-fit max-w-full gap-1 overflow-x-auto rounded-2xl bg-white p-1.5 shadow-sm ring-1 ring-stone-200">
         {tabs.map(([id, label, Icon, count, active]) => (
           <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)}
             className={`flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-bold transition-colors ${tab === id ? `${active} text-white shadow-md` : 'text-stone-500 hover:bg-stone-100'}`}>
@@ -96,9 +101,18 @@ export function QuotasPanel(props: Props) {
           </button>
         ))}
       </div>
-      {tab === 'quotas'
-        ? <QuotasView {...props} data={split.quotas} />
-        : (
+      {tab === 'quotas' && <QuotasView {...props} data={split.quotas} />}
+      {tab === 'inscricoes' && (
+        <InscricoesView
+          events={data.events}
+          charges={split.inscriptions.charges}
+          payments={split.inscriptions.payments}
+          members={props.members}
+          coordinators={props.coordinators}
+          currentUserId={props.currentUserId}
+        />
+      )}
+      {tab === 'contribuicoes' && (
           <ContribuicoesView
             settings={data.settings}
             events={data.events}
@@ -109,7 +123,7 @@ export function QuotasPanel(props: Props) {
             coordinators={props.coordinators}
             currentUserId={props.currentUserId}
           />
-        )}
+      )}
     </div>
   )
 }
@@ -133,7 +147,7 @@ function QuotasView({ data, members, coordinators, currentUserId, today }: Props
   const chargeById = useMemo(() => new Map(data.charges.map(c => [c.id, c])), [data.charges])
   const exemptionByUser = useMemo(() => new Map(data.exemptions.map(e => [e.user_id, e])), [data.exemptions])
   const memberById = useMemo(() => new Map(members.map(m => [m.id, m])), [members])
-  const memberName = (id: string) => memberById.get(id)?.full_name || 'Membro'
+  const memberName = (id: string | null) => (id ? memberById.get(id)?.full_name || 'Membro' : 'Visita')
   const who = (id: string | null) => coordinatorName(coordinators, id, currentUserId)
 
   const future = useMemo(() => futurePeriodStarts(openPlan, today, data.periods), [openPlan, today, data.periods])
@@ -160,6 +174,7 @@ function QuotasView({ data, members, coordinators, currentUserId, today }: Props
   const chargesByUser = useMemo(() => {
     const map = new Map<string, Map<string, QuotaCharge>>()
     for (const c of periodCharges) {
+      if (!c.user_id) continue
       const byPeriod = map.get(c.user_id) ?? new Map<string, QuotaCharge>()
       byPeriod.set(c.period_id!, c)
       map.set(c.user_id, byPeriod)

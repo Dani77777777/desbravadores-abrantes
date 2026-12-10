@@ -309,15 +309,20 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
       }
       // Contribuições por evento (supabase-migration-cofre-contribuicoes.sql; antes dela: nenhuma):
       // os eventos que pedem contribuição e os que já tiveram contribuições.
-      const EVENT_COLS = 'id, title, start_at, fee_eur, target_section'
-      const { data: feeEvents, error: feeError } = await supabase.from('events').select(EVENT_COLS).not('fee_eur', 'is', null)
+      // Com a migração das inscrições também os eventos pagos (price_eur); sem ela, só as contribuições.
+      let EVENT_COLS = 'id, title, start_at, fee_eur, price_eur, target_section'
+      let { data: feeEvents, error: feeError } = await supabase.from('events').select(EVENT_COLS).or('fee_eur.not.is.null,price_eur.not.is.null')
+      if (feeError) {
+        EVENT_COLS = 'id, title, start_at, fee_eur, target_section'
+        ;({ data: feeEvents, error: feeError } = await supabase.from('events').select(EVENT_COLS).not('fee_eur', 'is', null))
+      }
       if (!feeError) {
-        const events = (feeEvents as QuotasData['events']) || []
+        const events = (feeEvents as unknown as QuotasData['events']) || []
         const known = new Set(events.map(e => e.id))
         const missing = [...new Set(charges.map(c => c.event_id).filter((id): id is string => !!id && !known.has(id)))]
         if (missing.length) {
           const { data: more } = await supabase.from('events').select(EVENT_COLS).in('id', missing)
-          events.push(...((more as QuotasData['events']) || []))
+          events.push(...((more as unknown as QuotasData['events']) || []))
         }
         quotasData.events = events
         const { data: feeExemptions } = await supabase.from('event_fee_exemptions').select('*')
