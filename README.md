@@ -125,6 +125,7 @@ Registo de controlo do dinheiro que passa pelo clube (especificação em `docs/C
 - **Arranque:** cada coordenador regista uma vez a **contagem inicial** do dinheiro do clube que já tem.
 - **Comprovativos** (fotos ou PDF, até 5 MB) no bucket privado `cofre-comprovativos`.
 - **Relatório** (`/admin/cofre/relatorio`, para imprimir) e **Excel** (`/admin/cofre/exportar`, com as folhas Resumo, Loja e Movimentos) por período: vendas por artigo com descontos Gold, recebido, custo e margem.
+- **Coordenação** (`club_mandates`, gerida em Membros → Coordenação): mandatos com pessoa, função (Diretor, Diretor associado, Secretário, Tesoureiro, Capelão ou outra), desde e até. O relatório termina com as **assinaturas** de quem estava em funções no período; sem mandatos, imprime linhas em branco.
 - **Ainda não:** entregas ao tesoureiro da igreja e pagamento direto à conta da igreja (a direção está a avaliar).
 
 ### Ajudantes
@@ -389,6 +390,7 @@ Não há ferramenta de migrações: cada `supabase-*.sql` na raiz é corrido à 
 46. `-ranking-seasons` (para desfazer: `-ranking-seasons-revert`, que apaga o histórico das épocas)
 47. `-ranking-seasons-gold` (para desfazer: `-ranking-seasons-gold-revert`, antes do revert do 46)
 48. `-store-preorder-costs`
+49. `-cofre-mandatos`
 
 (`-x` = `supabase-migration-x.sql`.)
 </details>

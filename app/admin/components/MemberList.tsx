@@ -20,6 +20,8 @@ import { GenderReview } from './GenderReview'
 import { ClubFamiliesPanel } from './ClubFamiliesPanel'
 import { InviteEventDialog } from './InviteEventDialog'
 import { UnconfirmedAccounts } from './UnconfirmedAccounts'
+import { MandatesSection } from './MandatesSection'
+import { isActiveOn, compareMandates, type ClubMandate } from '@/lib/cofre-mandates'
 import type { UnconfirmedAccount } from '@/lib/unconfirmed-accounts'
 import { SECTION_LABELS, helperLabel } from '@/utils/permissions'
 import { ROLE_LABELS, SECTION_DOT, SECTION_RING } from './member-constants'
@@ -37,6 +39,9 @@ interface MemberListProps {
   events?: any[]
   /** Contas criadas no site por confirmar (só a coordenação real recebe linhas). */
   unconfirmedAccounts?: UnconfirmedAccount[]
+  /** Mandatos (só coordenação real): undefined = não mostrar; null = migração por correr. */
+  mandates?: ClubMandate[] | null
+  today?: string
 }
 
 type SortKey = 'name' | 'xp' | 'gold' | 'recent'
@@ -74,7 +79,14 @@ function ageOf(birthDate: string | null | undefined): number | null {
 
 const levelOf = (xp: number) => Math.floor((xp || 0) / 1000) + 1
 
-export function MemberList({ members, currentUserRole, adminProfile, clubMembers = [], sectionSuggestions = [], events = [], unconfirmedAccounts = [] }: MemberListProps) {
+export function MemberList({ members, currentUserRole, adminProfile, clubMembers = [], sectionSuggestions = [], events = [], unconfirmedAccounts = [], mandates, today = '' }: MemberListProps) {
+  // Funções atuais de cada pessoa (Diretor, Tesoureiro, ...), para os selos.
+  const titlesByProfile = new Map<string, string[]>()
+  for (const m of [...(mandates || [])].sort(compareMandates)) {
+    if (!m.profile_id || !isActiveOn(m, today)) continue
+    titlesByProfile.set(m.profile_id, [...(titlesByProfile.get(m.profile_id) || []), m.title])
+  }
+
   const canAssignHelpers = currentUserRole === 'coordenador' || currentUserRole === 'dirigente'
   const router = useRouter()
   const supabase = createClient()
@@ -197,6 +209,9 @@ export function MemberList({ members, currentUserRole, adminProfile, clubMembers
       {member.role !== 'desbravador' && (
         <span className="rounded-full bg-violet-100 px-2 py-0.5 text-[10px] font-extrabold text-violet-700">{ROLE_LABELS[member.role] || member.role}</span>
       )}
+      {(titlesByProfile.get(member.id) || []).map(t => (
+        <span key={t} className="rounded-full bg-stone-100 px-2 py-0.5 text-[10px] font-extrabold text-stone-700 ring-1 ring-inset ring-stone-300">{t}</span>
+      ))}
       {member.role === 'dirigente' && member.leadership_section && (
         <span className="rounded-full bg-blue-50 px-2 py-0.5 text-[10px] font-extrabold text-blue-700 ring-1 ring-inset ring-blue-200">
           Líder {SECTION_LABELS[member.leadership_section] || member.leadership_section}
@@ -280,6 +295,14 @@ export function MemberList({ members, currentUserRole, adminProfile, clubMembers
 
       {canAssignHelpers && (
         <HelperManager adminProfile={adminProfile} clubMembers={clubMembers} />
+      )}
+
+      {mandates !== undefined && (
+        <MandatesSection
+          mandates={mandates}
+          people={members.filter(m => m.role === 'coordenador' || m.role === 'dirigente').map(m => ({ id: m.id, full_name: m.full_name, role: m.role }))}
+          today={today}
+        />
       )}
 
       <UnconfirmedAccounts accounts={unconfirmedAccounts} />

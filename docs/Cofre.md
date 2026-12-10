@@ -453,3 +453,22 @@ Migração `supabase-migration-store-preorder-costs.sql` (correr depois da do Co
 - `cofre_transfer_cancel`: quem registou ou uma das pessoas, enquanto está pendente.
 - As passagens não se estornam (faz-se a passagem ao contrário) e não contam como entradas nem
   saídas nos totais do clube.
+
+## 12. Mandatos e assinaturas do relatório (2026-12-10)
+
+O site só guarda o papel (`desbravador` / `dirigente` / `coordenador`) e não sabe quando alguém o
+deixou de ter. Para o relatório levar as assinaturas da coordenação **dessa altura**:
+
+- `club_mandates` (`supabase-migration-cofre-mandatos.sql`): `person_name`, `title`, `starts_on`,
+  `ends_on` (vazio = em funções) e `profile_id` opcional (dá para registar quem já saiu ou não tem
+  conta; imprime-se sempre o nome guardado). Só a coordenação real lê e escreve, diretamente na
+  tabela (RLS).
+- Funções: lista fixa (`MANDATE_TITLES` em `lib/cofre-mandates.ts`: Diretor, Diretor associado,
+  Secretário, Tesoureiro, Capelão) + "Outro" com texto livre. A ordem da lista é a ordem das
+  assinaturas.
+- Membros → **Coordenação** (só coordenação real; `app/admin/components/MandatesSection.tsx`):
+  adicionar, editar (pôr a data de fim quando alguém sai) e apagar (só enganos). As funções atuais
+  aparecem como selo ao lado do nome na lista de membros.
+- Relatório: uma linha de assinatura por cada mandato em funções em algum dia do período, com
+  "até …" / "desde …" quando a pessoa não esteve o período todo. Sem mandatos (ou sem a
+  migração), quatro linhas em branco. O Excel não leva assinaturas.

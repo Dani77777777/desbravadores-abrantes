@@ -21,6 +21,7 @@ import { SeasonsPanel } from './components/SeasonsPanel'
 import { RetrospectivePanel } from './components/RetrospectivePanel'
 import { processRankingSeasonReset } from '@/lib/ranking-seasons-server'
 import type { CashMovement, CofreTransfer, HolderBalance } from '@/lib/cofre'
+import type { ClubMandate } from '@/lib/cofre-mandates'
 import { Users, ListChecks, Megaphone, MessageSquare, LayoutDashboard, CalendarDays, ShoppingBag, QrCode, Gamepad2, ClipboardList, ScrollText, Wrench, Vault, CalendarClock, Sparkles } from 'lucide-react'
 import { effectiveRole, effectiveLeadershipSection, isHelper, helperLabel } from '@/utils/permissions'
 import { fetchGameSettings } from '@/utils/games'
@@ -267,9 +268,14 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
   // Contas por confirmar (só a coordenação real vê os emails). Primeiro apaga as que
   // já expiraram, para a lista e o pg_cron dizerem o mesmo. null = migração por correr.
   let unconfirmedAccounts: UnconfirmedAccount[] | null = null
+  // Mandatos da coordenação (funções e datas; assinaturas do relatório do Cofre).
+  // Só a coordenação real. null = migração supabase-migration-cofre-mandatos.sql por correr.
+  let mandates: ClubMandate[] | null | undefined
   if (activeTab === 'members' && isRealCoordenador) {
     await deleteExpiredUnconfirmedAccounts()
     unconfirmedAccounts = await listUnconfirmedAccounts()
+    const { data: md, error: mdError } = await supabase.from('club_mandates').select('*').order('starts_on', { ascending: false })
+    mandates = mdError ? null : ((md as ClubMandate[]) || [])
   }
 
   // Disponibilidade dos jogos (aba "Jogos")
@@ -434,6 +440,8 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
             sectionSuggestions={sectionSuggestions || []}
             events={events || []}
             unconfirmedAccounts={unconfirmedAccounts || []}
+            mandates={mandates}
+            today={lisbonDateString()}
           />
         )}
 
