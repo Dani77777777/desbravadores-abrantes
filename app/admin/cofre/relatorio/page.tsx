@@ -55,7 +55,10 @@ export default async function CofreReportPage({ searchParams }: { searchParams: 
   const generatedAt = new Date().toLocaleString('pt-PT', { dateStyle: 'long', timeStyle: 'short', timeZone: 'Europe/Lisbon' })
 
   return (
-    <main className="mx-auto max-w-5xl space-y-8 bg-white p-4 text-sm text-gray-900 sm:p-8 print:max-w-none print:p-0 print:text-[11px]">
+    <main className="mx-auto max-w-5xl space-y-8 bg-white p-4 text-sm text-gray-900 sm:p-8 print:max-w-none print:px-[14mm] print:py-[12mm] print:text-[11px] print:[-webkit-box-decoration-break:clone] print:[box-decoration-break:clone]">
+      {/* Folha sem margens: o browser deixa de imprimir a data, o título e o link
+          nos cantos. As margens passam a ser o padding do main, repetido em cada página. */}
+      <style>{'@page { size: A4; margin: 0; }'}</style>
       {/* Controlos (não se imprimem) */}
       <div className="flex flex-wrap items-end justify-between gap-3 rounded-2xl bg-stone-50 p-4 ring-1 ring-stone-200 print:hidden">
         <Link href="/admin?tab=cofre" className="inline-flex items-center gap-1 text-sm font-bold text-blue-700 hover:underline">
@@ -106,7 +109,7 @@ export default async function CofreReportPage({ searchParams }: { searchParams: 
           <p className="text-stone-400">Não houve vendas pagas neste período.</p>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[640px] border-collapse text-right">
+            <table className="w-full min-w-[640px] border-collapse text-right print:min-w-0">
               <thead>
                 <tr className="border-b border-stone-300 text-[10px] uppercase tracking-wide text-stone-500">
                   <th className="py-2 text-left">Artigo</th>
@@ -208,7 +211,7 @@ export default async function CofreReportPage({ searchParams }: { searchParams: 
         <h2 className="text-lg font-extrabold text-blue-950">Movimentos ({movements.length})</h2>
         {movements.length > 0 && (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[720px] border-collapse text-left">
+            <table className="w-full min-w-[720px] border-collapse text-left print:min-w-0">
               <thead>
                 <tr className="border-b border-stone-300 text-[10px] uppercase tracking-wide text-stone-500">
                   <th className="py-2">Data</th>
