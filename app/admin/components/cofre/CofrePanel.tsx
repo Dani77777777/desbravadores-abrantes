@@ -41,6 +41,7 @@ const KIND_STYLES: Record<CashMovementKind, string> = {
   pagamento_fornecedor: 'bg-amber-50 text-amber-800 ring-amber-200',
   sobra_fornecedor: 'bg-emerald-50 text-emerald-700 ring-emerald-200',
   quota: 'bg-violet-50 text-violet-700 ring-violet-200',
+  contribuicao: 'bg-fuchsia-50 text-fuchsia-700 ring-fuchsia-200',
   donativo: 'bg-pink-50 text-pink-700 ring-pink-200',
   juros: 'bg-cyan-50 text-cyan-700 ring-cyan-200',
 }
@@ -186,7 +187,7 @@ export function CofrePanel({ movements, balances, coordinators, currentUserId, t
           <HeaderStat icon={Wallet} tone="from-emerald-500 to-teal-700" label="Em mão (total)" value={formatCents(totalInHand)}
             sub={holders.length ? `${holders.length} ${holders.length === 1 ? 'coordenador' : 'coordenadores'}` : 'ninguém tem dinheiro do clube'} />
           <HeaderStat icon={ArrowDownLeft} tone="from-sky-500 to-blue-700" label="Entrou este mês" value={formatCents(monthTotals.inCents)}
-            sub={`vendas ${formatCents(monthTotals.byKind.venda)}${monthTotals.byKind.quota ? ` · quotas ${formatCents(monthTotals.byKind.quota)}` : ''}${monthTotals.byKind.donativo ? ` · donativos ${formatCents(monthTotals.byKind.donativo)}` : ''}`} />
+            sub={`vendas ${formatCents(monthTotals.byKind.venda)}${monthTotals.byKind.quota ? ` · quotas ${formatCents(monthTotals.byKind.quota)}` : ''}${monthTotals.byKind.contribuicao ? ` · contribuições ${formatCents(monthTotals.byKind.contribuicao)}` : ''}${monthTotals.byKind.donativo ? ` · donativos ${formatCents(monthTotals.byKind.donativo)}` : ''}`} />
           <HeaderStat icon={ArrowUpRight} tone="from-rose-500 to-pink-700" label="Saiu este mês" value={formatCents(monthTotals.outCents)}
             sub={`despesas ${formatCents(-monthTotals.byKind.despesa)} · reembolsos ${formatCents(-monthTotals.byKind.reembolso)}`} />
         </div>

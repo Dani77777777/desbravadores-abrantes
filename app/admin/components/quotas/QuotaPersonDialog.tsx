@@ -12,8 +12,8 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Button } from '@/components/ui/button'
 import { METHOD_LABELS, formatCents, formatDay, toCents } from '@/lib/cofre'
 import {
-  CHARGE_STATUS_LABELS, chargeStatus, isOverdue, periodNoun, quotaPeriodLabel, shortDay,
-  type ChargeStatus, type FutureStart, type QuotaCharge, type QuotaExemption, type QuotaPayment, type QuotaPeriod,
+  CHARGE_STATUS_LABELS, chargeStatus, eventChargeLabel, isOverdue, lisbonDay, periodNoun, quotaPeriodLabel, shortDay,
+  type ChargeStatus, type FutureStart, type QuotaCharge, type QuotaEvent, type QuotaExemption, type QuotaPayment, type QuotaPeriod,
 } from '@/lib/quotas'
 import { coordinatorName, type Coordinator } from '../cofre/fields'
 import type { QuotaPayAction } from './QuotaPayDialog'
@@ -33,11 +33,13 @@ const STATUS_STYLE: Record<ChargeStatus, string> = {
 }
 
 export function QuotaPersonDialog({
-  member, charges, periodById, paymentById, exemption, future, today, coordinators, currentUserId, canPay, onClose, onPay, onReason,
+  member, charges, periodById, eventById = new Map(), paymentById, exemption, future, today, coordinators, currentUserId, canPay, onClose, onPay, onReason,
 }: {
   member: QuotaMember
   charges: QuotaCharge[]
   periodById: Map<string, QuotaPeriod>
+  /** Eventos das contribuições (para o nome e o dia). */
+  eventById?: Map<string, QuotaEvent>
   paymentById: Map<string, QuotaPayment>
   exemption: QuotaExemption | null
   future: FutureStart[]
@@ -59,22 +61,35 @@ export function QuotaPersonDialog({
 
   const rows = useMemo(() => charges
     .map(c => {
-      const period = periodById.get(c.period_id)!
-      return { c, period, status: chargeStatus(c, paymentById, period) }
+      const period = c.period_id ? periodById.get(c.period_id) ?? null : null
+      const event = c.event_id ? eventById.get(c.event_id) ?? null : null
+      const day = period ? period.starts_on : event ? lisbonDay(event.start_at) : ''
+      return {
+        c,
+        period,
+        isEvent: !period,
+        starts: day,
+        due: period ? period.due_on : day,
+        label: period ? quotaPeriodLabel(period.starts_on, period.ends_on, period.periodicity) : eventChargeLabel(event?.title, day),
+        status: chargeStatus(c, paymentById, period),
+      }
     })
-    .filter(r => r.period)
-    .sort((a, b) => b.period.starts_on.localeCompare(a.period.starts_on)), [charges, periodById, paymentById])
+    .filter(r => r.period || r.c.event_id)
+    .sort((a, b) => b.starts.localeCompare(a.starts)), [charges, periodById, eventById, paymentById])
 
   // Os próximos períodos que esta pessoa ainda pode pagar adiantado.
-  const taken = new Set(rows.filter(r => r.status !== 'por_pagar').map(r => r.period.starts_on))
+  const taken = new Set(rows.filter(r => !r.isEvent && r.status !== 'por_pagar').map(r => r.starts))
   const advanceOptions = future.filter(f => !taken.has(f.starts_on))
   const advanceSlice = advanceOptions.slice(0, advance)
 
   const selectedRows = rows.filter(r => selected.has(r.c.id))
   const toPay = selectedRows.filter(r => r.status === 'por_pagar')
   const toUnforgive = selectedRows.filter(r => r.status === 'perdoado' && !r.c.forgiven_with_period)
-  const missingCents = rows.filter(r => r.status === 'por_pagar' && r.period.starts_on <= today).reduce((a, r) => a + toCents(r.c.amount_eur), 0)
-  const unit = rows[0]?.period.periodicity ?? future[0]?.periodicity ?? 'mensal'
+  const missingCents = rows.filter(r => r.status === 'por_pagar' && r.starts <= today).reduce((a, r) => a + toCents(r.c.amount_eur), 0)
+  const unit = rows.find(r => r.period)?.period?.periodicity ?? future[0]?.periodicity ?? 'mensal'
+  const hasEvents = rows.some(r => r.isEvent)
+  /** "meses" / "anos", ou "quotas" quando há também contribuições. */
+  const noun = (n: number) => (hasEvents ? (n === 1 ? 'quota' : 'quotas') : periodNoun(unit, n))
 
   const toggle = (id: string) => setSelected(s => {
     const n = new Set(s)
@@ -95,7 +110,7 @@ export function QuotaPersonDialog({
 
   const pay = () => {
     const lines = [
-      ...toPay.map(r => ({ who: name, period: quotaPeriodLabel(r.period.starts_on, r.period.ends_on, r.period.periodicity), cents: toCents(r.c.amount_eur) })),
+      ...toPay.map(r => ({ who: name, period: r.label, cents: toCents(r.c.amount_eur) })),
       ...advanceSlice.map(f => ({ who: name, period: `${quotaPeriodLabel(f.starts_on, f.ends_on, f.periodicity)} (adiantado)`, cents: toCents(f.amount_eur) })),
     ]
     onPay({
@@ -108,7 +123,7 @@ export function QuotaPersonDialog({
   }
 
   const forgive = () => onReason({
-    title: `Perdoar ${toPay.length} ${periodNoun(unit, toPay.length)}`,
+    title: `Perdoar ${toPay.length} ${noun(toPay.length)}`,
     description: `${name} deixa de ver ${toPay.length === 1 ? 'esta quota' : 'estas quotas'} no Painel. Não mexe no Cofre e pode desfazer-se.`,
     label: 'Motivo',
     placeholder: 'Ex.: esteve doente',
@@ -160,27 +175,27 @@ export function QuotaPersonDialog({
             <p className="rounded-xl bg-stone-50 py-6 text-center text-sm text-stone-400 ring-1 ring-inset ring-stone-200">Ainda não tem quotas.</p>
           ) : (
             <ul className="divide-y divide-stone-100 rounded-xl ring-1 ring-inset ring-stone-200">
-              {rows.map(({ c, period, status }) => {
+              {rows.map(({ c, period, label, starts, due, status }) => {
                 const pay = c.payment_id ? paymentById.get(c.payment_id) : null
                 const selectable = status === 'por_pagar' || (status === 'perdoado' && !c.forgiven_with_period)
-                const overdue = isOverdue(status, period.due_on, today)
+                const overdue = !!period && isOverdue(status, due, today)
                 return (
                   <li key={c.id} className="flex items-center gap-3 px-3 py-2.5">
                     <input
                       type="checkbox"
-                      aria-label={`Escolher ${quotaPeriodLabel(period.starts_on, period.ends_on, period.periodicity)}`}
+                      aria-label={`Escolher ${label}`}
                       disabled={!selectable}
                       checked={selected.has(c.id)}
                       onChange={() => toggle(c.id)}
                       className="h-4 w-4 shrink-0 accent-violet-700 disabled:opacity-20"
                     />
                     <div className="min-w-0 flex-1">
-                      <p className="text-sm font-bold capitalize text-blue-950">{quotaPeriodLabel(period.starts_on, period.ends_on, period.periodicity)}</p>
+                      <p className={`text-sm font-bold text-blue-950 ${period ? 'capitalize' : ''}`}>{label}</p>
                       <p className="truncate text-[11px] text-stone-500">
                         {status === 'pago' && pay && <>pago a {coordinatorName(coordinators, pay.received_by, currentUserId)} · {METHOD_LABELS[pay.method]} · {formatDay(pay.paid_on)}</>}
                         {status === 'a_confirmar' && pay && <>disse que pagou a {coordinatorName(coordinators, pay.received_by, currentUserId)}</>}
-                        {status === 'perdoado' && (c.forgiven_with_period || period.forgiven_at ? `perdoado a todos${period.forgiven_reason ? `: ${period.forgiven_reason}` : ''}` : `perdoado${c.forgiven_reason ? `: ${c.forgiven_reason}` : ''}`)}
-                        {status === 'por_pagar' && (period.starts_on > today ? 'ainda não começou' : overdue ? `atrasada · prazo ${shortDay(period.due_on)}` : `prazo ${shortDay(period.due_on)}`)}
+                        {status === 'perdoado' && (period && (c.forgiven_with_period || period.forgiven_at) ? `perdoado a todos${period.forgiven_reason ? `: ${period.forgiven_reason}` : ''}` : `perdoado${c.forgiven_reason ? `: ${c.forgiven_reason}` : ''}`)}
+                        {status === 'por_pagar' && (!period ? 'contribuição do evento' : starts > today ? 'ainda não começou' : overdue ? `atrasada · prazo ${shortDay(due)}` : `prazo ${shortDay(due)}`)}
                       </p>
                     </div>
                     <span className="shrink-0 text-sm font-bold tabular-nums text-stone-600">{formatCents(toCents(c.amount_eur))}</span>
@@ -234,7 +249,7 @@ export function QuotaPersonDialog({
               <ShieldOff className="h-4 w-4" /> {exemption ? 'Tirar isenção' : 'Isentar'}
             </Button>
           </div>
-          <p className="text-[11px] text-stone-400">Escolhe os {periodNoun(unit, 2)} na lista para registar o pagamento ou perdoar.</p>
+          <p className="text-[11px] text-stone-400">Escolhe {hasEvents ? 'as quotas' : `os ${periodNoun(unit, 2)}`} na lista para registar o pagamento ou perdoar.</p>
         </div>
       </DialogContent>
     </Dialog>

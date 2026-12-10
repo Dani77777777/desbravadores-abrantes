@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { addToTotals, chargeStatus, emptyTotals, futurePeriodStarts, isOverdue, monthsList, quotaPeriodEnd, quotaPeriodLabel, quotaPeriodLongLabel, shortDay } from './quotas'
+import { addToTotals, chargeLabel, chargeStatus, eventChargeLabel, emptyTotals, futurePeriodStarts, isOverdue, monthsList, quotaPeriodEnd, quotaPeriodLabel, quotaPeriodLongLabel, shortDay } from './quotas'
 import { movementSign } from './cofre'
 
 describe('nomes dos períodos (iguais a public.quota_period_label)', () => {
@@ -87,5 +87,17 @@ describe('períodos seguintes (iguais a public.quota_future_starts)', () => {
   })
   test('plano fechado: nada para adiantar', () => {
     expect(futurePeriodStarts({ ...plan, ends_on: '2027-01-31' }, '2026-12-10')).toHaveLength(0)
+  })
+})
+
+describe('contribuições por evento', () => {
+  test('nome: título e dia', () => {
+    expect(eventChargeLabel('Reunião', '2026-12-14')).toBe('Reunião 14/12')
+    expect(chargeLabel({ kind: 'evento', starts_on: '2026-12-14', ends_on: '2026-12-14', periodicity: null, event_title: 'Acampamento' })).toBe('Acampamento 14/12')
+    expect(chargeLabel({ kind: 'quota', starts_on: '2026-12-01', ends_on: '2026-12-31', periodicity: 'mensal' })).toBe('dez 2026')
+  })
+  test('contribuição entra no Cofre (igual a public.cofre_sign)', () => {
+    expect(movementSign('contribuicao')).toBe(1)
+    expect(movementSign('estorno', 'contribuicao')).toBe(-1)
   })
 })

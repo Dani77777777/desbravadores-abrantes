@@ -18,14 +18,15 @@ import { SECTION_LABELS } from '@/utils/permissions'
 import { METHOD_LABELS, formatCents, formatDay, sinceLabel, toCents } from '@/lib/cofre'
 import {
   CHARGE_STATUS_LABELS, addToTotals, chargeStatus, emptyTotals, futurePeriodStarts, isHiddenAccount, isOverdue, longDay, monthsList,
-  periodicityUnit, quotaPeriodLabel, quotaPeriodLongLabel,
-  type ChargeStatus, type QuotaCharge, type QuotaExemption, type QuotaPayment, type QuotaPeriod, type QuotaPlan, type QuotaSettings,
+  eventChargeLabel, lisbonDay, periodicityUnit, quotaPeriodLabel, quotaPeriodLongLabel,
+  type ChargeStatus, type QuotaCharge, type QuotaEvent, type QuotaExemption, type QuotaPayment, type QuotaPeriod, type QuotaPlan, type QuotaSettings,
 } from '@/lib/quotas'
 import { coordinatorName, type Coordinator } from '../cofre/fields'
 import { QuotaSettingsDialog } from './QuotaSettingsDialog'
 import { QuotaPayDialog, type PayLine, type QuotaPayAction } from './QuotaPayDialog'
 import { QuotaPersonDialog, type QuotaMember } from './QuotaPersonDialog'
 import { ReasonDialog, type ReasonRequest } from './ReasonDialog'
+import { EventFeesSection } from './EventFeesSection'
 
 const D = displayFont.className
 
@@ -36,6 +37,8 @@ export interface QuotasData {
   charges: QuotaCharge[]
   payments: QuotaPayment[]
   exemptions: QuotaExemption[]
+  /** Eventos com contribuição (ou que já tiveram). */
+  events: QuotaEvent[]
 }
 
 interface Props {
@@ -70,6 +73,11 @@ export function QuotasPanel({ data, members, coordinators, currentUserId, today 
   const [now] = useState(() => Date.now())
 
   const enabled = !!data.settings?.enabled
+  const eventsEnabled = !!data.settings?.event_fees_enabled
+  const eventDefaultCents = toCents(data.settings?.event_fee_default_eur ?? 1)
+  const eventById = useMemo(() => new Map(data.events.map(e => [e.id, e])), [data.events])
+  const periodCharges = useMemo(() => data.charges.filter(c => c.period_id), [data.charges])
+  const eventCharges = useMemo(() => data.charges.filter(c => c.event_id), [data.charges])
   const openPlan = data.plans.find(p => !p.ends_on) ?? null
   const periodById = useMemo(() => new Map(data.periods.map(p => [p.id, p])), [data.periods])
   const paymentById = useMemo(() => new Map(data.payments.map(p => [p.id, p])), [data.payments])
@@ -92,7 +100,7 @@ export function QuotasPanel({ data, members, coordinators, currentUserId, today 
   const shownPlan = upcoming && startedPlan ? startedPlan : openPlan
 
   // ── Períodos: os que já começaram + os futuros já pagos ───────────────────
-  const periodsWithPaidFuture = useMemo(() => new Set(data.charges.filter(c => c.payment_id).map(c => c.period_id)), [data.charges])
+  const periodsWithPaidFuture = useMemo(() => new Set(periodCharges.filter(c => c.payment_id).map(c => c.period_id)), [periodCharges])
   const allPeriods = useMemo(() => data.periods
     .filter(p => p.starts_on <= today || periodsWithPaidFuture.has(p.id))
     .sort((a, b) => a.starts_on.localeCompare(b.starts_on)), [data.periods, today, periodsWithPaidFuture])
@@ -102,18 +110,23 @@ export function QuotasPanel({ data, members, coordinators, currentUserId, today 
   // ── Pessoas ────────────────────────────────────────────────────────────────
   const chargesByUser = useMemo(() => {
     const map = new Map<string, Map<string, QuotaCharge>>()
-    for (const c of data.charges) {
+    for (const c of periodCharges) {
       const byPeriod = map.get(c.user_id) ?? new Map<string, QuotaCharge>()
-      byPeriod.set(c.period_id, c)
+      byPeriod.set(c.period_id!, c)
       map.set(c.user_id, byPeriod)
     }
     return map
-  }, [data.charges])
+  }, [periodCharges])
+  const eventChargesByUser = useMemo(() => {
+    const map = new Map<string, QuotaCharge[]>()
+    for (const c of eventCharges) map.set(c.user_id, [...(map.get(c.user_id) ?? []), c])
+    return map
+  }, [eventCharges])
 
-  const statusOf = (c: QuotaCharge): ChargeStatus => chargeStatus(c, paymentById, periodById.get(c.period_id))
+  const statusOf = (c: QuotaCharge): ChargeStatus => chargeStatus(c, paymentById, c.period_id ? periodById.get(c.period_id) : null)
 
   const people = useMemo(() => members
-    .filter(m => chargesByUser.has(m.id) || exemptionByUser.has(m.id)
+    .filter(m => chargesByUser.has(m.id) || eventChargesByUser.has(m.id) || exemptionByUser.has(m.id)
       || ((m.role === 'desbravador' || m.role === 'dirigente') && !isHiddenAccount(m.full_name)))
     .map(m => {
       const byPeriod = chargesByUser.get(m.id) ?? new Map<string, QuotaCharge>()
@@ -121,17 +134,24 @@ export function QuotasPanel({ data, members, coordinators, currentUserId, today 
       let pending = 0
       let overdue = false
       for (const c of byPeriod.values()) {
-        const p = periodById.get(c.period_id)
+        const p = periodById.get(c.period_id!)
         if (!p || p.starts_on > today) continue
         const s = statusOf(c)
         if (s === 'por_pagar') { missingCents += toCents(c.amount_eur); if (isOverdue(s, p.due_on, today)) overdue = true }
         if (s === 'a_confirmar') pending++
       }
-      return { ...m, byPeriod, missingCents, pending, overdue, exempt: exemptionByUser.has(m.id) }
+      // Contribuições por evento: devem-se desde o dia do evento.
+      const events = eventChargesByUser.get(m.id) ?? []
+      for (const c of events) {
+        const s = statusOf(c)
+        if (s === 'por_pagar') missingCents += toCents(c.amount_eur)
+        if (s === 'a_confirmar') pending++
+      }
+      return { ...m, byPeriod, events, missingCents, pending, overdue, exempt: exemptionByUser.has(m.id) }
     })
     .sort((a, b) => (a.full_name || '').localeCompare(b.full_name || '', 'pt')),
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  [members, chargesByUser, exemptionByUser, periodById, paymentById, today])
+  [members, chargesByUser, eventChargesByUser, exemptionByUser, periodById, paymentById, today])
 
   const s = search.trim().toLowerCase()
   const rows = people
@@ -145,20 +165,27 @@ export function QuotasPanel({ data, members, coordinators, currentUserId, today 
   // ── Totais (período atual e tudo o que já começou) ─────────────────────────
   const totalsFor = (periodIds: Set<string>) => {
     const t = emptyTotals()
-    for (const c of data.charges) if (periodIds.has(c.period_id)) addToTotals(t, statusOf(c), c.amount_eur)
+    for (const c of periodCharges) if (periodIds.has(c.period_id!)) addToTotals(t, statusOf(c), c.amount_eur)
     return t
   }
   const currentTotals = currentPeriod ? totalsFor(new Set([currentPeriod.id])) : emptyTotals()
   const allTotals = totalsFor(new Set(allPeriods.filter(p => p.starts_on <= today).map(p => p.id)))
+  for (const c of eventCharges) addToTotals(allTotals, statusOf(c), c.amount_eur)
 
   // ── Pagamentos ─────────────────────────────────────────────────────────────
+  /** "dez 2026" ou "Reunião 14/12". */
+  const chargeName = (c: QuotaCharge) => {
+    if (c.period_id) {
+      const p = periodById.get(c.period_id)
+      return p ? quotaPeriodLabel(p.starts_on, p.ends_on, p.periodicity) : '—'
+    }
+    const e = c.event_id ? eventById.get(c.event_id) : null
+    return e ? eventChargeLabel(e.title, lisbonDay(e.start_at)) : 'Evento'
+  }
   const linesOf = (payment: QuotaPayment): PayLine[] => payment.charge_ids
     .map(id => chargeById.get(id))
     .filter((c): c is QuotaCharge => !!c)
-    .map(c => {
-      const p = periodById.get(c.period_id)!
-      return { who: memberName(c.user_id), period: p ? quotaPeriodLabel(p.starts_on, p.ends_on, p.periodicity) : '—', cents: toCents(c.amount_eur) }
-    })
+    .map(c => ({ who: memberName(c.user_id), period: chargeName(c), cents: toCents(c.amount_eur) }))
   const pendingPayments = data.payments.filter(p => p.status === 'a_confirmar').sort((a, b) => a.created_at.localeCompare(b.created_at))
   const history = data.payments.filter(p => p.status !== 'a_confirmar').sort((a, b) => (b.resolved_at || b.created_at).localeCompare(a.resolved_at || a.created_at)).slice(0, 25)
 
@@ -211,7 +238,7 @@ export function QuotasPanel({ data, members, coordinators, currentUserId, today 
   const sectionOptions = Array.from(new Set(people.map(p => p.section).filter(Boolean))) as string[]
 
   // ── Sem quotas ainda ───────────────────────────────────────────────────────
-  if (!enabled && data.plans.length === 0) {
+  if (!enabled && data.plans.length === 0 && !eventsEnabled && eventCharges.length === 0) {
     return (
       <div className="space-y-6">
         <section className="relative overflow-hidden rounded-[2rem] bg-violet-950 p-6 text-white shadow-xl sm:p-8">
@@ -225,7 +252,7 @@ export function QuotasPanel({ data, members, coordinators, currentUserId, today 
           </Button>
         </section>
         {settingsOpen && (
-          <QuotaSettingsDialog enabled={false} openPlan={null} openPlanStarted={false} earliestStart={earliestStart} onClose={() => setSettingsOpen(false)} />
+          <QuotaSettingsDialog enabled={false} startEnabled openPlan={null} openPlanStarted={false} earliestStart={earliestStart} eventSettings={data.settings} onClose={() => setSettingsOpen(false)} />
         )}
       </div>
     )
@@ -259,7 +286,10 @@ export function QuotasPanel({ data, members, coordinators, currentUserId, today 
                 <CalendarClock className="h-3.5 w-3.5" /> A partir de {longDay(upcoming.starts_on)}: {formatCents(toCents(upcoming.amount_eur))} {periodicityUnit(upcoming.periodicity)}
               </p>
             )}
-            {!enabled && <p className="mt-1 text-xs font-bold text-amber-200">Desligadas: não aparecem no Painel e não abrem períodos novos.</p>}
+            {!enabled && <p className="mt-1 text-xs font-bold text-amber-200">Quotas desligadas: não aparecem no Painel e não abrem períodos novos.</p>}
+            <p className={`mt-2 inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-bold ${eventsEnabled ? 'bg-fuchsia-400/20 text-fuchsia-100' : 'bg-white/10 text-white/60'}`}>
+              {eventsEnabled ? `Contribuições por evento ligadas · ${formatCents(eventDefaultCents)} por omissão` : 'Contribuições por evento desligadas'}
+            </p>
           </div>
           <Button onClick={() => setSettingsOpen(true)} className="gap-1.5 bg-white/10 text-white ring-1 ring-inset ring-white/20 hover:bg-white/20">
             <Settings2 className="h-4 w-4" /> Definições
@@ -342,7 +372,7 @@ export function QuotasPanel({ data, members, coordinators, currentUserId, today 
           )}
         </div>
 
-        {visiblePeriods.length === 0 ? (
+        {visiblePeriods.length === 0 && eventCharges.length === 0 ? (
           <p className="py-8 text-center text-sm text-stone-400">Ainda não abriu nenhum período. {openPlan && `O primeiro abre a ${longDay(openPlan.starts_on)}.`}</p>
         ) : (
           <div className="-mx-5 overflow-x-auto px-5 sm:-mx-6 sm:px-6">
@@ -404,6 +434,17 @@ export function QuotasPanel({ data, members, coordinators, currentUserId, today 
         </div>
       </section>
 
+      <EventFeesSection
+        events={data.events}
+        charges={eventCharges}
+        paymentById={paymentById}
+        memberName={memberName}
+        enabled={eventsEnabled}
+        defaultCents={eventDefaultCents}
+        onPay={setPayAction}
+        onReason={setReason}
+      />
+
       {/* ── Últimos pagamentos ──────────────────────────────────── */}
       {history.length > 0 && (
         <section className="rounded-[1.75rem] bg-white p-5 shadow-sm ring-1 ring-stone-200 sm:p-6">
@@ -443,13 +484,14 @@ export function QuotasPanel({ data, members, coordinators, currentUserId, today 
       )}
 
       {settingsOpen && (
-        <QuotaSettingsDialog enabled={enabled} openPlan={openPlan} lastPlan={data.plans.at(-1) ?? null} openPlanStarted={openPlanStarted} earliestStart={earliestStart} onClose={() => setSettingsOpen(false)} />
+        <QuotaSettingsDialog enabled={enabled} eventSettings={data.settings} openPlan={openPlan} lastPlan={data.plans.at(-1) ?? null} openPlanStarted={openPlanStarted} earliestStart={earliestStart} onClose={() => setSettingsOpen(false)} />
       )}
       {person && (
         <QuotaPersonDialog
           key={person.id}
           member={person}
-          charges={Array.from(person.byPeriod.values())}
+          charges={[...Array.from(person.byPeriod.values()), ...person.events]}
+          eventById={eventById}
           periodById={periodById}
           paymentById={paymentById}
           exemption={exemptionByUser.get(person.id) ?? null}

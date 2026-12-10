@@ -18,7 +18,7 @@ import { latestOpenQuestionFor } from '@/lib/perguntas/data'
 import { QuotaCard } from '@/components/dashboard/QuotaCard'
 import { processQuotaSync } from '@/lib/quotas-server'
 import { formatCents } from '@/lib/cofre'
-import { quotaMissingCents, quotaPeople, type QuotaOverview } from '@/lib/quotas'
+import { quotaMissingCents, quotaPeople, quotaSectionTitle, type QuotaOverview } from '@/lib/quotas'
 
 import { LandingPage } from '@/components/landing/LandingPage'
 import type { PublicEvent } from '@/components/landing/NextEventCard'
@@ -271,7 +271,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
                   )}
                   {quotaMissing > 0 && (
                     <a href="#quotas" className="inline-flex items-center gap-1.5 rounded-full bg-rose-500 px-3.5 py-1.5 text-sm font-extrabold text-white transition-transform hover:-translate-y-0.5">
-                      <Receipt className="h-4 w-4" /> Quotas: {formatCents(quotaMissing)} em falta
+                      <Receipt className="h-4 w-4" /> {quotaSectionTitle(quotaOverview)}: {formatCents(quotaMissing)} em falta
                     </a>
                   )}
                   {missingGender && (

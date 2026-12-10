@@ -304,8 +304,30 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
         charges,
         payments: (paymentsRes.data as QuotasData['payments']) || [],
         exemptions: (exemptionsRes.data as QuotasData['exemptions']) || [],
+        events: [],
+      }
+      // Contribuições por evento (supabase-migration-cofre-contribuicoes.sql; antes dela: nenhuma):
+      // os eventos que pedem contribuição e os que já tiveram contribuições.
+      const EVENT_COLS = 'id, title, start_at, fee_eur, target_section'
+      const { data: feeEvents, error: feeError } = await supabase.from('events').select(EVENT_COLS).not('fee_eur', 'is', null)
+      if (!feeError) {
+        const events = (feeEvents as QuotasData['events']) || []
+        const known = new Set(events.map(e => e.id))
+        const missing = [...new Set(charges.map(c => c.event_id).filter((id): id is string => !!id && !known.has(id)))]
+        if (missing.length) {
+          const { data: more } = await supabase.from('events').select(EVENT_COLS).in('id', missing)
+          events.push(...((more as QuotasData['events']) || []))
+        }
+        quotasData.events = events
       }
     }
+  }
+
+  // Contribuições por evento no formulário dos eventos (null = desligadas ou migração por correr).
+  let eventFees: { enabled: boolean; defaultCents: number } | null = null
+  if (activeTab === 'events') {
+    const { data: qs, error: qsError } = await supabase.from('quota_settings').select('event_fees_enabled, event_fee_default_eur').maybeSingle()
+    if (!qsError && qs?.event_fees_enabled) eventFees = { enabled: true, defaultCents: Math.round(Number(qs.event_fee_default_eur) * 100) || 100 }
   }
 
   // Contas por confirmar (só a coordenação real vê os emails). Primeiro apaga as que
@@ -512,6 +534,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
             events={events || []}
             attendance={attendance}
             rsvps={rsvps}
+            eventFees={eventFees}
           />
         )}
 

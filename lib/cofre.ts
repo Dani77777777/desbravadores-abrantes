@@ -14,6 +14,8 @@ export type CashMovementKind =
   | 'passagem_saida' | 'passagem_entrada' | 'pagamento_fornecedor' | 'sobra_fornecedor'
   // supabase-migration-cofre-quotas.sql
   | 'quota' | 'donativo' | 'juros'
+  // supabase-migration-cofre-contribuicoes.sql
+  | 'contribuicao'
 
 /** De quem é o dinheiro: do clube, ou para o fornecedor de uma pré-venda (product_id). */
 export type CashPool = 'clube' | 'fornecedor'
@@ -87,6 +89,7 @@ export const KIND_LABELS: Record<CashMovementKind, string> = {
   pagamento_fornecedor: 'Pago ao fornecedor',
   sobra_fornecedor: 'Sobra do fornecedor',
   quota: 'Quotas',
+  contribuicao: 'Contribuições',
   donativo: 'Donativo',
   juros: 'Juros',
 }
@@ -142,7 +145,7 @@ export function parseEurInput(raw: string): number | null {
 export function movementSign(kind: CashMovementKind, reversedKind?: CashMovementKind | null): number {
   const base = (k: CashMovementKind | null | undefined) =>
     k === 'venda' || k === 'entrada_outra' || k === 'abertura' || k === 'passagem_entrada' || k === 'sobra_fornecedor'
-      || k === 'quota' || k === 'donativo' || k === 'juros' ? 1
+      || k === 'quota' || k === 'contribuicao' || k === 'donativo' || k === 'juros' ? 1
       : k === 'reembolso' || k === 'despesa' || k === 'passagem_saida' || k === 'pagamento_fornecedor' ? -1
         : 0
   return kind === 'estorno' ? 0 - base(reversedKind) : base(kind)

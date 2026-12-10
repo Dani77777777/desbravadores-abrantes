@@ -15,7 +15,7 @@ import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { formatCents, toCents, type PaymentMethod } from '@/lib/cofre'
 import {
-  isOverdue, periodNoun, periodicityUnit, quotaMissingCents, quotaPeople, quotaPeriodLabel, shortDay,
+  chargeLabel, isOverdue, periodNoun, periodicityUnit, quotaMissingCents, quotaPeople, quotaPeriodLabel, quotaSectionTitle, shortDay,
   type OverviewCharge, type OverviewPerson, type QuotaOverview,
 } from '@/lib/quotas'
 import { MethodPicker } from '@/app/admin/components/cofre/fields'
@@ -31,7 +31,8 @@ export function QuotaCard({ overview, displayClass }: { overview: Enabled; displ
   const [busy, setBusy] = useState<string | null>(null)
   const people = quotaPeople(overview)
   const { today, plan } = overview
-  const unit = plan?.periodicity ?? people.flatMap(p => p.charges)[0]?.periodicity ?? 'mensal'
+  const unit = plan?.periodicity ?? people.flatMap(p => p.charges).find(c => c.periodicity)?.periodicity ?? 'mensal'
+  const title = quotaSectionTitle(overview)
   const missing = quotaMissingCents(overview)
   const several = people.length > 1
 
@@ -55,7 +56,7 @@ export function QuotaCard({ overview, displayClass }: { overview: Enabled; displ
           <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-violet-600 text-white shadow-md">
             <Receipt className="h-5 w-5" />
           </span>
-          Quotas
+          {title}
           {missing > 0 && (
             <span className="rounded-full bg-rose-500 px-2.5 py-0.5 font-sans text-xs font-extrabold text-white">{formatCents(missing)} em falta</span>
           )}
@@ -72,6 +73,11 @@ export function QuotaCard({ overview, displayClass }: { overview: Enabled; displ
           {' '}Paga a um coordenador (em mão, MB Way ou transferência) e depois carrega em «Já paguei».
         </p>
       )}
+      {overview.events_enabled && (
+        <p className={`${plan ? '-mt-3' : '-mt-2'} text-sm text-stone-500`}>
+          Nos eventos que pedem contribuição, quem esteve presente paga o valor do evento{plan ? '' : ' a um coordenador e depois carrega em «Já paguei»'}.
+        </p>
+      )}
 
       <div className={`grid grid-cols-1 gap-3 ${several ? 'md:grid-cols-2' : ''}`}>
         {people.map(p => {
@@ -81,7 +87,7 @@ export function QuotaCard({ overview, displayClass }: { overview: Enabled; displ
           const paid = p.charges.filter(c => c.status === 'pago')
           const ahead = paid.filter(c => c.starts_on > today)
           const dueCents = due.reduce((a, c) => a + toCents(c.amount_eur), 0)
-          const overdue = due.some(c => isOverdue(c.status, c.due_on, today))
+          const overdue = due.some(c => c.kind !== 'evento' && isOverdue(c.status, c.due_on, today))
           const pendingIds = Array.from(new Set(pending.filter(c => c.declared_by_me && c.payment_id).map(c => c.payment_id!)))
           return (
             <div key={p.user_id} className={`rounded-2xl bg-white p-4 shadow-sm ring-1 ${overdue ? 'ring-rose-200' : 'ring-stone-200'}`}>
@@ -90,7 +96,7 @@ export function QuotaCard({ overview, displayClass }: { overview: Enabled; displ
                   {several && <p className="truncate font-bold text-blue-950">{p.is_me ? 'Eu' : firstName(p.full_name)}</p>}
                   <p className={`text-sm font-bold ${dueCents ? (overdue ? 'text-rose-600' : 'text-blue-950') : 'text-emerald-700'}`}>
                     {!p.payer && !due.length ? 'Sem quotas novas'
-                      : dueCents ? `${due.length} ${periodNoun(unit, due.length)} por pagar · ${formatCents(dueCents)}`
+                      : dueCents ? `${due.length} ${due.every(c => c.kind !== 'evento') ? `${periodNoun(unit, due.length)} ` : ''}por pagar · ${formatCents(dueCents)}`
                         : pending.length ? 'Tudo pago ou à espera de confirmação'
                           : 'Tudo em dia ✓'}
                   </p>
@@ -105,7 +111,7 @@ export function QuotaCard({ overview, displayClass }: { overview: Enabled; displ
                   {paid.slice(-4).map(c => <Chip key={c.id} c={c} today={today} />)}
                 </div>
               )}
-              {ahead.length > 0 && <p className="mt-2 text-[11px] font-bold text-emerald-700">Já pago até {quotaPeriodLabel(ahead.at(-1)!.starts_on, ahead.at(-1)!.ends_on, ahead.at(-1)!.periodicity)}.</p>}
+              {ahead.length > 0 && <p className="mt-2 text-[11px] font-bold text-emerald-700">Já pago até {chargeLabel(ahead.at(-1)!)}.</p>}
 
               {pending.length > 0 && (
                 <div className="mt-3 flex flex-wrap items-center gap-2 rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-900 ring-1 ring-inset ring-amber-200">
@@ -134,15 +140,16 @@ export function QuotaCard({ overview, displayClass }: { overview: Enabled; displ
 }
 
 function Chip({ c, today }: { c: OverviewCharge; today: string }) {
-  const overdue = isOverdue(c.status, c.due_on, today)
+  // As contribuições dos eventos não ficam "atrasadas": pagam-se quando se pode.
+  const overdue = c.kind !== 'evento' && isOverdue(c.status, c.due_on, today)
   const cls = c.status === 'pago' ? 'bg-emerald-50 text-emerald-700 ring-emerald-200'
     : c.status === 'a_confirmar' ? 'bg-amber-50 text-amber-800 ring-amber-200'
       : overdue ? 'bg-rose-50 text-rose-700 ring-rose-200' : 'bg-white text-stone-700 ring-stone-300'
   return (
-    <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-bold capitalize ring-1 ring-inset ${cls}`}
+    <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-bold ring-1 ring-inset ${c.kind === 'evento' ? '' : 'capitalize'} ${cls}`}
       title={c.status === 'por_pagar' ? `Prazo: ${shortDay(c.due_on)}` : undefined}>
       {c.status === 'pago' ? <Check className="h-3 w-3" /> : c.status === 'a_confirmar' ? <Clock className="h-3 w-3" /> : null}
-      {quotaPeriodLabel(c.starts_on, c.ends_on, c.periodicity)}
+      {chargeLabel(c)}
       {c.status === 'por_pagar' && <span className="font-medium normal-case opacity-70">· {formatCents(toCents(c.amount_eur))}</span>}
     </span>
   )
@@ -228,9 +235,9 @@ function PayDialog({ overview, people, onClose }: { overview: Enabled; people: O
                       const on = selected.has(c.id)
                       return (
                         <button key={c.id} type="button" aria-pressed={on} onClick={() => toggle(c.id)}
-                          className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-bold capitalize ring-1 ring-inset transition-colors ${on ? 'bg-violet-700 text-white ring-violet-700' : 'bg-white text-stone-600 ring-stone-300'}`}>
+                          className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-bold ring-1 ring-inset transition-colors ${c.kind === 'evento' ? '' : 'capitalize'} ${on ? 'bg-violet-700 text-white ring-violet-700' : 'bg-white text-stone-600 ring-stone-300'}`}>
                           {on && <Check className="h-3 w-3" />}
-                          {quotaPeriodLabel(c.starts_on, c.ends_on, c.periodicity)} · {formatCents(toCents(c.amount_eur))}
+                          {chargeLabel(c)} · {formatCents(toCents(c.amount_eur))}
                         </button>
                       )
                     })}

@@ -2,6 +2,7 @@
 
 // Ligar/desligar as quotas e escolher como são (quota_save_settings).
 // Mudar o valor ou a periodicidade só conta depois dos períodos já abertos.
+// Também as contribuições por evento (quota_save_event_settings), à parte.
 
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
@@ -13,7 +14,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { centsToParam, formatCents, parseEurInput, toCents } from '@/lib/cofre'
-import { MONTHS_LONG, MONTHS_SHORT, longDay, type QuotaPeriodicity, type QuotaPlan } from '@/lib/quotas'
+import { MONTHS_LONG, MONTHS_SHORT, longDay, type QuotaPeriodicity, type QuotaPlan, type QuotaSettings } from '@/lib/quotas'
 
 interface Props {
   enabled: boolean
@@ -24,6 +25,10 @@ interface Props {
   openPlanStarted: boolean
   /** Primeiro dia possível para começar (dia 1 deste mês ou depois do último período). */
   earliestStart: string
+  /** Definições guardadas (as das contribuições só existem depois da migração delas). */
+  eventSettings?: QuotaSettings | null
+  /** Abrir com as quotas já ligadas (botão "Ligar as quotas"). */
+  startEnabled?: boolean
   onClose: () => void
 }
 
@@ -37,10 +42,18 @@ function nextMonths(from: string, count = 12): string[] {
   })
 }
 
-export function QuotaSettingsDialog({ enabled: initialEnabled, openPlan, lastPlan = null, openPlanStarted, earliestStart, onClose }: Props) {
+export function QuotaSettingsDialog({ enabled: initialEnabled, openPlan, lastPlan = null, openPlanStarted, earliestStart, eventSettings = null, startEnabled = false, onClose }: Props) {
   const supabase = createClient()
   const router = useRouter()
-  const [enabled, setEnabled] = useState(initialEnabled || !openPlan)
+  const [enabled, setEnabled] = useState(initialEnabled || startEnabled)
+  // Contribuições por evento.
+  const eventsAvailable = eventSettings?.event_fees_enabled !== undefined
+  const evInitEnabled = !!eventSettings?.event_fees_enabled
+  const evInitCents = toCents(eventSettings?.event_fee_default_eur ?? 1)
+  const evInitFollow = eventSettings?.event_fee_exempt_follow ?? true
+  const [evEnabled, setEvEnabled] = useState(evInitEnabled)
+  const [evAmount, setEvAmount] = useState(formatCents(evInitCents).replace(/\s?€/, ''))
+  const [evFollow, setEvFollow] = useState(evInitFollow)
   const base = openPlan ?? lastPlan
   const [periodicity, setPeriodicity] = useState<QuotaPeriodicity>(base?.periodicity ?? 'mensal')
   const [amount, setAmount] = useState(base ? formatCents(toCents(base.amount_eur)).replace(/\s?€/, '') : '')
@@ -58,18 +71,42 @@ export function QuotaSettingsDialog({ enabled: initialEnabled, openPlan, lastPla
     || openPlan.due_day !== day || [...(openPlan.skip_months ?? [])].sort().join() !== [...skip].sort().join()
     || (canPickStart && openPlan.starts_on !== startsOn)
 
+  const quotaDirty = enabled !== initialEnabled || (enabled && changed)
+  const quotaValid = !enabled || (!!cents && dayOk && !(periodicity === 'mensal' && skip.length >= 12))
+  const evCents = parseEurInput(evAmount)
+  const evDirty = eventsAvailable && (evEnabled !== evInitEnabled || evCents !== evInitCents || evFollow !== evInitFollow)
+
   const toggleSkip = (m: number) => setSkip(s => (s.includes(m) ? s.filter(x => x !== m) : [...s, m]))
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (enabled) {
+    if (quotaDirty && enabled) {
       if (!cents) return toast.error('Escreve o valor da quota (ex.: 3,00).')
       if (!dayOk) return toast.error('O dia do prazo tem de ser entre 1 e 28.')
       if (periodicity === 'mensal' && skip.length >= 12) return toast.error('Deixa pelo menos um mês com quota.')
-    } else if (!confirm('Desligar as quotas? Deixam de aparecer no Painel e não abrem meses novos. As que já existem ficam guardadas.')) {
+    } else if (quotaDirty && !confirm('Desligar as quotas? Deixam de aparecer no Painel e não abrem meses novos. As que já existem ficam guardadas.')) {
       return
     }
+    if (evDirty && !evCents) return toast.error('Escreve o valor por omissão das contribuições (ex.: 1,00).')
     setSaving(true)
+    const messages: string[] = []
+    if (evDirty) {
+      const { error: evError } = await supabase.rpc('quota_save_event_settings', {
+        p_enabled: evEnabled, p_default_eur: centsToParam(evCents!), p_exempt_follow: evFollow,
+      })
+      if (evError) {
+        toast.error(evError.message || 'Não foi possível guardar as contribuições.')
+        setSaving(false)
+        return
+      }
+      messages.push(evEnabled ? 'Contribuições guardadas.' : 'Contribuições desligadas.')
+    }
+    if (!quotaDirty) {
+      toast.success(messages.join(' ') || 'Guardado.')
+      onClose()
+      router.refresh()
+      return
+    }
     const { data, error } = await supabase.rpc('quota_save_settings', enabled
       ? {
         p_enabled: true,
@@ -85,7 +122,8 @@ export function QuotaSettingsDialog({ enabled: initialEnabled, openPlan, lastPla
       setSaving(false)
       return
     }
-    toast.success(!enabled ? 'Quotas desligadas.' : data ? `Guardado. Conta a partir de ${longDay(String(data))}.` : 'Guardado.')
+    messages.unshift(!enabled ? 'Quotas desligadas.' : data ? `Quotas guardadas: contam a partir de ${longDay(String(data))}.` : 'Quotas guardadas.')
+    toast.success(messages.join(' '))
     onClose()
     router.refresh()
   }
@@ -193,11 +231,43 @@ export function QuotaSettingsDialog({ enabled: initialEnabled, openPlan, lastPla
             </>
           )}
 
+          {eventsAvailable && (
+            <div className="space-y-3 border-t border-stone-200 pt-4">
+              <label className="flex items-center justify-between gap-3 rounded-xl bg-fuchsia-50/60 p-3 ring-1 ring-inset ring-fuchsia-200">
+                <span>
+                  <span className="block text-sm font-bold text-blue-950">Contribuições por evento</span>
+                  <span className="block text-[11px] text-stone-500">
+                    Ex.: 1 € por reunião. Quem esteve presente deve. Desligadas: não aparecem nos eventos nem no Painel.
+                  </span>
+                </span>
+                <Switch checked={evEnabled} onCheckedChange={setEvEnabled} aria-label="Contribuições por evento ligadas" />
+              </label>
+              {evEnabled && (
+                <>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="event-fee-default">Valor por omissão (€)</Label>
+                    <Input id="event-fee-default" inputMode="decimal" autoComplete="off" placeholder="1,00" value={evAmount}
+                      onChange={e => setEvAmount(e.target.value)} className="w-32 text-lg font-bold" />
+                    {evAmount && !evCents && <p className="text-[11px] font-bold text-red-600">Valor inválido</p>}
+                    <p className="text-[11px] text-stone-500">Aparece já escrito ao criar um evento; em cada evento pode mudar-se (ex.: acampamento a 10 €).</p>
+                  </div>
+                  <label className="flex items-start gap-2 text-sm">
+                    <input type="checkbox" checked={evFollow} onChange={e => setEvFollow(e.target.checked)} className="mt-0.5 h-4 w-4 accent-fuchsia-600" />
+                    <span>
+                      <span className="font-bold text-blue-950">Os isentos de quotas também não pagam contribuições</span>
+                      <span className="block text-[11px] text-stone-500">Desligado: quem tem isenção de quotas paga na mesma as contribuições dos eventos.</span>
+                    </span>
+                  </label>
+                </>
+              )}
+            </div>
+          )}
+
           <DialogFooter>
             <Button type="button" variant="outline" onClick={onClose} disabled={saving}>Cancelar</Button>
-            <Button type="submit" disabled={saving || (enabled && (!cents || !dayOk || (!changed && initialEnabled))) || (!enabled && !initialEnabled)}
+            <Button type="submit" disabled={saving || (!quotaDirty && !evDirty) || (quotaDirty && !quotaValid) || (evDirty && !evCents)}
               className="bg-violet-700 hover:bg-violet-800">
-              {saving ? 'A guardar...' : enabled ? 'Guardar' : 'Desligar'}
+              {saving ? 'A guardar...' : quotaDirty && !enabled ? 'Desligar quotas e guardar' : 'Guardar'}
             </Button>
           </DialogFooter>
         </form>

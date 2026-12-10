@@ -538,3 +538,18 @@ Tipos de movimento novos: `quota`, `donativo` e `juros` (todos entram no "em mã
 - **Mudar tipo** (`cofre_reclassify`) numa outra entrada, donativo ou juros: estorno + movimento novo com o mesmo
   valor, pessoa, método, dia e comprovativo. Um donativo pode ficar ligado a uma encomenda paga (ex.: a
   "Extra da Kelly" registada à mão passa a donativo da encomenda DA-0008).
+
+### 13.4 Contribuições por evento
+Migração `supabase-migration-cofre-contribuicoes.sql` (depois da `-cofre-quotas`). Tipo de movimento novo: `contribuicao`.
+- **Interruptor** à parte das quotas (`quota_settings.event_fees_enabled`), **valor por omissão**
+  (`event_fee_default_eur`, ex.: 1 €) e se os **isentos de quotas também não pagam**
+  (`event_fee_exempt_follow`, por omissão sim). Gravam-se com `quota_save_event_settings`. Desligado: o formulário
+  dos eventos não mostra a contribuição, não nascem contribuições novas e o Painel não as mostra (as que existem ficam).
+- Cada evento pode **pedir contribuição** (`events.fee_eur`, NULL = não). Ao criar, vem ligado com o valor por omissão.
+- **Quem deve:** quem ficou **presente ou atrasado** e é desbravador ou dirigente (sem contas de teste nem, se for o
+  caso, isentos). Quem faltou não deve. A contribuição é uma `quota_charges` com `event_id` (em vez de `period_id`).
+  Nasce/sai sozinha com as presenças (trigger `quota_event_attendance_changed`) e segue o valor do evento
+  (`quota_event_fee_changed`) enquanto não estiver paga. O que está pago ou à espera de confirmação nunca muda.
+- Pagamentos iguais às quotas: "Já paguei" no Painel, confirmar, registar ("Pagaram na reunião", vários de uma vez),
+  anular e perdoar. Um pagamento com quotas e contribuições dá dois movimentos (`quota` e `contribuicao`).
+- Um evento com contribuições pagas ou à espera de confirmação **não se apaga** (`quota_event_keep_paid`).

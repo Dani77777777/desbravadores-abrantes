@@ -16,6 +16,10 @@ export type ChargeStatus = 'por_pagar' | 'a_confirmar' | 'pago' | 'perdoado'
 
 export interface QuotaSettings {
   enabled: boolean
+  // supabase-migration-cofre-contribuicoes.sql (antes dela não existem)
+  event_fees_enabled?: boolean
+  event_fee_default_eur?: number | string
+  event_fee_exempt_follow?: boolean
   updated_at: string
   updated_by: string | null
 }
@@ -46,7 +50,10 @@ export interface QuotaPeriod {
 
 export interface QuotaCharge {
   id: string
-  period_id: string
+  /** Quota de um período (mês/ano)... */
+  period_id: string | null
+  /** ...ou contribuição de um evento (supabase-migration-cofre-contribuicoes.sql). */
+  event_id?: string | null
   user_id: string
   amount_eur: number | string
   payment_id: string | null
@@ -84,10 +91,13 @@ export interface QuotaExemption {
 
 export interface OverviewCharge {
   id: string
+  /** 'evento' = contribuição de um evento (starts_on = dia do evento). */
+  kind?: 'quota' | 'evento'
   starts_on: string
   ends_on: string
   due_on: string
-  periodicity: QuotaPeriodicity
+  periodicity: QuotaPeriodicity | null
+  event_title?: string | null
   amount_eur: number | string
   status: Exclude<ChargeStatus, 'perdoado'>
   payment_id: string | null
@@ -117,6 +127,9 @@ export type QuotaOverview =
   | { enabled: false }
   | {
     enabled: true
+    /** Antes da migração das contribuições não vêm: conta como só quotas. */
+    quotas_enabled?: boolean
+    events_enabled?: boolean
     today: string
     plan: { periodicity: QuotaPeriodicity; amount_eur: number | string; due_day: number; skip_months: number[]; starts_on: string } | null
     future: OverviewFuture[]
@@ -138,6 +151,18 @@ export function quotaPeriodLabel(startsOn: string, endsOn: string, periodicity: 
   if (s.m === 1) return String(s.y)
   const e = ym(endsOn)
   return `${MONTHS_SHORT[s.m - 1]} ${s.y}–${MONTHS_SHORT[e.m - 1]} ${e.y}`
+}
+
+/** "Reunião 14/12": uma contribuição de um evento. */
+export function eventChargeLabel(title: string | null | undefined, day: string): string {
+  return `${title || 'Evento'} ${day.slice(8, 10)}/${day.slice(5, 7)}`
+}
+
+/** Nome de uma quota do Painel: período ("dez 2026") ou evento ("Reunião 14/12"). */
+export function chargeLabel(c: Pick<OverviewCharge, 'kind' | 'starts_on' | 'ends_on' | 'periodicity' | 'event_title'>): string {
+  return c.kind === 'evento' || !c.periodicity
+    ? eventChargeLabel(c.event_title, c.starts_on)
+    : quotaPeriodLabel(c.starts_on, c.ends_on, c.periodicity)
 }
 
 /** "dezembro de 2026" ou "2027" (anual a começar em janeiro) ou "set 2026–ago 2027". */
@@ -286,6 +311,14 @@ export function quotaPeople(o: QuotaOverview | null): OverviewPerson[] {
   return o.people.filter(p => p.payer || p.charges.length > 0)
 }
 
+/** Título do cartão do Painel: "Quotas", "Contribuições" ou "Quotas e contribuições". */
+export function quotaSectionTitle(o: QuotaOverview | null): string {
+  if (!o || !o.enabled) return 'Quotas'
+  const quotas = o.quotas_enabled !== false
+  if (o.events_enabled && !quotas) return 'Contribuições'
+  return o.events_enabled ? 'Quotas e contribuições' : 'Quotas'
+}
+
 /** Total em falta no Painel (só períodos que já começaram), em cêntimos. */
 export function quotaMissingCents(o: QuotaOverview | null): number {
   if (!o || !o.enabled) return 0
@@ -293,3 +326,18 @@ export function quotaMissingCents(o: QuotaOverview | null): number {
     .filter(c => c.status === 'por_pagar' && c.starts_on <= o.today)
     .reduce((a, c) => a + toCents(c.amount_eur), 0), 0)
 }
+
+// ── Contribuições por evento ─────────────────────────────────────────────────
+
+/** Um evento com contribuição (ou que já teve), para a gestão. */
+export interface QuotaEvent {
+  id: string
+  title: string
+  start_at: string
+  fee_eur: number | string | null
+  target_section: string | null
+}
+
+/** Dia de Lisboa (YYYY-MM-DD) de um timestamp. */
+export const lisbonDay = (iso: string) =>
+  new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Lisbon', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(iso))

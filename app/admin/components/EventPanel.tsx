@@ -23,6 +23,8 @@ import { EventPlaceField } from '@/components/events/EventPlaceField'
 import { googleMapsUrl, placeCoords, type Coords, type EventPlace } from '@/utils/maps'
 import { isOnlineEvent, normalizeUrl, onlineLabel, onlinePlatform, type OnlinePlace } from '@/utils/online-event'
 import { displayFont } from '@/components/landing/fonts'
+import { EventFeeSettings, feeToSave } from './EventFeeSettings'
+import { formatCents, toCents } from '@/lib/cofre'
 import {
   SECTION_LABELS, attendanceByEvent, averageRate, daysUntil, fmtLong, fmtParts, fmtShort, relativeDayLabel,
   toLocalInput, type AttendanceRow,
@@ -36,6 +38,8 @@ interface EventPanelProps {
   events: any[]
   attendance?: AttendanceRow[]
   rsvps?: RsvpRow[]
+  /** Contribuições por evento ligadas (null = desligadas: o formulário não as mostra). */
+  eventFees?: { enabled: boolean; defaultCents: number } | null
 }
 
 type Filter = 'upcoming' | 'overdue' | 'history'
@@ -43,7 +47,7 @@ type Filter = 'upcoming' | 'overdue' | 'history'
 /** Texto automático do comunicado de um evento novo. */
 function newEventAnnouncement(f: {
   title: string; startAt: string; location: string; description: string; xp: number; gold: number; rsvp: boolean; rsvpDeadline: string
-  online: boolean; onlineUrl: string
+  online: boolean; onlineUrl: string; fee?: string | null
 }) {
   const when = f.startAt ? fmtLong(new Date(f.startAt).toISOString()) : '(data por definir)'
   const url = f.online ? normalizeUrl(f.onlineUrl) : null
@@ -53,6 +57,7 @@ function newEventAnnouncement(f: {
   if (f.description.trim()) parts.push(f.description.trim())
   if (f.online) parts.push(url ? `Link para entrar: ${url}` : 'O link para entrar vai estar no Painel.')
   if (f.xp > 0 || f.gold > 0) parts.push(`Recompensas: ${f.xp} XP e ${f.gold} Gold.`)
+  if (f.fee) parts.push(`Contribuição: ${f.fee} por pessoa (traz no dia ou paga a um coordenador).`)
   if (f.rsvp) {
     parts.push(
       f.rsvpDeadline
@@ -63,7 +68,7 @@ function newEventAnnouncement(f: {
   return { title: `Novo Evento: ${f.title || '...'} 📅`, message: parts.join('\n\n') }
 }
 
-export function EventPanel({ profile, members, events, attendance = [], rsvps = [] }: EventPanelProps) {
+export function EventPanel({ profile, members, events, attendance = [], rsvps = [], eventFees = null }: EventPanelProps) {
   const supabase = createClient()
   const router = useRouter()
   // Mantém o resumo actualizado logo após a liderança responder por alguém.
@@ -89,6 +94,10 @@ export function EventPanel({ profile, members, events, attendance = [], rsvps = 
   const [absentPenalty, setAbsentPenalty] = useState(0)
   const [rsvpEnabled, setRsvpEnabled] = useState(false)
   const [rsvpDeadline, setRsvpDeadline] = useState('')
+  // Contribuição do evento (só com as contribuições ligadas). Por omissão: pede o valor por omissão.
+  const defaultFee = eventFees ? formatCents(eventFees.defaultCents).replace(/\s?€/, '') : ''
+  const [feeOn, setFeeOn] = useState(!!eventFees)
+  const [feeAmount, setFeeAmount] = useState(defaultFee)
   const [creating, setCreating] = useState(false)
   // Comunicado do evento novo (opcional). Enquanto não for editado à mão, acompanha o formulário.
   const [announceCreate, setAnnounceCreate] = useState(true)
@@ -140,6 +149,8 @@ export function EventPanel({ profile, members, events, attendance = [], rsvps = 
   const [editAbsentPenalty, setEditAbsentPenalty] = useState(0)
   const [editRsvpEnabled, setEditRsvpEnabled] = useState(false)
   const [editRsvpDeadline, setEditRsvpDeadline] = useState('')
+  const [editFeeOn, setEditFeeOn] = useState(false)
+  const [editFeeAmount, setEditFeeAmount] = useState(defaultFee)
   const [updating, setUpdating] = useState(false)
 
   // Quem vai / não vai / sem resposta
@@ -156,6 +167,7 @@ export function EventPanel({ profile, members, events, attendance = [], rsvps = 
   // Texto automático do comunicado (até ser editado à mão)
   const autoAnn = newEventAnnouncement({
     title, startAt, location, description, xp: xpReward, gold: goldReward, rsvp: rsvpEnabled, rsvpDeadline,
+    fee: eventFees && feeOn && feeToSave(true, feeAmount) ? formatCents(toCents(feeToSave(true, feeAmount) as string)) : null,
     online, onlineUrl,
   })
   const shownAnnTitle = annEdited ? annTitle : autoAnn.title
@@ -210,6 +222,11 @@ export function EventPanel({ profile, members, events, attendance = [], rsvps = 
       toast.error('O link da reunião não é válido.')
       return
     }
+    const fee = eventFees ? feeToSave(feeOn, feeAmount) : null
+    if (fee === false) {
+      toast.error('Escreve o valor da contribuição (ex.: 1,00).')
+      return
+    }
     setCreating(true)
     try {
       const section = targetSection === '__all__' ? null : targetSection
@@ -226,6 +243,8 @@ export function EventPanel({ profile, members, events, attendance = [], rsvps = 
         absent_penalty_percent: absentPenalty / 100,
         rsvp_enabled: rsvpEnabled,
         rsvp_deadline: rsvpEnabled && rsvpDeadline ? new_date_with_time(rsvpDeadline) : null,
+        // Só com as contribuições ligadas (funciona antes da migração delas).
+        ...(eventFees ? { fee_eur: fee } : {}),
         created_by: profile.id,
       })
 
@@ -303,6 +322,11 @@ export function EventPanel({ profile, members, events, attendance = [], rsvps = 
       toast.error('O link da reunião não é válido.')
       return
     }
+    const editFee = eventFees ? feeToSave(editFeeOn, editFeeAmount) : null
+    if (editFee === false) {
+      toast.error('Escreve o valor da contribuição (ex.: 1,00).')
+      return
+    }
     setUpdating(true)
     try {
       const { error } = await supabase.from('events').update({
@@ -315,6 +339,7 @@ export function EventPanel({ profile, members, events, attendance = [], rsvps = 
         absent_penalty_percent: editAbsentPenalty / 100,
         rsvp_enabled: editRsvpEnabled,
         rsvp_deadline: editRsvpEnabled && editRsvpDeadline ? new_date_with_time(editRsvpDeadline) : null,
+        ...(eventFees ? { fee_eur: editFee } : {}),
         updated_at: new Date().toISOString()
       }).eq('id', editingEvent.id)
 
@@ -384,6 +409,8 @@ export function EventPanel({ profile, members, events, attendance = [], rsvps = 
     setAbsentPenalty(0)
     setRsvpEnabled(false)
     setRsvpDeadline('')
+    setFeeOn(!!eventFees)
+    setFeeAmount(defaultFee)
     setAnnounceCreate(true)
     setAnnEdited(false)
     setAnnTitle('')
@@ -422,6 +449,9 @@ export function EventPanel({ profile, members, events, attendance = [], rsvps = 
         ? toLocalInput(new Date(start.getTime() - (new Date(event.start_at).getTime() - new Date(event.rsvp_deadline).getTime())))
         : '',
     )
+    // Contribuição: a mesma do evento duplicado.
+    setFeeOn(event.fee_eur != null)
+    setFeeAmount(event.fee_eur != null ? formatCents(toCents(event.fee_eur)).replace(/\s?€/, '') : defaultFee)
     setCreateOpen(true)
   }
 
@@ -439,6 +469,8 @@ export function EventPanel({ profile, members, events, attendance = [], rsvps = 
     setEditAbsentPenalty(Math.round((event.absent_penalty_percent ?? 0) * 100))
     setEditRsvpEnabled(!!event.rsvp_enabled)
     setEditRsvpDeadline(event.rsvp_deadline ? toLocalInput(event.rsvp_deadline) : '')
+    setEditFeeOn(event.fee_eur != null)
+    setEditFeeAmount(event.fee_eur != null ? formatCents(toCents(event.fee_eur)).replace(/\s?€/, '') : defaultFee)
     setEditOpen(true)
   }
 
@@ -822,6 +854,9 @@ export function EventPanel({ profile, members, events, attendance = [], rsvps = 
                 onDeadlineChange={setRsvpDeadline}
                 maxDeadline={startAt}
               />
+              {eventFees && (
+                <EventFeeSettings id="event-fee" enabled={feeOn} onEnabledChange={setFeeOn} amount={feeAmount} onAmountChange={setFeeAmount} />
+              )}
             </FormSection>
 
             <FormSection title="Para quem e recompensas">
@@ -1038,6 +1073,9 @@ export function EventPanel({ profile, members, events, attendance = [], rsvps = 
               onDeadlineChange={setEditRsvpDeadline}
               maxDeadline={editingEvent ? toLocalInput(editingEvent.start_at) : ''}
             />
+            {eventFees && (
+              <EventFeeSettings id="edit-event-fee" enabled={editFeeOn} onEnabledChange={setEditFeeOn} amount={editFeeAmount} onAmountChange={setEditFeeAmount} />
+            )}
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => setEditOpen(false)}>Cancelar</Button>
               <Button type="submit" className="bg-blue-950 hover:bg-blue-900" disabled={updating}>
