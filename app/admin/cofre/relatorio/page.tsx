@@ -7,6 +7,7 @@ import { KIND_LABELS, METHOD_LABELS, formatCents, formatDay, monthRange, periodL
 import { KIND_ORDER, loadCofreReport, parsePeriod } from '@/lib/cofre-report'
 import { mandateSpanNote, mandatesForPeriod, type ClubMandate } from '@/lib/cofre-mandates'
 import { PrintButton } from './PrintButton'
+import { processRoleChanges } from '@/lib/role-changes-server'
 
 export const metadata = { title: 'Relatório do Cofre' }
 
@@ -19,6 +20,9 @@ export default async function CofreReportPage({ searchParams }: { searchParams: 
 
   const { data: profile } = await supabase.from('profiles').select('id, role, full_name').eq('id', user.id).single()
   if (profile?.role !== 'coordenador') redirect('/admin')
+
+  // As funções do dia têm de estar certas nas assinaturas (rede de segurança sem pg_cron).
+  await processRoleChanges()
 
   const today = lisbonDateString()
   const { from, to } = parsePeriod(await searchParams, today)

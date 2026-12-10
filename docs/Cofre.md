@@ -473,3 +473,19 @@ deixou de ter. Para o relatório levar as assinaturas da coordenação **dessa a
 - Relatório: uma linha de assinatura por cada mandato em funções em algum dia do período, com
   "até …" / "desde …" quando a pessoa não esteve o período todo. Sem mandatos (ou sem a
   migração), quatro linhas em branco. O Excel não leva assinaturas.
+
+### 12.1 Mudanças de cargo marcadas
+
+- `club_role_changes` (`supabase-migration-mudancas-cargo.sql`): pessoa, dia, cargo novo, classe de
+  liderança (só dirigente) e função nova (só coordenador; vazio = manter as atuais). Uma pendente
+  por pessoa. Só a coordenação real lê; escreve-se só pelas funções.
+- `club_role_change_create`: se o dia já chegou faz-se logo; senão fica `pendente`. Recusa mudanças
+  que não mudam nada. `club_role_change_cancel`: pendentes ou que falharam.
+- `club_process_role_changes()` (service role): faz as do dia, promoções a coordenador primeiro;
+  uma que falhe fica `falhou` com o motivo. pg_cron `club-role-changes` de hora a hora; sem
+  pg_cron, `processRoleChanges()` ao abrir o /admin e o relatório do Cofre.
+- Ao fazer: muda o cargo; quem deixa de ser coordenador, ou fica com função nova, tem as funções em
+  curso terminadas na véspera; a função nova começa nesse dia. Nunca deixa o clube sem coordenador
+  (verificação própria, porque o trigger só verifica com sessão).
+- UI: Membros → Gerir → Cargo → "Mudança marcada" (`ScheduledRoleChange.tsx`), a partir de amanhã
+  (para hoje usa-se "Guardar cargo"). Selo "Muda a dd/mm" na lista.

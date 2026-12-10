@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { isActiveOn, mandateSpanNote, mandatesForPeriod, overlapsPeriod, type ClubMandate } from './cofre-mandates'
+import { isActiveOn, mandateSpanNote, mandatesForPeriod, overlapsPeriod, roleChangeTarget, type ClubMandate } from './cofre-mandates'
 
 const md = (id: string, title: string, starts: string, ends: string | null, name = id): ClubMandate => ({
   id, profile_id: null, person_name: name, title, starts_on: starts, ends_on: ends, created_by: null, created_at: '2026-12-10T10:00:00Z',
@@ -33,5 +33,16 @@ describe('mandatos', () => {
     expect(mandateSpanNote(md('a', 'Diretor', '2026-03-16', null), '2026-03-01', '2026-03-31')).toBe('desde 16/03/2026')
     expect(mandateSpanNote(md('a', 'Diretor', '2026-03-05', '2026-03-20'), '2026-03-01', '2026-03-31')).toBe('de 05/03/2026 a 20/03/2026')
     expect(mandateSpanNote(md('a', 'Diretor', '2026-03-01', '2026-03-31'), '2026-03-01', '2026-03-31')).toBeNull()
+  })
+})
+
+describe('mudanças de cargo', () => {
+  const roles = { desbravador: 'Membro', dirigente: 'Dirigente', coordenador: 'Coordenador' }
+  const sections = { rebentos: 'Rebentos' }
+  test('descrição do cargo novo', () => {
+    expect(roleChangeTarget({ new_role: 'dirigente', new_leadership_section: 'rebentos', new_title: null }, roles, sections)).toBe('Dirigente (Rebentos)')
+    expect(roleChangeTarget({ new_role: 'dirigente', new_leadership_section: null, new_title: null }, roles, sections)).toBe('Dirigente')
+    expect(roleChangeTarget({ new_role: 'coordenador', new_leadership_section: null, new_title: 'Secretário' }, roles, sections)).toBe('Coordenador · Secretário')
+    expect(roleChangeTarget({ new_role: 'desbravador', new_leadership_section: null, new_title: null }, roles, sections)).toBe('Membro')
   })
 })

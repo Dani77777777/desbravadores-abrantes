@@ -126,6 +126,7 @@ Registo de controlo do dinheiro que passa pelo clube (especificação em `docs/C
 - **Comprovativos** (fotos ou PDF, até 5 MB) no bucket privado `cofre-comprovativos`.
 - **Relatório** (`/admin/cofre/relatorio`, para imprimir) e **Excel** (`/admin/cofre/exportar`, com as folhas Resumo, Loja e Movimentos) por período: vendas por artigo com descontos Gold, recebido, custo e margem.
 - **Coordenação** (`club_mandates`, em Membros → Gerir → Cargo, só para coordenadores): mandatos com pessoa, função (Diretor, Vice-Diretor, Secretário, Tesoureiro ou outra), desde e até. O relatório termina com as **assinaturas** de quem estava em funções no período; sem mandatos, imprime linhas em branco.
+- **Mudanças de cargo marcadas** (`club_role_changes`, em Membros → Gerir → Cargo): o cargo novo (com a classe ou a função) muda sozinho no dia marcado; quem deixa de ser coordenador fica com as funções terminadas na véspera. Faz-se por `club_process_role_changes()` (pg_cron de hora a hora; sem pg_cron, ao abrir a Gestão ou o relatório do Cofre). O clube nunca fica sem coordenador.
 - **Ainda não:** entregas ao tesoureiro da igreja e pagamento direto à conta da igreja (a direção está a avaliar).
 
 ### Ajudantes
@@ -391,6 +392,7 @@ Não há ferramenta de migrações: cada `supabase-*.sql` na raiz é corrido à 
 47. `-ranking-seasons-gold` (para desfazer: `-ranking-seasons-gold-revert`, antes do revert do 46)
 48. `-store-preorder-costs`
 49. `-cofre-mandatos`
+50. `-mudancas-cargo`
 
 (`-x` = `supabase-migration-x.sql`.)
 </details>

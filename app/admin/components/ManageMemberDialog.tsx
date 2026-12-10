@@ -21,8 +21,9 @@ import { ROLE_LABELS, SECTION_DOT } from './member-constants'
 import type { SectionSuggestion } from './SectionSuggestions'
 import { detectGender } from '@/utils/name-gender'
 import { IMPLAUSIBLE_BIRTH_DATE_MESSAGE, hasImplausibleBirthDate } from '@/utils/birth-date'
-import type { ClubMandate } from '@/lib/cofre-mandates'
+import type { ClubMandate, ClubRoleChange } from '@/lib/cofre-mandates'
 import { MemberMandates } from './MemberMandates'
+import { ScheduledRoleChange } from './ScheduledRoleChange'
 
 const PRESETS = [5, 10, 25, 50, 100]
 
@@ -37,11 +38,13 @@ interface ManageMemberDialogProps {
   onRequestDelete: (member: any) => void
   /** Funções na coordenação deste membro (só coordenação real): undefined = não mostrar; null = migração por correr. */
   mandates?: ClubMandate[] | null
+  /** Mudança de cargo marcada deste membro (só coordenação real): undefined = não mostrar; null = migração por correr. */
+  roleChanges?: ClubRoleChange[] | null
   today?: string
 }
 
 export function ManageMemberDialog({
-  member, open, onOpenChange, adminProfile, currentUserRole, suggestion, coordinatorCount = 0, onRequestDelete, mandates, today: lisbonToday = '',
+  member, open, onOpenChange, adminProfile, currentUserRole, suggestion, coordinatorCount = 0, onRequestDelete, mandates, roleChanges, today: lisbonToday = '',
 }: ManageMemberDialogProps) {
   const router = useRouter()
   const supabase = createClient()
@@ -573,6 +576,11 @@ export function ManageMemberDialog({
               {/* Função na coordenação (Diretor, Vice-Diretor, Secretário, Tesoureiro): só coordenadores, não dirigentes */}
               {mandates !== undefined && (member.role === 'coordenador' || (mandates?.length ?? 0) > 0) && (
                 <MemberMandates member={member} mandates={mandates} today={lisbonToday} />
+              )}
+
+              {/* Mudança de cargo marcada para um dia futuro */}
+              {roleChanges !== undefined && (
+                <ScheduledRoleChange member={member} change={roleChanges === null ? null : roleChanges[0]} today={lisbonToday} />
               )}
 
               {sectionHistory.length > 0 && (

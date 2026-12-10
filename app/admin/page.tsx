@@ -20,8 +20,9 @@ import { CofrePanel } from './components/cofre/CofrePanel'
 import { SeasonsPanel } from './components/SeasonsPanel'
 import { RetrospectivePanel } from './components/RetrospectivePanel'
 import { processRankingSeasonReset } from '@/lib/ranking-seasons-server'
+import { processRoleChanges } from '@/lib/role-changes-server'
 import type { CashMovement, CofreTransfer, HolderBalance } from '@/lib/cofre'
-import type { ClubMandate } from '@/lib/cofre-mandates'
+import type { ClubMandate, ClubRoleChange } from '@/lib/cofre-mandates'
 import { Users, ListChecks, Megaphone, MessageSquare, LayoutDashboard, CalendarDays, ShoppingBag, QrCode, Gamepad2, ClipboardList, ScrollText, Wrench, Vault, CalendarClock, Sparkles } from 'lucide-react'
 import { effectiveRole, effectiveLeadershipSection, isHelper, helperLabel } from '@/utils/permissions'
 import { fetchGameSettings } from '@/utils/games'
@@ -56,6 +57,8 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
 
   // Sem pg_cron, abrir a Gestão também fecha a época do ranking quando chega a hora.
   await processRankingSeasonReset()
+  // ... e faz as mudanças de cargo marcadas cujo dia já chegou.
+  await processRoleChanges()
 
   // Fetch members (coordenador sees all, dirigente sees their LEADERSHIP section)
   let membersQuery = supabase.from('profiles').select('*').order('full_name')
@@ -271,11 +274,15 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
   // Mandatos da coordenação (funções e datas; assinaturas do relatório do Cofre).
   // Só a coordenação real. null = migração supabase-migration-cofre-mandatos.sql por correr.
   let mandates: ClubMandate[] | null | undefined
+  // Mudanças de cargo marcadas (pendentes ou que falharam). null = migração supabase-migration-mudancas-cargo.sql por correr.
+  let roleChanges: ClubRoleChange[] | null | undefined
   if (activeTab === 'members' && isRealCoordenador) {
     await deleteExpiredUnconfirmedAccounts()
     unconfirmedAccounts = await listUnconfirmedAccounts()
     const { data: md, error: mdError } = await supabase.from('club_mandates').select('*').order('starts_on', { ascending: false })
     mandates = mdError ? null : ((md as ClubMandate[]) || [])
+    const { data: rc, error: rcError } = await supabase.from('club_role_changes').select('*').in('status', ['pendente', 'falhou']).order('effective_on')
+    roleChanges = rcError ? null : ((rc as ClubRoleChange[]) || [])
   }
 
   // Disponibilidade dos jogos (aba "Jogos")
@@ -441,6 +448,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
             events={events || []}
             unconfirmedAccounts={unconfirmedAccounts || []}
             mandates={mandates}
+            roleChanges={roleChanges}
             today={lisbonDateString()}
           />
         )}

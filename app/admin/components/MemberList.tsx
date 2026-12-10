@@ -20,7 +20,8 @@ import { GenderReview } from './GenderReview'
 import { ClubFamiliesPanel } from './ClubFamiliesPanel'
 import { InviteEventDialog } from './InviteEventDialog'
 import { UnconfirmedAccounts } from './UnconfirmedAccounts'
-import { isActiveOn, compareMandates, type ClubMandate } from '@/lib/cofre-mandates'
+import { isActiveOn, compareMandates, type ClubMandate, type ClubRoleChange } from '@/lib/cofre-mandates'
+import { formatDay } from '@/lib/cofre'
 import type { UnconfirmedAccount } from '@/lib/unconfirmed-accounts'
 import { SECTION_LABELS, helperLabel } from '@/utils/permissions'
 import { ROLE_LABELS, SECTION_DOT, SECTION_RING } from './member-constants'
@@ -40,6 +41,8 @@ interface MemberListProps {
   unconfirmedAccounts?: UnconfirmedAccount[]
   /** Mandatos (só coordenação real): undefined = não mostrar; null = migração por correr. */
   mandates?: ClubMandate[] | null
+  /** Mudanças de cargo marcadas (só coordenação real): undefined = não mostrar; null = migração por correr. */
+  roleChanges?: ClubRoleChange[] | null
   today?: string
 }
 
@@ -78,7 +81,7 @@ function ageOf(birthDate: string | null | undefined): number | null {
 
 const levelOf = (xp: number) => Math.floor((xp || 0) / 1000) + 1
 
-export function MemberList({ members, currentUserRole, adminProfile, clubMembers = [], sectionSuggestions = [], events = [], unconfirmedAccounts = [], mandates, today = '' }: MemberListProps) {
+export function MemberList({ members, currentUserRole, adminProfile, clubMembers = [], sectionSuggestions = [], events = [], unconfirmedAccounts = [], mandates, roleChanges, today = '' }: MemberListProps) {
   // Funções atuais de cada pessoa (Diretor, Tesoureiro, ...), para os selos.
   const titlesByProfile = new Map<string, string[]>()
   for (const m of [...(mandates || [])].sort(compareMandates)) {
@@ -208,6 +211,12 @@ export function MemberList({ members, currentUserRole, adminProfile, clubMembers
       {member.role !== 'desbravador' && (
         <span className="rounded-full bg-violet-100 px-2 py-0.5 text-[10px] font-extrabold text-violet-700">{ROLE_LABELS[member.role] || member.role}</span>
       )}
+      {roleChanges?.some(c => c.profile_id === member.id) && (() => {
+        const c = roleChanges.find(x => x.profile_id === member.id)!
+        return c.status === 'falhou'
+          ? <span className="rounded-full bg-red-50 px-2 py-0.5 text-[10px] font-extrabold text-red-700 ring-1 ring-inset ring-red-200">Mudança falhou</span>
+          : <span className="rounded-full bg-blue-50 px-2 py-0.5 text-[10px] font-extrabold text-blue-700 ring-1 ring-inset ring-blue-200">Muda a {formatDay(c.effective_on).slice(0, 5)}</span>
+      })()}
       {(titlesByProfile.get(member.id) || []).map(t => (
         <span key={t} className="rounded-full bg-stone-100 px-2 py-0.5 text-[10px] font-extrabold text-stone-700 ring-1 ring-inset ring-stone-300">{t}</span>
       ))}
@@ -548,6 +557,7 @@ export function MemberList({ members, currentUserRole, adminProfile, clubMembers
         suggestion={sectionSuggestions.find((s) => s.id === managedMember?.id) ?? null}
         coordinatorCount={members.filter((m) => m.role === 'coordenador').length}
         mandates={mandates === undefined ? undefined : mandates && mandates.filter((m) => m.profile_id === managedMember?.id)}
+        roleChanges={roleChanges === undefined ? undefined : roleChanges && roleChanges.filter((c) => c.profile_id === managedMember?.id)}
         today={today}
         onRequestDelete={(m) => {
           setManageId(null)

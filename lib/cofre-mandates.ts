@@ -58,3 +58,29 @@ export function mandateSpanNote(m: Pick<ClubMandate, 'starts_on' | 'ends_on'>, f
 /** "desde 01/01/2026" / "01/01/2026 – 15/03/2026", para a lista no Cofre. */
 export const mandateRangeLabel = (m: Pick<ClubMandate, 'starts_on' | 'ends_on'>) =>
   m.ends_on ? `${formatDay(m.starts_on)} – ${formatDay(m.ends_on)}` : `desde ${formatDay(m.starts_on)}`
+
+// ── Mudanças de cargo marcadas (supabase-migration-mudancas-cargo.sql) ──────
+
+export interface ClubRoleChange {
+  id: string
+  profile_id: string
+  effective_on: string
+  new_role: 'desbravador' | 'dirigente' | 'coordenador'
+  new_leadership_section: string | null
+  new_title: string | null
+  status: 'pendente' | 'feita' | 'cancelada' | 'falhou'
+  error: string | null
+  created_at: string
+}
+
+/** "Dirigente (Rebentos)", "Coordenador · Secretário", "Membro". */
+export function roleChangeTarget(
+  c: Pick<ClubRoleChange, 'new_role' | 'new_leadership_section' | 'new_title'>,
+  roleLabels: Record<string, string>,
+  sectionLabels: Record<string, string>,
+): string {
+  const role = roleLabels[c.new_role] || c.new_role
+  if (c.new_role === 'dirigente' && c.new_leadership_section) return `${role} (${sectionLabels[c.new_leadership_section] || c.new_leadership_section})`
+  if (c.new_role === 'coordenador' && c.new_title) return `${role} · ${c.new_title}`
+  return role
+}
