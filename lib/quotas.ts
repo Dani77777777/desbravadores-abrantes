@@ -19,7 +19,6 @@ export interface QuotaSettings {
   // supabase-migration-cofre-contribuicoes.sql (antes dela não existem)
   event_fees_enabled?: boolean
   event_fee_default_eur?: number | string
-  event_fee_exempt_follow?: boolean
   updated_at: string
   updated_by: string | null
 }
@@ -114,6 +113,9 @@ export interface OverviewPerson {
   payer: boolean
   charges: OverviewCharge[]
   rejected: { reason: string | null; at: string } | null
+  // Contribuições por evento (à parte das quotas)
+  event_exempt?: boolean
+  rejected_events?: { reason: string | null; at: string } | null
 }
 
 export interface OverviewFuture {
@@ -305,25 +307,47 @@ export const isHiddenAccount = (name: string | null | undefined) =>
 
 // ── Painel ───────────────────────────────────────────────────────────────────
 
-/** Pessoas com quotas para mostrar no Painel (quem paga, ou quem ainda tem quotas). */
-export function quotaPeople(o: QuotaOverview | null): OverviewPerson[] {
-  if (!o || !o.enabled) return []
-  return o.people.filter(p => p.payer || p.charges.length > 0)
+/** Quotas e contribuições são coisas à parte: cada uma tem o seu cartão no Painel. */
+export type QuotaKind = 'quotas' | 'contribuicoes'
+
+type EnabledOverview = Extract<QuotaOverview, { enabled: true }>
+
+/**
+ * A parte do Painel de um dos dois (quotas ou contribuições), ou null se estiver
+ * desligado: só as suas quotas, quem as deve pagar e o último "Já paguei" recusado.
+ */
+export function quotaView(o: QuotaOverview | null, kind: QuotaKind): EnabledOverview | null {
+  if (!o || !o.enabled) return null
+  const isEvent = (c: OverviewCharge) => c.kind === 'evento'
+  if (kind === 'quotas') {
+    if (o.quotas_enabled === false) return null
+    return { ...o, people: o.people.map(p => ({ ...p, charges: p.charges.filter(c => !isEvent(c)) })) }
+  }
+  if (!o.events_enabled) return null
+  return {
+    ...o,
+    plan: null,
+    future: [],
+    people: o.people.map(p => ({
+      ...p,
+      charges: p.charges.filter(isEvent),
+      payer: !p.event_exempt,
+      rejected: p.rejected_events ?? null,
+    })),
+  }
 }
 
-/** Título do cartão do Painel: "Quotas", "Contribuições" ou "Quotas e contribuições". */
-export function quotaSectionTitle(o: QuotaOverview | null): string {
-  if (!o || !o.enabled) return 'Quotas'
-  const quotas = o.quotas_enabled !== false
-  if (o.events_enabled && !quotas) return 'Contribuições'
-  return o.events_enabled ? 'Quotas e contribuições' : 'Quotas'
+/** Pessoas a mostrar no cartão: nas quotas quem paga (ou ainda tem quotas); nas contribuições quem as tem. */
+export function quotaPeople(view: QuotaOverview | null, kind: QuotaKind): OverviewPerson[] {
+  if (!view || !view.enabled) return []
+  return view.people.filter(p => (kind === 'quotas' ? p.payer || p.charges.length > 0 : p.charges.length > 0))
 }
 
-/** Total em falta no Painel (só períodos que já começaram), em cêntimos. */
-export function quotaMissingCents(o: QuotaOverview | null): number {
-  if (!o || !o.enabled) return 0
-  return quotaPeople(o).reduce((acc, p) => acc + p.charges
-    .filter(c => c.status === 'por_pagar' && c.starts_on <= o.today)
+/** Total em falta num cartão (só o que já começou), em cêntimos. */
+export function quotaMissingCents(view: QuotaOverview | null, kind: QuotaKind): number {
+  if (!view || !view.enabled) return 0
+  return quotaPeople(view, kind).reduce((acc, p) => acc + p.charges
+    .filter(c => c.status === 'por_pagar' && c.starts_on <= view.today)
     .reduce((a, c) => a + toCents(c.amount_eur), 0), 0)
 }
 

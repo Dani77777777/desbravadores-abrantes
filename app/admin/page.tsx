@@ -305,6 +305,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
         payments: (paymentsRes.data as QuotasData['payments']) || [],
         exemptions: (exemptionsRes.data as QuotasData['exemptions']) || [],
         events: [],
+        eventExemptions: [],
       }
       // Contribuições por evento (supabase-migration-cofre-contribuicoes.sql; antes dela: nenhuma):
       // os eventos que pedem contribuição e os que já tiveram contribuições.
@@ -319,6 +320,8 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
           events.push(...((more as QuotasData['events']) || []))
         }
         quotasData.events = events
+        const { data: feeExemptions } = await supabase.from('event_fee_exemptions').select('*')
+        quotasData.eventExemptions = (feeExemptions as QuotasData['eventExemptions']) || []
       }
     }
   }

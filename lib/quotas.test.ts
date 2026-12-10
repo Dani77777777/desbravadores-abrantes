@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { addToTotals, chargeLabel, chargeStatus, eventChargeLabel, emptyTotals, futurePeriodStarts, isOverdue, monthsList, quotaPeriodEnd, quotaPeriodLabel, quotaPeriodLongLabel, shortDay } from './quotas'
+import { addToTotals, chargeLabel, chargeStatus, eventChargeLabel, quotaMissingCents, quotaView, emptyTotals, futurePeriodStarts, isOverdue, monthsList, quotaPeriodEnd, quotaPeriodLabel, quotaPeriodLongLabel, shortDay } from './quotas'
 import { movementSign } from './cofre'
 
 describe('nomes dos períodos (iguais a public.quota_period_label)', () => {
@@ -99,5 +99,30 @@ describe('contribuições por evento', () => {
   test('contribuição entra no Cofre (igual a public.cofre_sign)', () => {
     expect(movementSign('contribuicao')).toBe(1)
     expect(movementSign('estorno', 'contribuicao')).toBe(-1)
+  })
+})
+
+describe('Painel: quotas e contribuições à parte', () => {
+  const quota = { id: 'q', kind: 'quota' as const, starts_on: '2026-12-01', ends_on: '2026-12-31', due_on: '2026-12-08', periodicity: 'mensal' as const, amount_eur: '3', status: 'por_pagar' as const, payment_id: null, paid_to: null, method: null, declared_by_me: false }
+  const fee = { ...quota, id: 'e', kind: 'evento' as const, starts_on: '2026-12-05', ends_on: '2026-12-05', due_on: '2026-12-05', periodicity: null, event_title: 'Reunião', amount_eur: '1' }
+  const base = {
+    enabled: true as const, quotas_enabled: true, events_enabled: true, today: '2026-12-10', plan: null, future: [], coordinators: [],
+    people: [{ user_id: 'u', full_name: 'Ana', is_me: true, payer: true, event_exempt: false, charges: [quota, fee], rejected: { reason: 'quota', at: 'x' }, rejected_events: { reason: 'evento', at: 'x' } }],
+  }
+  test('cada cartão só tem o que é seu', () => {
+    expect(quotaView(base, 'quotas')!.people[0].charges.map(c => c.id)).toEqual(['q'])
+    expect(quotaView(base, 'contribuicoes')!.people[0].charges.map(c => c.id)).toEqual(['e'])
+    expect(quotaView(base, 'contribuicoes')!.people[0].rejected?.reason).toBe('evento')
+    expect(quotaMissingCents(quotaView(base, 'quotas'), 'quotas')).toBe(300)
+    expect(quotaMissingCents(quotaView(base, 'contribuicoes'), 'contribuicoes')).toBe(100)
+  })
+  test('contribuições sem quotas', () => {
+    const only = { ...base, quotas_enabled: false }
+    expect(quotaView(only, 'quotas')).toBeNull()
+    expect(quotaView(only, 'contribuicoes')).not.toBeNull()
+  })
+  test('isento das contribuições não as paga (mas pode ter das antigas)', () => {
+    const ex = { ...base, people: [{ ...base.people[0], event_exempt: true }] }
+    expect(quotaView(ex, 'contribuicoes')!.people[0].payer).toBe(false)
   })
 })

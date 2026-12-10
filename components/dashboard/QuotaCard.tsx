@@ -1,13 +1,14 @@
 'use client'
 
-// Quotas no Painel: quanto falta pagar (a pessoa e as crianças da sua família),
+// Quotas ou contribuições por evento no Painel (um cartão para cada, são coisas
+// à parte): quanto falta pagar (a pessoa e as crianças da sua família),
 // o que está à espera de confirmação e o botão "Já paguei".
 // Os dados vêm de quota_my_overview (só as quotas de quem pode ver).
 
 import { useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
-import { AlertTriangle, Check, Clock, HandCoins, Minus, Plus, Receipt, Undo2 } from 'lucide-react'
+import { AlertTriangle, Check, Clock, HandCoins, Minus, Plus, Receipt, Undo2, Ticket } from 'lucide-react'
 import { createClient } from '@/utils/supabase/client'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
@@ -15,8 +16,8 @@ import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { formatCents, toCents, type PaymentMethod } from '@/lib/cofre'
 import {
-  chargeLabel, isOverdue, periodNoun, periodicityUnit, quotaMissingCents, quotaPeople, quotaPeriodLabel, quotaSectionTitle, shortDay,
-  type OverviewCharge, type OverviewPerson, type QuotaOverview,
+  chargeLabel, isOverdue, periodNoun, periodicityUnit, quotaMissingCents, quotaPeople, quotaPeriodLabel, shortDay,
+  type OverviewCharge, type OverviewPerson, type QuotaKind, type QuotaOverview,
 } from '@/lib/quotas'
 import { MethodPicker } from '@/app/admin/components/cofre/fields'
 
@@ -24,16 +25,17 @@ type Enabled = Extract<QuotaOverview, { enabled: true }>
 
 const firstName = (n: string | null) => (n || 'Membro').split(' ')[0]
 
-export function QuotaCard({ overview, displayClass }: { overview: Enabled; displayClass: string }) {
+export function QuotaCard({ overview, kind, displayClass }: { overview: Enabled; kind: QuotaKind; displayClass: string }) {
   const supabase = createClient()
   const router = useRouter()
   const [paying, setPaying] = useState(false)
   const [busy, setBusy] = useState<string | null>(null)
-  const people = quotaPeople(overview)
+  const people = quotaPeople(overview, kind)
+  const isQuotas = kind === 'quotas'
   const { today, plan } = overview
   const unit = plan?.periodicity ?? people.flatMap(p => p.charges).find(c => c.periodicity)?.periodicity ?? 'mensal'
-  const title = quotaSectionTitle(overview)
-  const missing = quotaMissingCents(overview)
+  const title = isQuotas ? 'Quotas' : 'Contribuições'
+  const missing = quotaMissingCents(overview, kind)
   const several = people.length > 1
 
   if (people.length === 0) return null
@@ -50,11 +52,11 @@ export function QuotaCard({ overview, displayClass }: { overview: Enabled; displ
   const canPay = people.some(p => p.payer && (p.charges.some(c => c.status === 'por_pagar') || overview.future.length > 0))
 
   return (
-    <section id="quotas" className="scroll-mt-24 space-y-4">
+    <section id={isQuotas ? 'quotas' : 'contribuicoes'} className="scroll-mt-24 space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className={`${displayClass} flex flex-wrap items-center gap-2.5 text-2xl font-extrabold text-blue-950`}>
-          <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-violet-600 text-white shadow-md">
-            <Receipt className="h-5 w-5" />
+          <span className={`flex h-10 w-10 items-center justify-center rounded-2xl text-white shadow-md ${isQuotas ? 'bg-violet-600' : 'bg-fuchsia-600'}`}>
+            {isQuotas ? <Receipt className="h-5 w-5" /> : <Ticket className="h-5 w-5" />}
           </span>
           {title}
           {missing > 0 && (
@@ -62,7 +64,7 @@ export function QuotaCard({ overview, displayClass }: { overview: Enabled; displ
           )}
         </h2>
         {canPay && (
-          <Button onClick={() => setPaying(true)} className="gap-1.5 rounded-full bg-violet-700 hover:bg-violet-800">
+          <Button onClick={() => setPaying(true)} className={`gap-1.5 rounded-full ${isQuotas ? 'bg-violet-700 hover:bg-violet-800' : 'bg-fuchsia-700 hover:bg-fuchsia-800'}`}>
             <HandCoins className="h-4 w-4" /> Já paguei
           </Button>
         )}
@@ -73,9 +75,9 @@ export function QuotaCard({ overview, displayClass }: { overview: Enabled; displ
           {' '}Paga a um coordenador (em mão, MB Way ou transferência) e depois carrega em «Já paguei».
         </p>
       )}
-      {overview.events_enabled && (
-        <p className={`${plan ? '-mt-3' : '-mt-2'} text-sm text-stone-500`}>
-          Nos eventos que pedem contribuição, quem esteve presente paga o valor do evento{plan ? '' : ' a um coordenador e depois carrega em «Já paguei»'}.
+      {!isQuotas && (
+        <p className="-mt-2 text-sm text-stone-500">
+          Nos eventos que pedem contribuição, quem esteve presente paga o valor do evento a um coordenador e depois carrega em «Já paguei».
         </p>
       )}
 
@@ -95,7 +97,7 @@ export function QuotaCard({ overview, displayClass }: { overview: Enabled; displ
                 <div className="min-w-0">
                   {several && <p className="truncate font-bold text-blue-950">{p.is_me ? 'Eu' : firstName(p.full_name)}</p>}
                   <p className={`text-sm font-bold ${dueCents ? (overdue ? 'text-rose-600' : 'text-blue-950') : 'text-emerald-700'}`}>
-                    {!p.payer && !due.length ? 'Sem quotas novas'
+                    {!p.payer && !due.length ? (isQuotas ? 'Sem quotas novas' : 'Sem contribuições novas')
                       : dueCents ? `${due.length} ${due.every(c => c.kind !== 'evento') ? `${periodNoun(unit, due.length)} ` : ''}por pagar · ${formatCents(dueCents)}`
                         : pending.length ? 'Tudo pago ou à espera de confirmação'
                           : 'Tudo em dia ✓'}

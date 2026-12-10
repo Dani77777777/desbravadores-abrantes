@@ -541,15 +541,19 @@ Tipos de movimento novos: `quota`, `donativo` e `juros` (todos entram no "em mã
 
 ### 13.4 Contribuições por evento
 Migração `supabase-migration-cofre-contribuicoes.sql` (depois da `-cofre-quotas`). Tipo de movimento novo: `contribuicao`.
-- **Interruptor** à parte das quotas (`quota_settings.event_fees_enabled`), **valor por omissão**
-  (`event_fee_default_eur`, ex.: 1 €) e se os **isentos de quotas também não pagam**
-  (`event_fee_exempt_follow`, por omissão sim). Gravam-se com `quota_save_event_settings`. Desligado: o formulário
+**São uma coisa à parte das quotas**: separador próprio ("Contribuições") na aba Quotas, interruptor próprio
+(ligam-se sem quotas), isenções próprias, cartão e aviso próprios no Painel, e um pagamento nunca junta quotas e
+contribuições (`quota_collect_charges` recusa).
+- **Interruptor** (`quota_settings.event_fees_enabled`) e **valor por omissão** (`event_fee_default_eur`, ex.: 1 €),
+  gravados com `quota_save_event_settings` (diálogo "Definições das contribuições").
+- **Isentos das contribuições** (`event_fee_exemptions`, `quota_set_event_exempt`), independentes dos isentos das
+  quotas. Isentar perdoa as por pagar; tirar a isenção volta a acertar os eventos em que a pessoa esteve presente. Desligado: o formulário
   dos eventos não mostra a contribuição, não nascem contribuições novas e o Painel não as mostra (as que existem ficam).
 - Cada evento pode **pedir contribuição** (`events.fee_eur`, NULL = não). Ao criar, vem ligado com o valor por omissão.
-- **Quem deve:** quem ficou **presente ou atrasado** e é desbravador ou dirigente (sem contas de teste nem, se for o
-  caso, isentos). Quem faltou não deve. A contribuição é uma `quota_charges` com `event_id` (em vez de `period_id`).
+- **Quem deve:** quem ficou **presente ou atrasado** e é desbravador ou dirigente (sem contas de teste nem isentos
+  das contribuições). Quem faltou não deve. A contribuição é uma `quota_charges` com `event_id` (em vez de `period_id`).
   Nasce/sai sozinha com as presenças (trigger `quota_event_attendance_changed`) e segue o valor do evento
   (`quota_event_fee_changed`) enquanto não estiver paga. O que está pago ou à espera de confirmação nunca muda.
-- Pagamentos iguais às quotas: "Já paguei" no Painel, confirmar, registar ("Pagaram na reunião", vários de uma vez),
-  anular e perdoar. Um pagamento com quotas e contribuições dá dois movimentos (`quota` e `contribuicao`).
+- Pagamentos como nas quotas, mas à parte: "Já paguei" no cartão "Contribuições" do Painel, confirmar, registar
+  ("Pagaram na reunião", vários de uma vez), anular e perdoar.
 - Um evento com contribuições pagas ou à espera de confirmação **não se apaga** (`quota_event_keep_paid`).

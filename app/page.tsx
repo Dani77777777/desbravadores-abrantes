@@ -8,7 +8,7 @@ import { AnnouncementsFeed } from '@/components/dashboard/AnnouncementsFeed'
 import { EventDashboard } from '@/components/events/EventDashboard'
 import { TripAssignments, type TripAssignmentRow } from '@/components/dashboard/TripAssignments'
 import { pendingRsvpCount } from '@/utils/event-rsvp'
-import { User, Trophy, Coins, Megaphone, History, ListChecks, CheckCircle2, Clock, ShieldCheck, Hourglass, CalendarCheck, AlertTriangle, Receipt } from 'lucide-react'
+import { User, Trophy, Coins, Megaphone, History, ListChecks, CheckCircle2, Clock, ShieldCheck, Hourglass, CalendarCheck, AlertTriangle, Receipt, Ticket } from 'lucide-react'
 import { switchableAccounts } from '@/lib/family-accounts'
 import { hasImplausibleBirthDate } from '@/utils/birth-date'
 import { displayFont } from '@/components/landing/fonts'
@@ -18,7 +18,7 @@ import { latestOpenQuestionFor } from '@/lib/perguntas/data'
 import { QuotaCard } from '@/components/dashboard/QuotaCard'
 import { processQuotaSync } from '@/lib/quotas-server'
 import { formatCents } from '@/lib/cofre'
-import { quotaMissingCents, quotaPeople, quotaSectionTitle, type QuotaOverview } from '@/lib/quotas'
+import { quotaMissingCents, quotaPeople, quotaView, type QuotaOverview } from '@/lib/quotas'
 
 import { LandingPage } from '@/components/landing/LandingPage'
 import type { PublicEvent } from '@/components/landing/NextEventCard'
@@ -161,8 +161,11 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   await processQuotaSync()
   const { data: quotaData, error: quotaError } = await supabase.rpc('quota_my_overview')
   const quotaOverview = quotaError ? null : (quotaData as QuotaOverview | null)
-  const quotaMissing = quotaMissingCents(quotaOverview)
-  const showQuotas = !!quotaOverview?.enabled && quotaPeople(quotaOverview).length > 0
+  // Quotas e contribuições por evento são coisas à parte: um cartão e um aviso para cada.
+  const quotasView = quotaView(quotaOverview, 'quotas')
+  const feesView = quotaView(quotaOverview, 'contribuicoes')
+  const quotaMissing = quotaMissingCents(quotasView, 'quotas')
+  const feesMissing = quotaMissingCents(feesView, 'contribuicoes')
 
   // Pergunta da Semana aberta (null se não houver nenhuma)
   const weeklyQuestion = await latestOpenQuestionFor(user.id)
@@ -252,7 +255,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
                   </span>
                 )}
               </div>
-              {(unreadAnnouncements > 0 || openTasks.length > 0 || missingGender || pendingRsvps > 0 || wrongBirthDateAccounts.length > 0 || quotaMissing > 0) && (
+              {(unreadAnnouncements > 0 || openTasks.length > 0 || missingGender || pendingRsvps > 0 || wrongBirthDateAccounts.length > 0 || quotaMissing > 0 || feesMissing > 0) && (
                 <div className="mt-4 flex flex-wrap justify-center gap-2 sm:justify-start">
                   {unreadAnnouncements > 0 && (
                     <a href="#avisos" className="inline-flex items-center gap-1.5 rounded-full bg-yellow-400 px-3.5 py-1.5 text-sm font-extrabold text-blue-950 transition-transform hover:-translate-y-0.5">
@@ -271,7 +274,12 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
                   )}
                   {quotaMissing > 0 && (
                     <a href="#quotas" className="inline-flex items-center gap-1.5 rounded-full bg-rose-500 px-3.5 py-1.5 text-sm font-extrabold text-white transition-transform hover:-translate-y-0.5">
-                      <Receipt className="h-4 w-4" /> {quotaSectionTitle(quotaOverview)}: {formatCents(quotaMissing)} em falta
+                      <Receipt className="h-4 w-4" /> Quotas: {formatCents(quotaMissing)} em falta
+                    </a>
+                  )}
+                  {feesMissing > 0 && (
+                    <a href="#contribuicoes" className="inline-flex items-center gap-1.5 rounded-full bg-fuchsia-600 px-3.5 py-1.5 text-sm font-extrabold text-white transition-transform hover:-translate-y-0.5">
+                      <Ticket className="h-4 w-4" /> Contribuições: {formatCents(feesMissing)} em falta
                     </a>
                   )}
                   {missingGender && (
@@ -337,7 +345,8 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
           {/* Tenda e boleias da próxima saída (só aparece depois de a liderança publicar) */}
           <TripAssignments rows={(tripRows || []) as TripAssignmentRow[]} userId={user.id} displayClass={D} />
 
-          {showQuotas && quotaOverview?.enabled && <QuotaCard overview={quotaOverview} displayClass={D} />}
+          {quotasView && quotaPeople(quotasView, 'quotas').length > 0 && <QuotaCard overview={quotasView} kind="quotas" displayClass={D} />}
+          {feesView && quotaPeople(feesView, 'contribuicoes').length > 0 && <QuotaCard overview={feesView} kind="contribuicoes" displayClass={D} />}
 
           {weeklyQuestion && (
             <WeeklyQuestionCard question={weeklyQuestion.question} othersToAnswer={weeklyQuestion.othersToAnswer} displayClass={D} />

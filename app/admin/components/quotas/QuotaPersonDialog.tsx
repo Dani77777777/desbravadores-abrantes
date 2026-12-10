@@ -1,7 +1,8 @@
 'use client'
 
-// As quotas de uma pessoa: registar pagamento (também adiantado), perdoar,
-// desfazer o perdão, anular um pagamento e isentar.
+// As quotas (ou as contribuições por evento) de uma pessoa: registar pagamento
+// (quotas também adiantado), perdoar, desfazer o perdão, anular e isentar.
+// Quotas e contribuições têm isenções à parte.
 
 import { useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
@@ -13,7 +14,7 @@ import { Button } from '@/components/ui/button'
 import { METHOD_LABELS, formatCents, formatDay, toCents } from '@/lib/cofre'
 import {
   CHARGE_STATUS_LABELS, chargeStatus, eventChargeLabel, isOverdue, lisbonDay, periodNoun, quotaPeriodLabel, shortDay,
-  type ChargeStatus, type FutureStart, type QuotaCharge, type QuotaEvent, type QuotaExemption, type QuotaPayment, type QuotaPeriod,
+  type ChargeStatus, type FutureStart, type QuotaCharge, type QuotaEvent, type QuotaKind, type QuotaExemption, type QuotaPayment, type QuotaPeriod,
 } from '@/lib/quotas'
 import { coordinatorName, type Coordinator } from '../cofre/fields'
 import type { QuotaPayAction } from './QuotaPayDialog'
@@ -33,13 +34,15 @@ const STATUS_STYLE: Record<ChargeStatus, string> = {
 }
 
 export function QuotaPersonDialog({
-  member, charges, periodById, eventById = new Map(), paymentById, exemption, future, today, coordinators, currentUserId, canPay, onClose, onPay, onReason,
+  member, charges, periodById, eventById = new Map(), paymentById, exemption, mode = 'quotas', future, today, coordinators, currentUserId, canPay, onClose, onPay, onReason,
 }: {
   member: QuotaMember
   charges: QuotaCharge[]
   periodById: Map<string, QuotaPeriod>
   /** Eventos das contribuições (para o nome e o dia). */
   eventById?: Map<string, QuotaEvent>
+  /** Separador: quotas (por omissão) ou contribuições. */
+  mode?: QuotaKind
   paymentById: Map<string, QuotaPayment>
   exemption: QuotaExemption | null
   future: FutureStart[]
@@ -89,7 +92,7 @@ export function QuotaPersonDialog({
   const unit = rows.find(r => r.period)?.period?.periodicity ?? future[0]?.periodicity ?? 'mensal'
   const hasEvents = rows.some(r => r.isEvent)
   /** "meses" / "anos", ou "quotas" quando há também contribuições. */
-  const noun = (n: number) => (hasEvents ? (n === 1 ? 'quota' : 'quotas') : periodNoun(unit, n))
+  const noun = (n: number) => (hasEvents ? (n === 1 ? 'contribuição' : 'contribuições') : periodNoun(unit, n))
 
   const toggle = (id: string) => setSelected(s => {
     const n = new Set(s)
@@ -147,17 +150,23 @@ export function QuotaPersonDialog({
     run: reason => rpc('quota_reverse_payment', { p_payment_id: payment.id, p_reason: reason }, 'Pagamento anulado.'),
   })
 
+  const isQuotas = mode === 'quotas'
+  const exemptRpc = isQuotas ? 'quota_set_exempt' : 'quota_set_event_exempt'
   const setExempt = (exempt: boolean) => exempt
     ? onReason({
-      title: `Isentar ${name}`,
-      description: 'Deixa de ter quotas novas, e as que estão por pagar ficam perdoadas. Pode tirar-se a isenção mais tarde.',
+      title: `Isentar ${name} ${isQuotas ? 'das quotas' : 'das contribuições'}`,
+      description: isQuotas
+        ? 'Deixa de ter quotas novas, e as que estão por pagar ficam perdoadas. Não mexe nas contribuições. Pode tirar-se a isenção mais tarde.'
+        : 'Deixa de dever contribuições nos eventos, e as que estão por pagar ficam perdoadas. Não mexe nas quotas. Pode tirar-se a isenção mais tarde.',
       label: 'Motivo',
       placeholder: 'Ex.: é mãe de um desbravador, não é membro',
       submit: 'Isentar',
       required: false,
-      run: reason => rpc('quota_set_exempt', { p_user_id: member.id, p_exempt: true, p_reason: reason || null, p_forgive_open: true }, 'Isenção registada.'),
+      run: reason => rpc(exemptRpc, { p_user_id: member.id, p_exempt: true, p_reason: reason || null, p_forgive_open: true }, 'Isenção registada.'),
     })
-    : rpc('quota_set_exempt', { p_user_id: member.id, p_exempt: false }, 'Isenção tirada: volta a ter quotas a partir deste período.')
+    : rpc(exemptRpc, { p_user_id: member.id, p_exempt: false }, isQuotas
+      ? 'Isenção tirada: volta a ter quotas a partir deste período.'
+      : 'Isenção tirada: volta a dever as contribuições dos eventos em que esteve presente.')
 
   return (
     <Dialog open onOpenChange={open => { if (!open) onClose() }}>
@@ -166,13 +175,13 @@ export function QuotaPersonDialog({
           <DialogHeader>
             <DialogTitle>{name}</DialogTitle>
             <DialogDescription>
-              {exemption ? `Tem isenção de quotas${exemption.reason ? `: ${exemption.reason}` : ''}.`
+              {exemption ? `Tem isenção ${isQuotas ? 'das quotas' : 'das contribuições'}${exemption.reason ? `: ${exemption.reason}` : ''}.`
                 : missingCents > 0 ? `Em falta: ${formatCents(missingCents)}.` : 'Sem quotas em falta.'}
             </DialogDescription>
           </DialogHeader>
 
           {rows.length === 0 ? (
-            <p className="rounded-xl bg-stone-50 py-6 text-center text-sm text-stone-400 ring-1 ring-inset ring-stone-200">Ainda não tem quotas.</p>
+            <p className="rounded-xl bg-stone-50 py-6 text-center text-sm text-stone-400 ring-1 ring-inset ring-stone-200">{isQuotas ? 'Ainda não tem quotas.' : 'Ainda não tem contribuições.'}</p>
           ) : (
             <ul className="divide-y divide-stone-100 rounded-xl ring-1 ring-inset ring-stone-200">
               {rows.map(({ c, period, label, starts, due, status }) => {
@@ -215,7 +224,7 @@ export function QuotaPersonDialog({
             </ul>
           )}
 
-          {canPay && !exemption && advanceOptions.length > 0 && (
+          {isQuotas && canPay && !exemption && advanceOptions.length > 0 && (
             <div className="flex flex-wrap items-center gap-3 rounded-xl bg-violet-50/60 p-3 ring-1 ring-inset ring-violet-200">
               <div className="min-w-0 flex-1">
                 <p className="text-sm font-bold text-blue-950">Pagar adiantado</p>
@@ -246,10 +255,10 @@ export function QuotaPersonDialog({
               </Button>
             )}
             <Button type="button" variant="ghost" disabled={busy} onClick={() => setExempt(!exemption)} className="ml-auto gap-1.5 text-stone-500">
-              <ShieldOff className="h-4 w-4" /> {exemption ? 'Tirar isenção' : 'Isentar'}
+              <ShieldOff className="h-4 w-4" /> {exemption ? 'Tirar isenção' : isQuotas ? 'Isentar das quotas' : 'Isentar das contribuições'}
             </Button>
           </div>
-          <p className="text-[11px] text-stone-400">Escolhe {hasEvents ? 'as quotas' : `os ${periodNoun(unit, 2)}`} na lista para registar o pagamento ou perdoar.</p>
+          <p className="text-[11px] text-stone-400">Escolhe {hasEvents ? 'as contribuições' : `os ${periodNoun(unit, 2)}`} na lista para registar o pagamento ou perdoar.</p>
         </div>
       </DialogContent>
     </Dialog>

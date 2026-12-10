@@ -12,16 +12,17 @@
 --     nascem contribuições novas e o Painel não as mostra.
 --  2. Cada evento pode pedir uma contribuição (events.fee_eur; NULL = não).
 --  3. Quem DEVE: quem esteve PRESENTE (presente ou atrasado) e é desbravador
---     ou dirigente (sem contas de teste). Quem faltou não deve. Uma
---     contribuição é uma quota (quota_charges) com event_id em vez de
---     period_id: o "Já paguei", a confirmação, os perdões e o Cofre são os
---     mesmos. Nasce/sai sozinha quando se marcam as presenças (trigger) e
---     segue o valor do evento enquanto não estiver paga.
---  4. Isentos de quotas: também não pagam contribuições se
---     quota_settings.event_fee_exempt_follow (por omissão sim; muda-se nas
---     definições).
+--     ou dirigente (sem contas de teste nem isentos de contribuições). Quem
+--     faltou não deve. Guarda-se em quota_charges com event_id em vez de
+--     period_id (reaproveita o "Já paguei", a confirmação e os perdões), mas
+--     é uma coisa à parte das quotas: liga-se sem quotas, tem as suas
+--     isenções e paga-se sempre em separado (um pagamento nunca junta quotas
+--     e contribuições). Nasce/sai sozinha quando se marcam as presenças
+--     (trigger) e segue o valor do evento enquanto não estiver paga.
+--  4. Isenções das contribuições (event_fee_exemptions), independentes das
+--     isenções das quotas (quota_exemptions).
 --  5. No Cofre entra como movimento 'contribuicao' (as quotas continuam
---     'quota'); um pagamento com as duas coisas dá dois movimentos.
+--     'quota').
 --  6. Um evento com contribuições pagas (ou à espera de confirmação) não se
 --     apaga.
 -- ============================================
@@ -37,8 +38,10 @@ BEGIN;
 -- ============================================================================
 ALTER TABLE public.quota_settings
   ADD COLUMN IF NOT EXISTS event_fees_enabled boolean NOT NULL DEFAULT false,
-  ADD COLUMN IF NOT EXISTS event_fee_default_eur numeric(10,2) NOT NULL DEFAULT 1,
-  ADD COLUMN IF NOT EXISTS event_fee_exempt_follow boolean NOT NULL DEFAULT true;
+  ADD COLUMN IF NOT EXISTS event_fee_default_eur numeric(10,2) NOT NULL DEFAULT 1;
+-- Uma primeira versão desta migração tinha "isentos de quotas também não pagam
+-- contribuições"; as isenções passaram a ser à parte (event_fee_exemptions).
+ALTER TABLE public.quota_settings DROP COLUMN IF EXISTS event_fee_exempt_follow;
 DO $$ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'quota_settings_event_fee_check') THEN
     ALTER TABLE public.quota_settings ADD CONSTRAINT quota_settings_event_fee_check
@@ -65,6 +68,21 @@ DO $$ BEGIN
 END $$;
 CREATE UNIQUE INDEX IF NOT EXISTS quota_charges_one_per_event
   ON public.quota_charges (event_id, user_id) WHERE event_id IS NOT NULL;
+
+-- Isentos das contribuições (à parte dos isentos das quotas).
+CREATE TABLE IF NOT EXISTS public.event_fee_exemptions (
+  user_id     uuid PRIMARY KEY REFERENCES public.profiles(id) ON DELETE CASCADE,
+  reason      text CHECK (reason IS NULL OR length(reason) <= 300),
+  created_by  uuid REFERENCES public.profiles(id) ON DELETE SET NULL,
+  created_at  timestamptz NOT NULL DEFAULT now()
+);
+ALTER TABLE public.event_fee_exemptions ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "Contribuições: coordenação real lê os isentos" ON public.event_fee_exemptions;
+CREATE POLICY "Contribuições: coordenação real lê os isentos" ON public.event_fee_exemptions
+  FOR SELECT USING (public.get_my_real_role() = 'coordenador');
+REVOKE ALL ON public.event_fee_exemptions FROM PUBLIC, anon, authenticated;
+GRANT SELECT ON public.event_fee_exemptions TO authenticated;
+GRANT ALL ON public.event_fee_exemptions TO service_role;
 
 -- Cofre: 'contribuicao' entra no "em mão", sempre ligada a um pagamento.
 ALTER TABLE public.club_cash_movements DROP CONSTRAINT IF EXISTS cofre_quota_kind_check;
@@ -108,8 +126,8 @@ $$;
 -- 2. CONTRIBUIÇÕES A PARTIR DAS PRESENÇAS
 -- ============================================================================
 
--- Deve contribuições: desbravador ou dirigente, sem conta de teste e (se as
--- definições o disserem) sem isenção de quotas.
+-- Deve contribuições: desbravador ou dirigente, sem conta de teste e sem
+-- isenção das contribuições.
 CREATE OR REPLACE FUNCTION public.quota_is_event_payer(p_user_id uuid)
 RETURNS boolean
 LANGUAGE sql
@@ -122,10 +140,7 @@ AS $$
     WHERE pr.id = p_user_id
       AND pr.role IN ('desbravador', 'dirigente')
       AND NOT public.is_hidden_from_ranking(pr.full_name)
-      AND NOT (
-        COALESCE((SELECT event_fee_exempt_follow FROM public.quota_settings WHERE id), true)
-        AND EXISTS (SELECT 1 FROM public.quota_exemptions e WHERE e.user_id = pr.id)
-      )
+      AND NOT EXISTS (SELECT 1 FROM public.event_fee_exemptions e WHERE e.user_id = pr.id)
   );
 $$;
 
@@ -234,12 +249,12 @@ CREATE TRIGGER quota_event_keep_paid
   BEFORE DELETE ON public.events
   FOR EACH ROW EXECUTE FUNCTION public.quota_event_keep_paid();
 
--- Ligar/desligar as contribuições, valor por omissão e se os isentos de quotas
--- também não pagam. Ao ligar, acerta os eventos que já têm valor.
+-- Ligar/desligar as contribuições e o valor por omissão. Ao ligar, acerta os
+-- eventos que já têm valor.
+DROP FUNCTION IF EXISTS public.quota_save_event_settings(boolean, numeric, boolean);
 CREATE OR REPLACE FUNCTION public.quota_save_event_settings(
   p_enabled boolean,
-  p_default_eur numeric,
-  p_exempt_follow boolean
+  p_default_eur numeric
 )
 RETURNS void
 LANGUAGE plpgsql
@@ -261,7 +276,6 @@ BEGIN
   UPDATE public.quota_settings
   SET event_fees_enabled = COALESCE(p_enabled, false),
       event_fee_default_eur = v_default,
-      event_fee_exempt_follow = COALESCE(p_exempt_follow, true),
       updated_at = now(), updated_by = auth.uid()
   WHERE id;
 
@@ -274,10 +288,11 @@ END;
 $$;
 
 -- ============================================================================
--- 3. PAGAMENTOS: quotas e contribuições juntas
+-- 3. PAGAMENTOS (quotas e contribuições sempre em separado)
 -- ============================================================================
 
--- Igual à das quotas, mas aceita contribuições (sem período).
+-- Igual à das quotas, mas aceita contribuições (sem período). Um pagamento é
+-- só de quotas ou só de contribuições.
 CREATE OR REPLACE FUNCTION public.quota_collect_charges(p_charge_ids uuid[], p_advance jsonb, p_as_coordinator boolean)
 RETURNS uuid[]
 LANGUAGE plpgsql
@@ -347,6 +362,11 @@ BEGIN
   END IF;
 
   PERFORM 1 FROM public.quota_charges WHERE id = ANY (v_ids) FOR UPDATE;
+
+  IF EXISTS (SELECT 1 FROM public.quota_charges WHERE id = ANY (v_ids) AND period_id IS NOT NULL)
+     AND EXISTS (SELECT 1 FROM public.quota_charges WHERE id = ANY (v_ids) AND event_id IS NOT NULL) THEN
+    RAISE EXCEPTION 'As quotas e as contribuições pagam-se em separado.';
+  END IF;
 
   SELECT count(*) INTO v_bad
   FROM public.quota_charges c LEFT JOIN public.quota_periods p ON p.id = c.period_id
@@ -546,8 +566,7 @@ BEGIN
 END;
 $$;
 
--- Isentar: as contribuições por pagar também ficam perdoadas se os isentos de
--- quotas não pagam contribuições.
+-- Isentar das QUOTAS (só mexe nas quotas; as contribuições têm a sua isenção).
 CREATE OR REPLACE FUNCTION public.quota_set_exempt(
   p_user_id uuid,
   p_exempt boolean,
@@ -561,7 +580,6 @@ SET search_path TO 'public'
 AS $$
 DECLARE
   v_reason text := NULLIF(btrim(COALESCE(p_reason, '')), '');
-  v_follow boolean := COALESCE((SELECT event_fee_exempt_follow FROM public.quota_settings WHERE id), true);
 BEGIN
   IF public.get_my_real_role() IS DISTINCT FROM 'coordenador' THEN
     RAISE EXCEPTION 'Sem permissão.';
@@ -582,12 +600,62 @@ BEGIN
       UPDATE public.quota_charges
       SET forgiven_at = now(), forgiven_by = auth.uid(),
           forgiven_reason = COALESCE(v_reason, 'Isento de quotas'), forgiven_with_period = false
-      WHERE user_id = p_user_id AND payment_id IS NULL AND forgiven_at IS NULL
-        AND (period_id IS NOT NULL OR v_follow);
+      WHERE user_id = p_user_id AND payment_id IS NULL AND forgiven_at IS NULL AND period_id IS NOT NULL;
     END IF;
   ELSE
     DELETE FROM public.quota_exemptions WHERE user_id = p_user_id;
     PERFORM public.quota_sync();
+  END IF;
+END;
+$$;
+
+-- Isentar das CONTRIBUIÇÕES (deixa de as dever; por omissão as por pagar ficam
+-- perdoadas). Tirar a isenção volta a acertar os eventos em que esteve presente.
+CREATE OR REPLACE FUNCTION public.quota_set_event_exempt(
+  p_user_id uuid,
+  p_exempt boolean,
+  p_reason text DEFAULT NULL,
+  p_forgive_open boolean DEFAULT true
+)
+RETURNS void
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path TO 'public'
+AS $$
+DECLARE
+  v_reason text := NULLIF(btrim(COALESCE(p_reason, '')), '');
+  v_event uuid;
+BEGIN
+  IF public.get_my_real_role() IS DISTINCT FROM 'coordenador' THEN
+    RAISE EXCEPTION 'Sem permissão.';
+  END IF;
+  IF v_reason IS NOT NULL AND length(v_reason) > 300 THEN
+    RAISE EXCEPTION 'O motivo é demasiado longo (máximo 300 caracteres).';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.profiles WHERE id = p_user_id) THEN
+    RAISE EXCEPTION 'Membro não encontrado.';
+  END IF;
+  PERFORM pg_advisory_xact_lock(hashtext('quotas'));
+
+  IF COALESCE(p_exempt, false) THEN
+    INSERT INTO public.event_fee_exemptions (user_id, reason, created_by)
+    VALUES (p_user_id, v_reason, auth.uid())
+    ON CONFLICT (user_id) DO UPDATE SET reason = EXCLUDED.reason;
+    IF COALESCE(p_forgive_open, true) THEN
+      UPDATE public.quota_charges
+      SET forgiven_at = now(), forgiven_by = auth.uid(),
+          forgiven_reason = COALESCE(v_reason, 'Isento de contribuições'), forgiven_with_period = false
+      WHERE user_id = p_user_id AND payment_id IS NULL AND forgiven_at IS NULL AND event_id IS NOT NULL;
+    END IF;
+  ELSE
+    DELETE FROM public.event_fee_exemptions WHERE user_id = p_user_id;
+    FOR v_event IN
+      SELECT DISTINCT a.event_id FROM public.event_attendance a
+      JOIN public.events e ON e.id = a.event_id AND e.fee_eur IS NOT NULL
+      WHERE a.user_id = p_user_id
+    LOOP
+      PERFORM public.quota_sync_event_charges(v_event);
+    END LOOP;
   END IF;
 END;
 $$;
@@ -620,6 +688,7 @@ BEGIN
       'full_name', pr.full_name,
       'is_me', pr.id = auth.uid(),
       'payer', (v_quotas AND public.quota_is_payer(pr.id)),
+      'event_exempt', EXISTS (SELECT 1 FROM public.event_fee_exemptions x WHERE x.user_id = pr.id),
       'charges', COALESCE((
         SELECT jsonb_agg(jsonb_build_object(
                  'id', c.id,
@@ -647,11 +716,19 @@ BEGIN
           AND ((c.period_id IS NOT NULL AND v_quotas AND p.forgiven_at IS NULL AND (p.starts_on <= v_today OR c.payment_id IS NOT NULL))
             OR (c.event_id IS NOT NULL AND v_events))
       ), '[]'::jsonb),
+      -- O último "Já paguei" recusado (30 dias), à parte para quotas e contribuições.
       'rejected', (
         SELECT jsonb_build_object('reason', qp.resolved_reason, 'at', qp.resolved_at)
         FROM public.quota_payments qp
         WHERE qp.status = 'recusado' AND qp.resolved_at > now() - interval '30 days'
-          AND EXISTS (SELECT 1 FROM public.quota_charges c WHERE c.id = ANY (qp.charge_ids) AND c.user_id = pr.id AND c.payment_id IS NULL)
+          AND EXISTS (SELECT 1 FROM public.quota_charges c WHERE c.id = ANY (qp.charge_ids) AND c.user_id = pr.id AND c.payment_id IS NULL AND c.period_id IS NOT NULL)
+        ORDER BY qp.resolved_at DESC LIMIT 1
+      ),
+      'rejected_events', (
+        SELECT jsonb_build_object('reason', qp.resolved_reason, 'at', qp.resolved_at)
+        FROM public.quota_payments qp
+        WHERE qp.status = 'recusado' AND qp.resolved_at > now() - interval '30 days'
+          AND EXISTS (SELECT 1 FROM public.quota_charges c WHERE c.id = ANY (qp.charge_ids) AND c.user_id = pr.id AND c.payment_id IS NULL AND c.event_id IS NOT NULL)
         ORDER BY qp.resolved_at DESC LIMIT 1
       )
     ) AS person
@@ -697,13 +774,15 @@ GRANT EXECUTE ON FUNCTION public.quota_payment_label(uuid) TO service_role;
 REVOKE ALL ON FUNCTION public.quota_record_movements(uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.quota_record_movements(uuid) TO service_role;
 
-REVOKE ALL ON FUNCTION public.quota_save_event_settings(boolean, numeric, boolean) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.quota_save_event_settings(boolean, numeric) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.quota_set_event_exempt(uuid, boolean, text, boolean) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.quota_reverse_payment(uuid, text) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.quota_declare_payment(uuid[], public.payment_method, uuid, jsonb, text) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.quota_set_exempt(uuid, boolean, text, boolean) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.quota_my_overview() FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.cofre_sign(public.cash_movement_kind, public.cash_movement_kind) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.quota_save_event_settings(boolean, numeric, boolean) TO authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.quota_save_event_settings(boolean, numeric) TO authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.quota_set_event_exempt(uuid, boolean, text, boolean) TO authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.quota_reverse_payment(uuid, text) TO authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.quota_declare_payment(uuid[], public.payment_method, uuid, jsonb, text) TO authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.quota_set_exempt(uuid, boolean, text, boolean) TO authenticated, service_role;
