@@ -17,8 +17,8 @@ export interface ClubMandate {
   created_at: string
 }
 
-/** Funções habituais, pela ordem em que aparecem nas assinaturas. Há também "Outro" (texto livre). */
-export const MANDATE_TITLES = ['Diretor', 'Diretor associado', 'Secretário', 'Tesoureiro', 'Capelão'] as const
+/** Funções da lista, pela ordem em que aparecem nas assinaturas. Há também "Outro" (texto livre), que assina no fim. */
+export const MANDATE_TITLES = ['Diretor', 'Vice-Diretor', 'Secretário', 'Tesoureiro'] as const
 
 const titleRank = (title: string) => {
   const i = (MANDATE_TITLES as readonly string[]).indexOf(title)

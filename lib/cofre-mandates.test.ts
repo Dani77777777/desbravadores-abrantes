@@ -19,7 +19,7 @@ describe('mandatos', () => {
   test('ordem das assinaturas: função, depois quem começou primeiro', () => {
     const list = [
       md('t', 'Tesoureiro', '2026-01-01', null),
-      md('x', 'Responsável da loja', '2026-01-01', null),
+      md('x', 'Capelão', '2026-01-01', null),
       md('d2', 'Diretor', '2026-03-16', null),
       md('d1', 'Diretor', '2026-01-01', '2026-03-15'),
       md('old', 'Secretário', '2025-01-01', '2025-12-31'),

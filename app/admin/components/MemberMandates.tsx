@@ -1,6 +1,6 @@
 'use client'
 
-// Membros → Gerir → Cargo: função na coordenação (Diretor, Tesoureiro, ...) com
+// Membros → Gerir → Cargo: função na coordenação (Diretor, Vice-Diretor, Secretário, Tesoureiro) com
 // datas, guardada como mandato em club_mandates. O relatório do Cofre imprime
 // as assinaturas de quem estava em funções no período.
 // Só para coordenadores (não dirigentes) e só a coordenação real gere (RLS).
@@ -95,6 +95,7 @@ function MandateForm({ member, mandate, today, onDone }: {
 }) {
   const supabase = createClient()
   const router = useRouter()
+  // Uma função fora da lista (incluindo as antigas) edita-se em "Outro".
   const knownTitle = mandate && (MANDATE_TITLES as readonly string[]).includes(mandate.title) ? mandate.title : null
   const [title, setTitle] = useState<string>(mandate ? (knownTitle ?? OTHER) : '')
   const [otherTitle, setOtherTitle] = useState(mandate && !knownTitle ? mandate.title : '')
@@ -138,7 +139,7 @@ function MandateForm({ member, mandate, today, onDone }: {
         <option value={OTHER}>Outro</option>
       </select>
       {title === OTHER && (
-        <Input aria-label="Outra função" placeholder="Ex.: Conselheiro" maxLength={60} value={otherTitle} onChange={e => setOtherTitle(e.target.value)} className="h-9 bg-white" />
+        <Input aria-label="Outra função" placeholder="Escreve a função" maxLength={60} value={otherTitle} onChange={e => setOtherTitle(e.target.value)} className="h-9 bg-white" />
       )}
       <div className="grid grid-cols-2 gap-2">
         <label className="space-y-1">

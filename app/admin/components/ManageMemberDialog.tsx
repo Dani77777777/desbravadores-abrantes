@@ -570,7 +570,7 @@ export function ManageMemberDialog({
                 {savingRole ? 'A guardar...' : sectionChanged ? `Mudar para ${SECTION_LABELS[tempSection]}` : 'Guardar cargo'}
               </Button>
 
-              {/* Função na coordenação (Diretor, Tesoureiro, ...): só coordenadores, não dirigentes */}
+              {/* Função na coordenação (Diretor, Vice-Diretor, Secretário, Tesoureiro): só coordenadores, não dirigentes */}
               {mandates !== undefined && (member.role === 'coordenador' || (mandates?.length ?? 0) > 0) && (
                 <MemberMandates member={member} mandates={mandates} today={lisbonToday} />
               )}

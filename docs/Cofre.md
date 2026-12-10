@@ -462,8 +462,8 @@ deixou de ter. Para o relatório levar as assinaturas da coordenação **dessa a
 - `club_mandates` (`supabase-migration-cofre-mandatos.sql`): `person_name`, `title`, `starts_on`,
   `ends_on` (vazio = em funções) e `profile_id`. Imprime-se sempre o nome guardado. Só a
   coordenação real lê e escreve, diretamente na tabela (RLS).
-- Funções: lista fixa (`MANDATE_TITLES` em `lib/cofre-mandates.ts`: Diretor, Diretor associado,
-  Secretário, Tesoureiro, Capelão) + "Outro" com texto livre. A ordem da lista é a ordem das
+- Funções: lista fixa (`MANDATE_TITLES` em `lib/cofre-mandates.ts`: Diretor, Vice-Diretor,
+  Secretário, Tesoureiro) + "Outro" com texto livre. A ordem da lista é a ordem das
   assinaturas.
 - Membros → Gerir → **Cargo** → "Função na coordenação" (`app/admin/components/MemberMandates.tsx`):
   só para membros coordenadores (não dirigentes) e só a coordenação real vê. Adicionar, editar
