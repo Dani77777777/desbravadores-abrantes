@@ -2,7 +2,7 @@
 
 import { useRef, useState, useEffect, type ReactNode } from 'react'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { AlarmClock, Calendar, Clock, Coins, Download, MapPin, Share2, Trophy, Loader2, Video } from 'lucide-react'
+import { AlarmClock, Calendar, Clock, Coins, Download, MapPin, Share2, Trophy, Loader2, Video, Ticket, Wallet } from 'lucide-react'
 import { toast } from 'sonner'
 import { QRCodeCanvas } from 'qrcode.react'
 import { displayFont } from '@/components/landing/fonts'
@@ -27,6 +27,9 @@ interface Event {
   is_finished?: boolean | null
   rsvp_enabled?: boolean | null
   rsvp_deadline?: string | null
+  /** Contribuição por pessoa (quem vier paga) e preço da inscrição (evento pago). */
+  fee_eur?: number | string | null
+  price_eur?: number | string | null
 }
 
 const SECTION_LABELS: Record<string, string> = {
@@ -92,12 +95,43 @@ function deadlineLine(iso: string) {
 
 type RsvpInfo = { label: string; when: string | null }
 
-/** Confirmação de presença (null se o evento não pede ou já fechou). */
+/** Confirmação de presença (null se o evento não pede ou já fechou). Num evento pago, o «Vou» é a inscrição. */
 function rsvpInfo(e: Event): RsvpInfo | null {
   if (!e.rsvp_enabled || !isRsvpOpen({ ...e, rsvp_enabled: true }, Date.now())) return null
+  const paid = e.price_eur != null
   return e.rsvp_deadline
-    ? { label: 'Confirma a presença até', when: deadlineLine(e.rsvp_deadline) }
-    : { label: 'Confirma a tua presença', when: null }
+    ? { label: paid ? 'Inscreve-te até' : 'Confirma a presença até', when: deadlineLine(e.rsvp_deadline) }
+    : { label: paid ? 'Inscreve-te' : 'Confirma a tua presença', when: null }
+}
+
+/** "30 €" ou "1,50 €". */
+const eur = (v: number | string) => {
+  const n = Number(v)
+  return `${Number.isInteger(n) ? n : n.toFixed(2).replace('.', ',')} €`
+}
+
+type MoneyInfo = { paid: boolean; amount: string }
+
+/** Dinheiro do evento: inscrição (pago) ou contribuição. null se for gratuito. */
+function moneyInfo(e: Event): MoneyInfo | null {
+  if (e.price_eur != null) return { paid: true, amount: eur(e.price_eur) }
+  if (e.fee_eur != null) return { paid: false, amount: eur(e.fee_eur) }
+  return null
+}
+
+/** Linha do dinheiro na imagem: "Inscrição: 30 € por pessoa" + como se paga. */
+function MoneyRow({ e, size }: { e: Event; size: number }) {
+  const m = moneyInfo(e)
+  if (!m) return null
+  const Icon = m.paid ? Wallet : Ticket
+  return (
+    <InfoRow size={size} icon={<Icon size={size} strokeWidth={2.4} />}>
+      {m.paid ? 'Inscrição' : 'Contribuição'}: {m.amount} por pessoa
+      <span style={{ display: 'block', fontSize: size * 0.68, fontWeight: 600, color: C.muted, marginTop: size * 0.1 }}>
+        {m.paid ? 'Diz «Vou» no Painel e paga a um coordenador' : 'Traz no dia ou paga a um coordenador'}
+      </span>
+    </InfoRow>
+  )
 }
 
 /** Para o texto da partilha. */
@@ -316,6 +350,7 @@ const WideCard = ({ event, logoDataUrl, qrDataUrl }: CardProps) => {
               <InfoRow size={32} icon={<Calendar size={32} strokeWidth={2.4} />}>{dateLine(event)}</InfoRow>
               <InfoRow size={32} icon={<Clock size={32} strokeWidth={2.4} />}>{timeLine(event)}</InfoRow>
               <PlaceRow e={event} size={32} max={60} />
+              <MoneyRow e={event} size={32} />
             </div>
           </div>
 
@@ -354,7 +389,10 @@ const WideCard = ({ event, logoDataUrl, qrDataUrl }: CardProps) => {
 const SquareCard = ({ event, logoDataUrl }: CardProps) => {
   const section = event.target_section ? SECTION_LABELS[event.target_section] : 'Todo o clube'
   const rsvp = rsvpInfo(event)
-  const titleSize = event.title.length > 30 ? 66 : event.title.length > 18 ? 78 : 92
+  // Com o dinheiro e a faixa do «Vou» ao mesmo tempo, o título e as linhas encolhem um pouco para caber.
+  const tight = !!moneyInfo(event) && !!rsvp
+  const titleSize = Math.round((event.title.length > 30 ? 66 : event.title.length > 18 ? 78 : 92) * (tight ? 0.84 : 1))
+  const row = tight ? 24 : 27
 
   return (
     <div style={{ width: 1080, height: 1080, position: 'relative', overflow: 'hidden', boxSizing: 'border-box', fontFamily: BODY, color: C.white }}>
@@ -381,7 +419,7 @@ const SquareCard = ({ event, logoDataUrl }: CardProps) => {
         </div>
 
         {/* título + info */}
-        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'center', gap: 22 }}>
+        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'center', gap: tight ? 16 : 22 }}>
           <h1 style={{ fontFamily: DISPLAY, fontSize: titleSize, fontWeight: 800, lineHeight: 1.02, letterSpacing: -1.5, margin: 0, textShadow: '0 8px 30px rgba(0,0,0,0.35)' }}>
             {event.title}
           </h1>
@@ -389,14 +427,15 @@ const SquareCard = ({ event, logoDataUrl }: CardProps) => {
           {event.description && !rsvp && (
             <p style={{ fontSize: 27, color: C.muted, margin: 0, lineHeight: 1.45 }}>{truncate(event.description, 110)}</p>
           )}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-            <InfoRow size={27} icon={<Calendar size={27} strokeWidth={2.4} />}>{dateLine(event)}</InfoRow>
-            <InfoRow size={27} icon={<Clock size={27} strokeWidth={2.4} />}>{timeLine(event)}</InfoRow>
-            <PlaceRow e={event} size={27} max={48} />
+          <div style={{ display: 'flex', flexDirection: 'column', gap: tight ? 11 : 14 }}>
+            <InfoRow size={row} icon={<Calendar size={row} strokeWidth={2.4} />}>{dateLine(event)}</InfoRow>
+            <InfoRow size={row} icon={<Clock size={row} strokeWidth={2.4} />}>{timeLine(event)}</InfoRow>
+            <PlaceRow e={event} size={row} max={48} />
+            <MoneyRow e={event} size={row} />
           </div>
         </div>
 
-        {rsvp && <div style={{ marginBottom: 30 }}><RsvpBanner info={rsvp} size={25} /></div>}
+        {rsvp && <div style={{ marginTop: 20, marginBottom: 30 }}><RsvpBanner info={rsvp} size={25} /></div>}
 
         {/* rodapé */}
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', paddingTop: 26, borderTop: `1.5px solid ${C.line}` }}>
@@ -461,6 +500,12 @@ export function EventShareDialog({ event, open, onOpenChange }: EventShareDialog
       if (event.location) lines.push(`📍 ${event.location}`)
       const map = googleMapsUrl(event)
       if (map && event.location_lat != null) lines.push(`🗺️ ${map}`)
+    }
+    const money = moneyInfo(event)
+    if (money) {
+      lines.push(money.paid
+        ? `💶 Inscrição: ${money.amount} por pessoa (diz «Vou» no Painel e paga a um coordenador)`
+        : `🎟️ Contribuição: ${money.amount} por pessoa (traz no dia ou paga a um coordenador)`)
     }
     const rsvp = rsvpInfo(event)
     if (rsvp) lines.push('', `⏰ ${rsvpText(rsvp)} (no Painel: Vou / Não vou)`)
@@ -587,7 +632,7 @@ export function EventShareDialog({ event, open, onOpenChange }: EventShareDialog
           </button>
         </div>
         <p className="-mt-1 text-center text-[11px] text-stone-400">
-          {rsvpInfo(event) ? 'Inclui o prazo para confirmar a presença.' : 'WhatsApp, Instagram, redes sociais…'}
+          {rsvpInfo(event) ? (event.price_eur != null ? 'Inclui o preço e o prazo para te inscreveres.' : 'Inclui o prazo para confirmar a presença.') : moneyInfo(event) ? 'Inclui a contribuição.' : 'WhatsApp, Instagram, redes sociais…'}
         </p>
 
         {/* fora do ecrã: QR para extrair e os cartões em tamanho real para a captura */}
