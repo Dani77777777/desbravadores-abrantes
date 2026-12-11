@@ -23,7 +23,7 @@ import { quotaMissingCents, quotaPeople, quotaView, type QuotaOverview } from '@
 import { LandingPage } from '@/components/landing/LandingPage'
 import type { PublicEvent } from '@/components/landing/NextEventCard'
 import { getJAEvents, filterJAEventsForSection } from '@/utils/ja-agenda'
-import { GAMES, activeMultiplier, fetchGameSettings, gameVisibilityFor } from '@/utils/games'
+import { GAMES, activeMultiplier, fetchGameSettings, fetchPointCampaigns, gameVisibilityFor } from '@/utils/games'
 
 const D = displayFont.className
 
@@ -56,7 +56,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
 
   if (!user) {
     if (openEventId) redirect(`/login?next=${encodeURIComponent(`/?evento=${openEventId}`)}`)
-      const gameSettings = await fetchGameSettings(supabase)
+      const [gameSettings, campaigns] = await Promise.all([fetchGameSettings(supabase), fetchPointCampaigns(supabase)])
       const gameVisibility = Object.fromEntries(GAMES.map((g) => [g.id, gameVisibilityFor(gameSettings[g.id], null)]))
       // Próximo evento aberto a todo o clube (sem secção) para mostrar aos visitantes
       const nextEventQuery = (cols: string) => supabase
@@ -76,7 +76,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
       if (result.error) result = await nextEventQuery(coordCols)
       if (result.error) result = await nextEventQuery(baseCols)
       const nextEvent = result.data
-      const gameMultipliers = Object.fromEntries(GAMES.map((g) => [g.id, activeMultiplier(gameSettings[g.id])]))
+      const gameMultipliers = Object.fromEntries(GAMES.map((g) => [g.id, activeMultiplier(campaigns[g.id])]))
       return <LandingPage gameVisibility={gameVisibility} nextEvent={nextEvent} gameMultipliers={gameMultipliers} />
   }
 

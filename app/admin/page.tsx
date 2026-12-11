@@ -27,7 +27,7 @@ import type { CashMovement, CofreTransfer, HolderBalance } from '@/lib/cofre'
 import type { ClubMandate, ClubRoleChange } from '@/lib/cofre-mandates'
 import { Users, ListChecks, Megaphone, MessageSquare, LayoutDashboard, CalendarDays, ShoppingBag, QrCode, Gamepad2, ClipboardList, ScrollText, Wrench, Vault, CalendarClock, Sparkles, Receipt } from 'lucide-react'
 import { effectiveRole, effectiveLeadershipSection, isHelper, helperLabel } from '@/utils/permissions'
-import { fetchGameSettings } from '@/utils/games'
+import { fetchGameSettings, fetchPointCampaigns } from '@/utils/games'
 import { displayFont } from '@/components/landing/fonts'
 import { STORE_PRODUCT_COLUMNS } from '@/lib/store-economy'
 import { expireUnpaidStoreOrders } from '@/lib/store-maintenance'
@@ -357,6 +357,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
 
   // Disponibilidade dos jogos (aba "Jogos")
   const gameSettings = activeTab === 'games' ? await fetchGameSettings(supabase) : null
+  const pointCampaigns = activeTab === 'games' ? await fetchPointCampaigns(supabase) : {}
 
   // Analítica dos jogos a solo: 7 e 30 dias, cada um comparado com o período anterior
   // (por isso 60 dias de dados). A RLS já limita o dirigente à sua classe.
@@ -581,6 +582,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
         {activeTab === 'games' && gameSettings && (
           <GamesPanel
             initialSettings={gameSettings}
+            initialCampaigns={pointCampaigns}
             canEdit={isCoordenador}
             isCoordenador={isCoordenador}
           />

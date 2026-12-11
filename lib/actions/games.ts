@@ -8,9 +8,12 @@ import {
   POINTS_MULTIPLIERS,
   getGame,
   isOpenToEveryone,
+  fetchPointCampaigns,
   normalizeGameSetting,
+  resolveMultiplierWindow,
   type GameRole,
   type GameSetting,
+  type PointCampaign,
 } from '@/utils/games'
 
 /** Colunas/tabela em falta: a migração ainda não foi corrida no Supabase. */
@@ -74,71 +77,110 @@ export async function updateGameSetting(
   return { setting: normalizeGameSetting(gameId, data as Partial<GameSetting>) }
 }
 
-// ── Multiplicador de pontos (campanhas) ───────────────────────
+// ── Multiplicador de pontos (campanhas em fila) ───────────────
 // Só jogos singleplayer: nos jogos ao vivo é o anfitrião que paga no fim da
 // sessão, com valores fixos, e não faz sentido multiplicá-los aqui.
-export async function updateGamePointsMultiplier(
-  gameId: string,
-  input: { multiplier: number; endsAt: string | null },
-): Promise<{ setting?: GameSetting; error?: string }> {
-  const game = getGame(gameId)
-  if (!game) return { error: 'Jogo desconhecido.' }
-  if (!game.singlePlayer) return { error: 'O multiplicador só existe nos jogos de um jogador.' }
+// Cada campanha é uma linha de game_point_campaigns; podem estar várias em
+// fila e, se se sobrepuserem, game_points_multiplier usa a maior.
 
-  const multiplier = Number(input.multiplier)
-  if (!(POINTS_MULTIPLIERS as readonly number[]).includes(multiplier)) {
-    return { error: 'Multiplicador inválido.' }
-  }
+type CampaignsResult = { campaigns?: PointCampaign[]; error?: string }
 
-  const endsAt = input.endsAt ? new Date(input.endsAt) : null
-  if (endsAt && Number.isNaN(endsAt.getTime())) return { error: 'Data de fim inválida.' }
-  if (multiplier > 1) {
-    if (!endsAt) return { error: 'Escolhe até quando dura a campanha.' }
-    if (endsAt.getTime() <= Date.now()) return { error: 'A data de fim já passou.' }
-  }
+const MISSING_CAMPAIGNS_MESSAGE = 'Falta correr supabase-migration-game-point-campaigns.sql no Supabase.'
 
+/** Cliente + garantia de que quem pede é da coordenação. */
+async function coordinatorClient() {
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
-  if (!user) return { error: 'Sessão expirada. Volta a entrar.' }
-
+  if (!user) return { error: 'Sessão expirada. Volta a entrar.' as const }
   const { data: profile } = await supabase
     .from('profiles')
     .select('role, helper_role')
     .eq('id', user.id)
     .maybeSingle()
   if (effectiveRole(profile) !== 'coordenador') {
-    return { error: 'Só a coordenação pode mexer no multiplicador de pontos.' }
+    return { error: 'Só a coordenação pode mexer no multiplicador de pontos.' as const }
   }
+  return { supabase, user }
+}
 
-  // A campanha arranca no momento em que é ligada; a 1× limpa a janela toda.
-  const patch = multiplier > 1
-    ? {
-        points_multiplier: multiplier,
-        multiplier_starts_at: new Date().toISOString(),
-        multiplier_ends_at: endsAt!.toISOString(),
-      }
-    : { points_multiplier: 1, multiplier_starts_at: null, multiplier_ends_at: null }
-
-  const { data, error } = await supabase
-    .from('game_settings')
-    .upsert(
-      { game_id: gameId, ...patch, updated_by: user.id, updated_at: new Date().toISOString() },
-      { onConflict: 'game_id' },
-    )
-    .select('*')
-    .single()
-
-  if (error) {
-    return {
-      error: MISSING_COLUMN_CODES.includes(error.code)
-        ? 'Falta correr supabase-migration-game-points-multiplier.sql no Supabase.'
-        : error.message,
-    }
-  }
-
+async function afterCampaignChange(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  gameId: string,
+  href: string,
+): Promise<CampaignsResult> {
   revalidatePath('/')
   revalidatePath('/jogos')
   revalidatePath('/admin')
-  revalidatePath(game.href)
-  return { setting: normalizeGameSetting(gameId, data as Partial<GameSetting>) }
+  revalidatePath(href)
+  const map = await fetchPointCampaigns(supabase, gameId)
+  return { campaigns: map[gameId] ?? [] }
+}
+
+/** Junta uma campanha à fila do jogo. startsAt null = começa já. */
+export async function createPointCampaign(
+  gameId: string,
+  input: { multiplier: number; startsAt?: string | null; endsAt: string | null },
+): Promise<CampaignsResult> {
+  const game = getGame(gameId)
+  if (!game) return { error: 'Jogo desconhecido.' }
+  if (!game.singlePlayer) return { error: 'O multiplicador só existe nos jogos de um jogador.' }
+
+  const multiplier = Number(input.multiplier)
+  if (!(POINTS_MULTIPLIERS as readonly number[]).includes(multiplier) || multiplier <= 1) {
+    return { error: 'Multiplicador inválido.' }
+  }
+  const window = resolveMultiplierWindow(input.startsAt, input.endsAt)
+  if ('error' in window) return { error: window.error }
+
+  const auth = await coordinatorClient()
+  if ('error' in auth) return { error: auth.error }
+  const { supabase, user } = auth
+
+  const { error } = await supabase.from('game_point_campaigns').insert({
+    game_id: gameId,
+    multiplier,
+    starts_at: window.startsAt.toISOString(),
+    ends_at: window.endsAt.toISOString(),
+    created_by: user.id,
+  })
+  if (error) {
+    return { error: MISSING_COLUMN_CODES.includes(error.code) ? MISSING_CAMPAIGNS_MESSAGE : error.message }
+  }
+  return afterCampaignChange(supabase, gameId, game.href)
+}
+
+/**
+ * Tira uma campanha da fila: se já começou termina agora (fica no histórico);
+ * se ainda não começou, é apagada.
+ */
+export async function endPointCampaign(gameId: string, campaignId: string): Promise<CampaignsResult> {
+  const game = getGame(gameId)
+  if (!game) return { error: 'Jogo desconhecido.' }
+
+  const auth = await coordinatorClient()
+  if ('error' in auth) return { error: auth.error }
+  const { supabase } = auth
+
+  const { data: row, error: readError } = await supabase
+    .from('game_point_campaigns')
+    .select('id, starts_at, ends_at')
+    .eq('id', campaignId)
+    .eq('game_id', gameId)
+    .maybeSingle()
+  if (readError) {
+    return { error: MISSING_COLUMN_CODES.includes(readError.code) ? MISSING_CAMPAIGNS_MESSAGE : readError.message }
+  }
+  if (!row) return afterCampaignChange(supabase, gameId, game.href)
+
+  const now = new Date()
+  // Estritamente depois do início: o CHECK exige ends_at > starts_at.
+  const started = new Date(row.starts_at).getTime() < now.getTime()
+  const ended = new Date(row.ends_at).getTime() <= now.getTime()
+  if (!ended) {
+    const { error } = started
+      ? await supabase.from('game_point_campaigns').update({ ends_at: now.toISOString() }).eq('id', campaignId)
+      : await supabase.from('game_point_campaigns').delete().eq('id', campaignId)
+    if (error) return { error: error.message }
+  }
+  return afterCampaignChange(supabase, gameId, game.href)
 }

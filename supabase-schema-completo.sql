@@ -9,11 +9,11 @@
 -- Realtime e os dados iniciais dos jogos.
 --
 -- É o estado final de todas as migrações supabase-*.sql e supabase/migrations/*
--- do repositório (até 2026-12-10, incluindo as quotas, as contribuições e as inscrições), aplicadas por ordem cronológica. Não inclui
+-- do repositório (até 2026-12-11, incluindo as quotas, as contribuições, as inscrições e as campanhas de pontos em fila), aplicadas por ordem cronológica. Não inclui
 -- os ficheiros supabase-teste-*.sql (dados de teste do VanaCoro).
 --
--- Conteúdo: 7 enums · 110 tabelas · 5 vistas · 202 funções · 34 triggers
---           72 índices · 181 políticas RLS (+ 9 no storage) · 2 triggers de perfil em auth.users
+-- Conteúdo: 7 enums · 111 tabelas · 5 vistas · 202 funções · 34 triggers
+--           73 índices · 185 políticas RLS (+ 9 no storage) · 2 triggers de perfil em auth.users
 --           459 linhas de dados iniciais (definições, packs, versículos, perguntas)
 --
 -- COMO CORRER
@@ -67,7 +67,7 @@
 --       raffle_screens, question_raffle_prizes, timer_screens, team_screens,
 --       club_screens, trip_plans
 --   Centro de Jogos:
---       game_settings, game_plays
+--       game_settings, game_point_campaigns, game_plays
 --   Registo de erros do cliente (ecrãs de erro):
 --       client_error_logs
 --   VANTUR:
@@ -22019,6 +22019,76 @@ ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public GRANT ALL ON FUNCTIO
 ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public GRANT ALL ON TABLES TO anon;
 ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public GRANT ALL ON TABLES TO authenticated;
 ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public GRANT ALL ON TABLES TO service_role;
+
+
+--
+-- Campanhas de pontos em fila (supabase-migration-game-point-campaigns.sql, 2026-12-11):
+-- game_point_campaigns substitui as colunas points_multiplier / multiplier_*_at
+-- de game_settings (ficam, mas já não contam). Sobreposição → vale a maior.
+--
+
+-- 1. TABELA -------------------------------------------------------------------
+
+CREATE TABLE IF NOT EXISTS public.game_point_campaigns (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  game_id text NOT NULL,
+  multiplier numeric(4,2) NOT NULL,
+  starts_at timestamptz NOT NULL,
+  ends_at timestamptz NOT NULL,
+  created_by uuid REFERENCES public.profiles(id) ON DELETE SET NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT game_point_campaigns_multiplier_range CHECK (multiplier > 1 AND multiplier <= 10),
+  CONSTRAINT game_point_campaigns_window CHECK (ends_at > starts_at)
+);
+
+CREATE INDEX IF NOT EXISTS game_point_campaigns_game_ends_idx
+  ON public.game_point_campaigns (game_id, ends_at);
+
+ALTER TABLE public.game_point_campaigns ENABLE ROW LEVEL SECURITY;
+
+-- Toda a gente vê (o Centro de Jogos e a página inicial mostram as campanhas).
+DROP POLICY IF EXISTS "Anyone can view point campaigns" ON public.game_point_campaigns;
+CREATE POLICY "Anyone can view point campaigns" ON public.game_point_campaigns
+  FOR SELECT USING (true);
+
+-- Só a coordenação cria, termina ou cancela (o mesmo critério de game_settings).
+DROP POLICY IF EXISTS "Coordinators can insert point campaigns" ON public.game_point_campaigns;
+CREATE POLICY "Coordinators can insert point campaigns" ON public.game_point_campaigns
+  FOR INSERT WITH CHECK (public.get_my_role() = 'coordenador');
+
+DROP POLICY IF EXISTS "Coordinators can update point campaigns" ON public.game_point_campaigns;
+CREATE POLICY "Coordinators can update point campaigns" ON public.game_point_campaigns
+  FOR UPDATE USING (public.get_my_role() = 'coordenador')
+  WITH CHECK (public.get_my_role() = 'coordenador');
+
+DROP POLICY IF EXISTS "Coordinators can delete point campaigns" ON public.game_point_campaigns;
+CREATE POLICY "Coordinators can delete point campaigns" ON public.game_point_campaigns
+  FOR DELETE USING (public.get_my_role() = 'coordenador');
+
+GRANT SELECT ON public.game_point_campaigns TO anon, authenticated;
+GRANT INSERT, UPDATE, DELETE ON public.game_point_campaigns TO authenticated;
+GRANT ALL ON public.game_point_campaigns TO service_role;
+
+
+-- 3. O QUE MULTIPLICA OS PONTOS AGORA ------------------------------------------
+-- Mesma assinatura de sempre: as RPCs de prémios (Vantur, VanaTrilha,
+-- VanaCódigo, VanaSentinela, VanaArca) não mudam. Sobreposição → vale a maior.
+
+CREATE OR REPLACE FUNCTION public.game_points_multiplier(p_game_id text)
+RETURNS numeric
+LANGUAGE sql STABLE
+SET search_path = public
+AS $$
+  SELECT COALESCE((
+    SELECT max(c.multiplier)
+    FROM public.game_point_campaigns c
+    WHERE c.game_id = p_game_id
+      AND c.starts_at <= now()
+      AND c.ends_at > now()
+  ), 1);
+$$;
+
+GRANT EXECUTE ON FUNCTION public.game_points_multiplier(text) TO anon, authenticated;
 
 -- ===========================================================================
 -- 2. AUTH: perfil criado no registo

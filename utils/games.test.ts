@@ -8,76 +8,109 @@ import {
   groupGamesByMode,
   multiplierStatus,
   normalizeGameSetting,
-  type GameSetting,
+  normalizePointCampaign,
+  resolveMultiplierWindow,
+  type PointCampaign,
 } from './games'
 
 const NOW = new Date('2026-09-20T12:00:00Z')
 const hours = (n: number) => new Date(NOW.getTime() + n * 3600_000).toISOString()
 
-function setting(patch: Partial<GameSetting>): GameSetting {
-  return { ...defaultGameSetting('vana-trilha'), ...patch }
+let seq = 0
+function campaign(multiplier: number, from: number, to: number): PointCampaign {
+  seq += 1
+  return { id: `c${seq}`, game_id: 'vana-trilha', multiplier, starts_at: hours(from), ends_at: hours(to) }
 }
 
 describe('multiplierStatus', () => {
-  test('sem campanha configurada os pontos são normais', () => {
-    const s = multiplierStatus(setting({}), NOW)
+  test('sem campanhas os pontos são normais', () => {
+    const s = multiplierStatus([], NOW)
     expect(s.state).toBe('off')
     expect(s.multiplier).toBe(1)
   })
 
   test('dentro da janela multiplica', () => {
-    const s = multiplierStatus(
-      setting({ points_multiplier: 2, multiplier_starts_at: hours(-1), multiplier_ends_at: hours(5) }),
-      NOW,
-    )
+    const s = multiplierStatus([campaign(2, -1, 5)], NOW)
     expect(s.state).toBe('active')
     expect(s.multiplier).toBe(2)
   })
 
   test('antes de começar ainda não multiplica', () => {
-    const s = multiplierStatus(
-      setting({ points_multiplier: 3, multiplier_starts_at: hours(2), multiplier_ends_at: hours(5) }),
-      NOW,
-    )
+    const s = multiplierStatus([campaign(3, 2, 5)], NOW)
     expect(s.state).toBe('scheduled')
     expect(s.multiplier).toBe(1)
     expect(s.configured).toBe(3)
   })
 
   test('acabada a janela volta ao normal sem ninguém desligar', () => {
-    const s = multiplierStatus(
-      setting({ points_multiplier: 2, multiplier_starts_at: hours(-5), multiplier_ends_at: hours(-1) }),
-      NOW,
-    )
-    expect(s.state).toBe('expired')
+    const s = multiplierStatus([campaign(2, -5, -1)], NOW)
+    expect(s.state).toBe('off')
     expect(s.multiplier).toBe(1)
   })
 
-  test('janela sem fim marcado continua a valer', () => {
-    const s = multiplierStatus(
-      setting({ points_multiplier: 1.5, multiplier_starts_at: hours(-48), multiplier_ends_at: null }),
-      NOW,
-    )
-    expect(s.state).toBe('active')
-    expect(s.multiplier).toBe(1.5)
+  test('em fila: a que decorre vale e as seguintes esperam', () => {
+    const now = campaign(2, -1, 5)
+    const next = campaign(3, 5, 10)
+    const later = campaign(5, 20, 30)
+    const s = multiplierStatus([later, now, next], NOW)
+    expect(s.multiplier).toBe(2)
+    expect(s.current?.id).toBe(now.id)
+    expect(s.upcoming.map((c) => c.id)).toEqual([next.id, later.id])
+    // Quando a primeira acaba, entra a seguinte.
+    const after = multiplierStatus([later, now, next], new Date(hours(6)))
+    expect(after.multiplier).toBe(3)
   })
 
-  test('configuração em falta (migração por correr) não rebenta', () => {
+  test('sobrepostas: vale a maior, não se somam', () => {
+    const s = multiplierStatus([campaign(2, -1, 48), campaign(3, -0.5, 2)], NOW)
+    expect(s.multiplier).toBe(3)
+    expect(multiplierStatus([campaign(2, -1, 48), campaign(3, -0.5, 2)], new Date(hours(3))).multiplier).toBe(2)
+  })
+
+  test('sem campanhas carregadas (migração por correr) não rebenta', () => {
     expect(multiplierStatus(undefined, NOW).multiplier).toBe(1)
     expect(multiplierStatus(null, NOW).state).toBe('off')
   })
 })
 
-describe('normalizeGameSetting', () => {
-  test('linha sem as colunas do multiplicador conta como pontuação normal', () => {
-    const s = normalizeGameSetting('vantur', { enabled: true, allowed_roles: ['desbravador'] })
-    expect(s.points_multiplier).toBe(1)
-    expect(s.multiplier_ends_at).toBeNull()
+describe('normalizePointCampaign', () => {
+  test('numeric da BD chega como texto', () => {
+    const c = normalizePointCampaign({ id: 'x', game_id: 'vantur', multiplier: '1.50', starts_at: hours(0), ends_at: hours(1) })
+    expect(c?.multiplier).toBe(1.5)
   })
 
-  test('valores fora do intervalo são cortados', () => {
-    expect(normalizeGameSetting('vantur', { points_multiplier: 99 }).points_multiplier).toBe(10)
-    expect(normalizeGameSetting('vantur', { points_multiplier: 0.1 }).points_multiplier).toBe(1)
+  test('linhas inválidas são ignoradas e o teto é ×10', () => {
+    expect(normalizePointCampaign({ id: 'x', game_id: 'vantur', multiplier: 1, starts_at: hours(0), ends_at: hours(1) })).toBeNull()
+    expect(normalizePointCampaign({ id: 'x', game_id: 'vantur', multiplier: 99, starts_at: hours(0), ends_at: hours(1) })?.multiplier).toBe(10)
+  })
+})
+
+describe('resolveMultiplierWindow', () => {
+  test('sem data de início arranca agora', () => {
+    const w = resolveMultiplierWindow(null, hours(24), NOW)
+    expect('error' in w).toBe(false)
+    if (!('error' in w)) expect(w.startsAt.getTime()).toBe(NOW.getTime())
+  })
+
+  test('data de início futura fica programada', () => {
+    const w = resolveMultiplierWindow(hours(48), hours(72), NOW)
+    if ('error' in w) throw new Error(w.error)
+    expect(w.startsAt.toISOString()).toBe(hours(48))
+    expect(w.endsAt.toISOString()).toBe(hours(72))
+  })
+
+  test('data de início que já passou conta como agora', () => {
+    const w = resolveMultiplierWindow(hours(-3), hours(5), NOW)
+    if ('error' in w) throw new Error(w.error)
+    expect(w.startsAt.getTime()).toBe(NOW.getTime())
+  })
+
+  test('fim antes do início ou já passado é recusado', () => {
+    expect('error' in resolveMultiplierWindow(hours(10), hours(5), NOW)).toBe(true)
+    expect('error' in resolveMultiplierWindow(hours(10), hours(10), NOW)).toBe(true)
+    expect('error' in resolveMultiplierWindow(null, hours(-1), NOW)).toBe(true)
+    expect('error' in resolveMultiplierWindow(null, null, NOW)).toBe(true)
+    expect('error' in resolveMultiplierWindow('lixo', hours(5), NOW)).toBe(true)
   })
 })
 

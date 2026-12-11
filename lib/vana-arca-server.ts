@@ -1,7 +1,7 @@
 import { createServiceClient } from '@/utils/supabase/service'
 import { shortDisplayName } from '@/utils/display-name'
 import { isHiddenFromRanking } from '@/utils/ranking'
-import { activeMultiplier, fetchGameSetting } from '@/utils/games'
+import { activeMultiplier, fetchPointCampaigns } from '@/utils/games'
 import {
   familyAverage,
   familyPositionNote,
@@ -242,6 +242,6 @@ export async function loadPlayerStatus(
 
 export async function currentMultiplier(): Promise<number> {
   const service = createServiceClient()
-  const setting = await fetchGameSetting(service, VANAARCA_GAME_ID)
-  return activeMultiplier(setting)
+  const campaigns = await fetchPointCampaigns(service, VANAARCA_GAME_ID)
+  return activeMultiplier(campaigns[VANAARCA_GAME_ID])
 }

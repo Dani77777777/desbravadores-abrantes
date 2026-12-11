@@ -17,6 +17,7 @@ import {
   type GameAvailabilityTone,
   type GameRole,
   type GameSetting,
+  type PointCampaign,
 } from '@/utils/games'
 
 const TONE_CLASSES: Record<GameAvailabilityTone, string> = {
@@ -27,16 +28,20 @@ const TONE_CLASSES: Record<GameAvailabilityTone, string> = {
 
 export function GamesPanel({
   initialSettings,
+  initialCampaigns,
   canEdit,
   isCoordenador,
 }: {
   initialSettings: Record<string, GameSetting>
+  /** Campanhas de pontos que ainda não acabaram, por jogo. */
+  initialCampaigns: Record<string, PointCampaign[]>
   /** Só a coordenação altera a disponibilidade. */
   canEdit: boolean
   /** Algumas páginas de gestão são exclusivas da coordenação. */
   isCoordenador: boolean
 }) {
   const [settings, setSettings] = useState(initialSettings)
+  const [campaigns, setCampaigns] = useState(initialCampaigns)
   const [saving, setSaving] = useState<string | null>(null)
 
   const games = GAMES.filter((g) => !g.adminCoordOnly || isCoordenador)
@@ -137,7 +142,7 @@ export function GamesPanel({
                 </div>
               </div>
 
-              <div className="space-y-3 border-t border-gray-100 bg-gray-50/60 px-5 py-4">
+              <div className="flex-1 space-y-3 border-t border-gray-100 bg-gray-50/60 px-5 py-4">
                 {canEdit ? (
                   <>
                     <div className="flex items-center justify-between gap-3">
@@ -209,9 +214,9 @@ export function GamesPanel({
                 {game.singlePlayer && (
                   <GamePointsMultiplier
                     game={game}
-                    setting={setting}
+                    campaigns={campaigns[game.id] ?? []}
                     canEdit={canEdit}
-                    onSaved={(next) => setSettings((s) => ({ ...s, [game.id]: next }))}
+                    onChange={(next) => setCampaigns((c) => ({ ...c, [game.id]: next }))}
                   />
                 )}
               </div>

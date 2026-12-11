@@ -43,7 +43,7 @@ export interface GameDefinition {
   adminCoordOnly: boolean;
   /**
    * true → o jogador ganha os pontos sozinho, na sua própria partida.
-   * São estes que podem ter multiplicador de pontos (ver `points_multiplier`):
+   * São estes que podem ter multiplicador de pontos (ver `PointCampaign`):
    * nos jogos ao vivo quem paga é o anfitrião, no fim da sessão.
    */
   singlePlayer: boolean;
@@ -292,13 +292,18 @@ export interface GameSetting {
   allowed_roles: GameRole[];
   /** Esconder o jogo (em vez de o mostrar como indisponível) a quem não pode jogar. */
   hidden: boolean;
-  /**
-   * Campanha de pontos a dobrar (só jogos singleplayer): 1 = pontuação normal.
-   * Só conta dentro da janela; fora dela o valor fica guardado mas não se aplica.
-   */
-  points_multiplier: number;
-  multiplier_starts_at: string | null;
-  multiplier_ends_at: string | null;
+}
+
+/**
+ * Campanha de pontos multiplicados (só jogos singleplayer), em game_point_campaigns.
+ * Podem estar várias em fila no mesmo jogo; se se sobrepuserem, vale a maior.
+ */
+export interface PointCampaign {
+  id: string;
+  game_id: string;
+  multiplier: number;
+  starts_at: string;
+  ends_at: string;
 }
 
 /** Valores aceites no painel — passos redondos, fáceis de explicar ao clube. */
@@ -312,50 +317,148 @@ export function formatMultiplier(multiplier: number): string {
     : String(multiplier).replace(".", ",");
 }
 
-export type MultiplierState = "off" | "scheduled" | "active" | "expired";
+export type MultiplierState = "off" | "scheduled" | "active";
 
 export interface MultiplierStatus {
   state: MultiplierState;
   /** O que multiplica os pontos AGORA (1 quando não há campanha a decorrer). */
   multiplier: number;
-  /** O valor guardado, mesmo que a janela ainda não tenha começado ou já tenha acabado. */
+  /** O valor da campanha mostrada (a que decorre ou, se nenhuma, a próxima). */
   configured: number;
   startsAt: Date | null;
   endsAt: Date | null;
+  /** A campanha que vale agora (a maior, se houver várias sobrepostas). */
+  current: PointCampaign | null;
+  /** As que ainda não começaram, por ordem de início. */
+  upcoming: PointCampaign[];
+}
+
+/** Ordena por início (e, no empate, por fim). */
+function byStart(a: PointCampaign, b: PointCampaign): number {
+  return (
+    new Date(a.starts_at).getTime() - new Date(b.starts_at).getTime() ||
+    new Date(a.ends_at).getTime() - new Date(b.ends_at).getTime()
+  );
 }
 
 export function multiplierStatus(
-  setting: GameSetting | null | undefined,
+  campaigns: PointCampaign[] | null | undefined,
   now: Date = new Date(),
 ): MultiplierStatus {
-  const configured = setting?.points_multiplier ?? 1;
-  const startsAt = setting?.multiplier_starts_at
-    ? new Date(setting.multiplier_starts_at)
-    : null;
-  const endsAt = setting?.multiplier_ends_at
-    ? new Date(setting.multiplier_ends_at)
-    : null;
-  if (!(configured > 1))
-    return { state: "off", multiplier: 1, configured: 1, startsAt, endsAt };
-  if (startsAt && startsAt > now)
-    return { state: "scheduled", multiplier: 1, configured, startsAt, endsAt };
-  if (endsAt && endsAt <= now)
-    return { state: "expired", multiplier: 1, configured, startsAt, endsAt };
+  const t = now.getTime();
+  const list = (campaigns ?? []).filter(
+    (c) => c.multiplier > 1 && new Date(c.ends_at).getTime() > t,
+  );
+  const live = list.filter((c) => new Date(c.starts_at).getTime() <= t);
+  const upcoming = list.filter((c) => new Date(c.starts_at).getTime() > t).sort(byStart);
+
+  // Sobrepostas: vale a maior; no empate, a que dura mais.
+  const current =
+    live.sort(
+      (a, b) =>
+        b.multiplier - a.multiplier ||
+        new Date(b.ends_at).getTime() - new Date(a.ends_at).getTime(),
+    )[0] ?? null;
+
+  if (current) {
+    return {
+      state: "active",
+      multiplier: current.multiplier,
+      configured: current.multiplier,
+      startsAt: new Date(current.starts_at),
+      endsAt: new Date(current.ends_at),
+      current,
+      upcoming,
+    };
+  }
+  const next = upcoming[0];
+  if (next) {
+    return {
+      state: "scheduled",
+      multiplier: 1,
+      configured: next.multiplier,
+      startsAt: new Date(next.starts_at),
+      endsAt: new Date(next.ends_at),
+      current: null,
+      upcoming,
+    };
+  }
   return {
-    state: "active",
-    multiplier: configured,
-    configured,
-    startsAt,
-    endsAt,
+    state: "off",
+    multiplier: 1,
+    configured: 1,
+    startsAt: null,
+    endsAt: null,
+    current: null,
+    upcoming,
   };
 }
 
 /** O que multiplica os pontos deste jogo agora mesmo (1 = normal). */
 export function activeMultiplier(
-  setting: GameSetting | null | undefined,
+  campaigns: PointCampaign[] | null | undefined,
   now: Date = new Date(),
 ): number {
-  return multiplierStatus(setting, now).multiplier;
+  return multiplierStatus(campaigns, now).multiplier;
+}
+
+/** Linha da BD → campanha (numeric chega como string). */
+export function normalizePointCampaign(row: Record<string, unknown>): PointCampaign | null {
+  const multiplier = Number(row.multiplier);
+  if (!row.id || !row.game_id || !row.starts_at || !row.ends_at) return null;
+  if (!Number.isFinite(multiplier) || multiplier <= 1) return null;
+  return {
+    id: String(row.id),
+    game_id: String(row.game_id),
+    multiplier: Math.min(MAX_POINTS_MULTIPLIER, multiplier),
+    starts_at: String(row.starts_at),
+    ends_at: String(row.ends_at),
+  };
+}
+
+/**
+ * Campanhas que ainda não acabaram, por jogo e por ordem de início.
+ * Tabela em falta (migração por correr) → nenhuma.
+ */
+export async function fetchPointCampaigns(
+  supabase: SupabaseClient,
+  gameId?: string,
+): Promise<Record<string, PointCampaign[]>> {
+  let query = supabase
+    .from("game_point_campaigns")
+    .select("id, game_id, multiplier, starts_at, ends_at")
+    .gt("ends_at", new Date().toISOString())
+    .order("starts_at");
+  if (gameId) query = query.eq("game_id", gameId);
+  const { data, error } = await query;
+  const map: Record<string, PointCampaign[]> = {};
+  if (error || !data) return map;
+  for (const row of data as Record<string, unknown>[]) {
+    const c = normalizePointCampaign(row);
+    if (!c) continue;
+    (map[c.game_id] ??= []).push(c);
+  }
+  return map;
+}
+
+/**
+ * Valida a janela de uma campanha antes de a guardar. Sem data de início (ou
+ * com uma que já passou, ex.: formulário aberto há muito) arranca agora.
+ */
+export function resolveMultiplierWindow(
+  startsAtInput: string | null | undefined,
+  endsAtInput: string | null | undefined,
+  now: Date = new Date(),
+): { startsAt: Date; endsAt: Date } | { error: string } {
+  const startsAt = startsAtInput ? new Date(startsAtInput) : now;
+  if (Number.isNaN(startsAt.getTime())) return { error: "Data de início inválida." };
+  if (!endsAtInput) return { error: "Escolhe até quando dura a campanha." };
+  const endsAt = new Date(endsAtInput);
+  if (Number.isNaN(endsAt.getTime())) return { error: "Data de fim inválida." };
+  const start = startsAt > now ? startsAt : now;
+  if (endsAt <= now) return { error: "A data de fim já passou." };
+  if (endsAt <= start) return { error: "A campanha tem de acabar depois de começar." };
+  return { startsAt: start, endsAt };
 }
 
 export function defaultGameSetting(gameId: string): GameSetting {
@@ -365,9 +468,6 @@ export function defaultGameSetting(gameId: string): GameSetting {
     enabled: true,
     allowed_roles: access ? [...access.allowed_roles] : [...GAME_ROLES],
     hidden: access?.hidden ?? false,
-    points_multiplier: 1,
-    multiplier_starts_at: null,
-    multiplier_ends_at: null,
   };
 }
 
@@ -412,19 +512,11 @@ export function normalizeGameSetting(
   const roles = (row.allowed_roles ?? []).filter((r): r is GameRole =>
     (GAME_ROLES as readonly string[]).includes(r),
   );
-  // Colunas em falta (migração do multiplicador por correr) → pontuação normal.
-  const rawMultiplier = Number(row.points_multiplier ?? 1);
-  const multiplier = Number.isFinite(rawMultiplier)
-    ? Math.min(MAX_POINTS_MULTIPLIER, Math.max(1, rawMultiplier))
-    : 1;
   return {
     game_id: gameId,
     enabled: row.enabled !== false,
     allowed_roles: roles,
     hidden: row.hidden === true,
-    points_multiplier: multiplier,
-    multiplier_starts_at: row.multiplier_starts_at ?? null,
-    multiplier_ends_at: row.multiplier_ends_at ?? null,
   };
 }
 
