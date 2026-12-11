@@ -25,6 +25,9 @@ import { isOnlineEvent, normalizeUrl, onlineLabel, onlinePlatform, type OnlinePl
 import { displayFont } from '@/components/landing/fonts'
 import { EventMoneySettings, moneyToSave, type MoneyMode } from './EventMoneySettings'
 import { formatCents, toCents } from '@/lib/cofre'
+import type { JAEvent } from '@/utils/ja-agenda'
+import { jaPrefill } from '@/utils/ja-link'
+import { EventJALinkSettings, EventJALinkStatus, jaLinkErrorMessage } from './EventJALink'
 import {
   SECTION_LABELS, attendanceByEvent, averageRate, daysUntil, fmtLong, fmtParts, fmtShort, relativeDayLabel,
   toLocalInput, type AttendanceRow,
@@ -40,6 +43,8 @@ interface EventPanelProps {
   rsvps?: RsvpRow[]
   /** Contribuições por evento ligadas (null = desligadas: o formulário não as mostra). */
   eventFees?: { enabled: boolean; defaultCents: number } | null
+  /** Agenda da Juventude Adventista, para ligar eventos do clube (supabase-migration-event-ja-link.sql). */
+  jaAgenda?: JAEvent[]
 }
 
 type Filter = 'upcoming' | 'overdue' | 'history'
@@ -69,7 +74,7 @@ function newEventAnnouncement(f: {
   return { title: `Novo Evento: ${f.title || '...'} 📅`, message: parts.join('\n\n') }
 }
 
-export function EventPanel({ profile, members, events, attendance = [], rsvps = [], eventFees = null }: EventPanelProps) {
+export function EventPanel({ profile, members, events, attendance = [], rsvps = [], eventFees = null, jaAgenda = [] }: EventPanelProps) {
   const supabase = createClient()
   const router = useRouter()
   // Mantém o resumo actualizado logo após a liderança responder por alguém.
@@ -100,6 +105,10 @@ export function EventPanel({ profile, members, events, attendance = [], rsvps = 
   const [moneyMode, setMoneyMode] = useState<MoneyMode>(eventFees ? 'contribuicao' : 'gratis')
   const [feeAmount, setFeeAmount] = useState(defaultFee)
   const [priceAmount, setPriceAmount] = useState('')
+  // Inscrição na Juventude Adventista (evento da agenda e/ou link)
+  const [jaEnabled, setJaEnabled] = useState(false)
+  const [jaEventId, setJaEventId] = useState<string | null>(null)
+  const [jaUrl, setJaUrl] = useState('')
   const [creating, setCreating] = useState(false)
   // Comunicado do evento novo (opcional). Enquanto não for editado à mão, acompanha o formulário.
   const [announceCreate, setAnnounceCreate] = useState(true)
@@ -154,6 +163,9 @@ export function EventPanel({ profile, members, events, attendance = [], rsvps = 
   const [editMoneyMode, setEditMoneyMode] = useState<MoneyMode>('gratis')
   const [editFeeAmount, setEditFeeAmount] = useState(defaultFee)
   const [editPriceAmount, setEditPriceAmount] = useState('')
+  const [editJaEnabled, setEditJaEnabled] = useState(false)
+  const [editJaEventId, setEditJaEventId] = useState<string | null>(null)
+  const [editJaUrl, setEditJaUrl] = useState('')
   const [updating, setUpdating] = useState(false)
 
   // Quem vai / não vai / sem resposta
@@ -199,6 +211,39 @@ export function EventPanel({ profile, members, events, attendance = [], rsvps = 
     }
   }
 
+  /**
+   * Campos da inscrição na JA para gravar, ou uma mensagem de erro.
+   * Só vão quando contam (funciona antes da migração), e uma inscrição na JA pede sempre o RSVP.
+   */
+  const jaFields = (p: { enabled: boolean; eventId: string | null; url: string; rsvp: boolean; before?: { ja_event_id?: string | null; ja_url?: string | null } }) => {
+    const had = !!(p.before && (p.before.ja_event_id || p.before.ja_url))
+    if (!p.enabled) return had ? { ja_event_id: null, ja_url: null } : {}
+    const url = p.url.trim() ? normalizeUrl(p.url) : null
+    if (p.url.trim() && !url) return 'O link de inscrição na JA não é válido.'
+    if (!p.eventId && !url) return 'Escolhe o evento da agenda JA ou cola o link de inscrição.'
+    if (!p.rsvp) return 'A inscrição na JA precisa de «Pedir confirmação de presença».'
+    return { ja_event_id: p.eventId, ja_url: url }
+  }
+
+  /** ja_event_id já ligados a outros eventos (não se podem escolher outra vez). */
+  const jaTakenIds = (exceptId?: string) =>
+    new Set(events.filter((e) => e.id !== exceptId && e.ja_event_id).map((e) => e.ja_event_id as string))
+
+  /** Escolheu (ou tirou) o evento da agenda JA no formulário de criar: preenche o resto. */
+  const pickJaForCreate = (ja: JAEvent | null) => {
+    setJaEventId(ja?.id ?? null)
+    if (!ja) return
+    const p = jaPrefill(ja)
+    setJaUrl(p.url)
+    setTitle(p.title)
+    if (p.description) setDescription(p.description)
+    if (p.location) { setOnline(false); setLocation(p.location); setCoords(null) }
+    setStartAt(p.startLocal)
+    setRsvpEnabled(true)
+    if (p.rsvpDeadlineLocal) setRsvpDeadline(p.rsvpDeadlineLocal)
+    toast.info('Preenchido com os dados da JA. Confirma a hora: a JA não a publica.')
+  }
+
   /** Envia um comunicado para o público do evento (todos ou a classe). Devolve nº de destinatários. */
   const sendEventAnnouncement = async (section: string | null, annT: string, annM: string) => {
     const { data, error } = await supabase.rpc('send_announcement', {
@@ -240,6 +285,11 @@ export function EventPanel({ profile, members, events, attendance = [], rsvps = 
       toast.error('Um evento pago precisa de «Pedir confirmação de presença».')
       return
     }
+    const ja = jaFields({ enabled: jaEnabled, eventId: jaEventId, url: jaUrl, rsvp: rsvpEnabled })
+    if (typeof ja === 'string') {
+      toast.error(ja)
+      return
+    }
     setCreating(true)
     try {
       const section = targetSection === '__all__' ? null : targetSection
@@ -260,10 +310,11 @@ export function EventPanel({ profile, members, events, attendance = [], rsvps = 
         // Só vão quando contam (funciona antes das migrações das contribuições e inscrições).
         ...(eventFees || fee ? { fee_eur: fee } : {}),
         ...(price ? { price_eur: price } : {}),
+        ...ja,
         created_by: profile.id,
       })
 
-      if (error) throw error
+      if (error) throw error.code === '23505' ? new Error(jaLinkErrorMessage(error)) : error
 
       if (announceCreate) {
         try {
@@ -351,6 +402,11 @@ export function EventPanel({ profile, members, events, attendance = [], rsvps = 
       toast.error('Um evento pago precisa de «Pedir confirmação de presença».')
       return
     }
+    const editJa = jaFields({ enabled: editJaEnabled, eventId: editJaEventId, url: editJaUrl, rsvp: editRsvpEnabled, before: editingEvent })
+    if (typeof editJa === 'string') {
+      toast.error(editJa)
+      return
+    }
     setUpdating(true)
     try {
       const { error } = await supabase.from('events').update({
@@ -365,10 +421,11 @@ export function EventPanel({ profile, members, events, attendance = [], rsvps = 
         rsvp_deadline: editRsvpEnabled && editRsvpDeadline ? new_date_with_time(editRsvpDeadline) : null,
         ...(eventFees || editFee || editingEvent.fee_eur != null ? { fee_eur: editFee } : {}),
         ...(editPrice || editingEvent.price_eur != null ? { price_eur: editPrice } : {}),
+        ...editJa,
         updated_at: new Date().toISOString()
       }).eq('id', editingEvent.id)
 
-      if (error) throw error
+      if (error) throw error.code === '23505' ? new Error(jaLinkErrorMessage(error)) : error
 
       toast.success('Evento atualizado com sucesso!')
       setEditOpen(false)
@@ -437,6 +494,9 @@ export function EventPanel({ profile, members, events, attendance = [], rsvps = 
     setMoneyMode(eventFees ? 'contribuicao' : 'gratis')
     setFeeAmount(defaultFee)
     setPriceAmount('')
+    setJaEnabled(false)
+    setJaEventId(null)
+    setJaUrl('')
     setAnnounceCreate(true)
     setAnnEdited(false)
     setAnnTitle('')
@@ -499,6 +559,9 @@ export function EventPanel({ profile, members, events, attendance = [], rsvps = 
     setEditMoneyMode(event.price_eur != null ? 'pago' : event.fee_eur != null ? 'contribuicao' : 'gratis')
     setEditFeeAmount(event.fee_eur != null ? formatCents(toCents(event.fee_eur)).replace(/\s?€/, '') : defaultFee)
     setEditPriceAmount(event.price_eur != null ? formatCents(toCents(event.price_eur)).replace(/\s?€/, '') : '')
+    setEditJaEnabled(!!(event.ja_event_id || event.ja_url))
+    setEditJaEventId(event.ja_event_id ?? null)
+    setEditJaUrl(event.ja_url || '')
     setEditOpen(true)
   }
 
@@ -699,6 +762,7 @@ export function EventPanel({ profile, members, events, attendance = [], rsvps = 
                     <span className="inline-flex items-center gap-1 rounded-full bg-indigo-50 px-2.5 py-0.5 text-[10px] font-extrabold text-indigo-600"><Trophy className="h-3 w-3" /> {event.xp_reward} XP</span>
                     <span className="inline-flex items-center gap-1 rounded-full bg-yellow-50 px-2.5 py-0.5 text-[10px] font-extrabold text-amber-600"><Coins className="h-3 w-3" /> {event.gold_reward} Gold</span>
                   </div>
+                  <EventJALinkStatus event={event} agenda={jaAgenda} clubEvents={events} />
                   {event.rsvp_enabled && (
                     <RsvpCountsButton
                       summary={summarizeRsvps(event.id, rsvpRows, audienceOf(event).map((m) => m.id))}
@@ -843,6 +907,17 @@ export function EventPanel({ profile, members, events, attendance = [], rsvps = 
           </DialogHeader>
           <form onSubmit={handleCreateEvent} className="space-y-6 pt-1">
             <FormSection title="O quê">
+              <EventJALinkSettings
+                id="event-ja"
+                agenda={jaAgenda}
+                takenIds={jaTakenIds()}
+                enabled={jaEnabled}
+                onEnabledChange={v => { setJaEnabled(v); if (v) setRsvpEnabled(true) }}
+                jaEventId={jaEventId}
+                onJaEventChange={pickJaForCreate}
+                url={jaUrl}
+                onUrlChange={setJaUrl}
+              />
               <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                 <div className="space-y-2 md:col-span-2">
                   <Label htmlFor="event-title">Título *</Label>
@@ -1117,6 +1192,17 @@ export function EventPanel({ profile, members, events, attendance = [], rsvps = 
               price={editPriceAmount}
               onPriceChange={setEditPriceAmount}
               contributions={!!eventFees}
+            />
+            <EventJALinkSettings
+              id="edit-event-ja"
+              agenda={jaAgenda}
+              takenIds={jaTakenIds(editingEvent?.id)}
+              enabled={editJaEnabled}
+              onEnabledChange={v => { setEditJaEnabled(v); if (v) setEditRsvpEnabled(true) }}
+              jaEventId={editJaEventId}
+              onJaEventChange={ja => { setEditJaEventId(ja?.id ?? null); if (ja) { setEditJaUrl(ja.url); setEditRsvpEnabled(true) } }}
+              url={editJaUrl}
+              onUrlChange={setEditJaUrl}
             />
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => setEditOpen(false)}>Cancelar</Button>

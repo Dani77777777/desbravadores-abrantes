@@ -23,6 +23,7 @@ import { quotaMissingCents, quotaPeople, quotaView, type QuotaOverview } from '@
 import { LandingPage } from '@/components/landing/LandingPage'
 import type { PublicEvent } from '@/components/landing/NextEventCard'
 import { getJAEvents, filterJAEventsForSection } from '@/utils/ja-agenda'
+import { hasJALink, jaSignupUrl, withoutLinkedJAEvents } from '@/utils/ja-link'
 import { GAMES, activeMultiplier, fetchGameSettings, fetchPointCampaigns, gameVisibilityFor } from '@/utils/games'
 
 const D = displayFont.className
@@ -123,9 +124,17 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   // Eventos públicos da Juventude Adventista (cache de 6h; [] se o site falhar).
   // Filtrados pela secção pessoal do membro, independentemente do cargo;
   // eventos sem secção reconhecida (ou perfis sem secção) aparecem sempre.
-  const jaEvents = filterJAEventsForSection(await getJAEvents(), profile.section)
+  const jaAgenda = await getJAEvents()
+  // Os que já têm evento do clube ligado não aparecem em duplicado (fica só o do clube).
+  const jaEvents = withoutLinkedJAEvents(filterJAEventsForSection(jaAgenda, profile.section), events || [])
+  // Eventos do clube com inscrição na JA: link atual da agenda (ou o guardado) e o tipo para o selo.
+  const clubEvents = (events || []).map((e) =>
+    hasJALink(e)
+      ? { ...e, ja_signup_url: jaSignupUrl(e, jaAgenda), ja_type: jaAgenda.find((j) => j.id === e.ja_event_id)?.type ?? null }
+      : e,
+  )
 
-  const allEvents = [...(events || []), ...jaEvents].sort(
+  const allEvents = [...clubEvents, ...jaEvents].sort(
     (a, b) => new Date(a.start_at).getTime() - new Date(b.start_at).getTime()
   )
 

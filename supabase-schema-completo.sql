@@ -9,11 +9,11 @@
 -- Realtime e os dados iniciais dos jogos.
 --
 -- É o estado final de todas as migrações supabase-*.sql e supabase/migrations/*
--- do repositório (até 2026-12-11, incluindo as quotas, as contribuições, as inscrições e as campanhas de pontos em fila), aplicadas por ordem cronológica. Não inclui
+-- do repositório (até 2026-12-11, incluindo as quotas, as contribuições, as inscrições, as campanhas de pontos em fila e os eventos ligados à Juventude Adventista), aplicadas por ordem cronológica. Não inclui
 -- os ficheiros supabase-teste-*.sql (dados de teste do VanaCoro).
 --
 -- Conteúdo: 7 enums · 111 tabelas · 5 vistas · 202 funções · 34 triggers
---           73 índices · 185 políticas RLS (+ 9 no storage) · 2 triggers de perfil em auth.users
+--           74 índices · 185 políticas RLS (+ 9 no storage) · 2 triggers de perfil em auth.users
 --           459 linhas de dados iniciais (definições, packs, versículos, perguntas)
 --
 -- COMO CORRER
@@ -56,6 +56,8 @@
 --       events.fee_eur, quota_charges.event_id, event_fee_exemptions
 --   Eventos pagos (inscrições; quem diz «Vou» paga antes):
 --       events.price_eur, quota_charges.kind / guest_name / refunded_at
+--   Eventos ligados à Juventude Adventista (inscrição no site da JA + «Vais?»):
+--       events.ja_event_id, events.ja_url
 --   Inquéritos:
 --       surveys, survey_options, survey_responses
 --   Auditoria e épocas de pontos:
@@ -22089,6 +22091,25 @@ AS $$
 $$;
 
 GRANT EXECUTE ON FUNCTION public.game_points_multiplier(text) TO anon, authenticated;
+
+
+--
+-- Eventos do clube ligados a eventos da Juventude Adventista
+-- (supabase-migration-event-ja-link.sql, 2026-12-11): ja_event_id ('ja-358') e
+-- ja_url (link de inscrição). Um evento JA só pode estar ligado a um evento do clube.
+-- As colunas não ficam visíveis ao anon (a página inicial pública não precisa delas).
+--
+
+ALTER TABLE public.events ADD COLUMN IF NOT EXISTS ja_event_id text;
+ALTER TABLE public.events ADD COLUMN IF NOT EXISTS ja_url text;
+ALTER TABLE public.events ADD CONSTRAINT events_ja_event_id_check CHECK (
+  ja_event_id IS NULL OR ja_event_id ~ '^ja-\d+$'
+);
+ALTER TABLE public.events ADD CONSTRAINT events_ja_url_check CHECK (
+  ja_url IS NULL OR (ja_url ~* '^https?://\S+$' AND length(ja_url) <= 2000)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS events_ja_event_id_key
+  ON public.events (ja_event_id) WHERE ja_event_id IS NOT NULL;
 
 -- ===========================================================================
 -- 2. AUTH: perfil criado no registo

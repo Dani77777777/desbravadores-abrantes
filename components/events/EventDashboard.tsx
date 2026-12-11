@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { displayFont } from '@/components/landing/fonts'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
@@ -16,6 +16,7 @@ import { SECTION_LABELS } from '@/utils/permissions'
 import { EventRsvp, RsvpBadge } from './EventRsvp'
 import { EventLocation } from './EventLocation'
 import { isOnlineEvent, onlineLabel } from '@/utils/online-event'
+import { JAReturnPrompt, JASignupButton } from './JASignup'
 
 interface EventDashboardProps {
   events: any[]
@@ -34,6 +35,7 @@ export function EventDashboard({ events, profile, surveys, userId, rsvps = {}, o
   const [now] = useState(() => Date.now())
   const [viewingEvent, setViewingEvent] = useState<any>(() => (openEventId && events.find((e) => e.id === openEventId)) || null)
   const [sharingEvent, setSharingEvent] = useState<any>(null)
+  const jaSignupEvents = useMemo(() => events.filter((e) => e.source !== 'ja' && e.ja_signup_url), [events])
 
   const filteredEvents = selectedDate
     ? events.filter(e => new Date(e.start_at).toDateString() === selectedDate.toDateString())
@@ -100,6 +102,8 @@ export function EventDashboard({ events, profile, surveys, userId, rsvps = {}, o
                 const startDate = new Date(event.start_at)
                 const isToday = startDate.toDateString() === today.toDateString()
                 const isJA = event.source === 'ja'
+                // Evento do clube com inscrição no site da JA (supabase-migration-event-ja-link.sql)
+                const jaLinked = !isJA && !!event.ja_signup_url
 
                 return (
                   <Card
@@ -109,7 +113,7 @@ export function EventDashboard({ events, profile, surveys, userId, rsvps = {}, o
                   >
                     <CardContent className="p-4 flex items-center justify-between gap-4">
                       <div className="flex items-center gap-4">
-                        <div className={`w-12 h-12 rounded-xl flex flex-col items-center justify-center shrink-0 ${isToday ? 'bg-blue-600 text-white' : isJA ? 'bg-amber-100 text-amber-700' : 'bg-slate-100 text-slate-500'}`}>
+                        <div className={`w-12 h-12 rounded-xl flex flex-col items-center justify-center shrink-0 ${isToday ? 'bg-blue-600 text-white' : isJA || jaLinked ? 'bg-amber-100 text-amber-700' : 'bg-slate-100 text-slate-500'}`}>
                           <span className="text-xs font-bold uppercase">{startDate.toLocaleDateString('pt-PT', { month: 'short' }).replace('.', '')}</span>
                           <span className="text-lg font-black leading-none">{startDate.getDate()}</span>
                         </div>
@@ -119,6 +123,11 @@ export function EventDashboard({ events, profile, surveys, userId, rsvps = {}, o
                             {isJA && (
                               <Badge className="bg-amber-400 text-amber-950 hover:bg-amber-400 border-none text-[9px] px-1.5 py-0 h-4 font-black uppercase tracking-wide">
                                 JA · {event.type}
+                              </Badge>
+                            )}
+                            {jaLinked && (
+                              <Badge className="bg-amber-400 text-amber-950 hover:bg-amber-400 border-none text-[9px] px-1.5 py-0 h-4 font-black uppercase tracking-wide">
+                                {event.ja_type ? `JA · ${event.ja_type}` : 'JA'}
                               </Badge>
                             )}
                             {!isJA && <RsvpBadge event={event} answer={myRsvps[event.id]} now={now} />}
@@ -190,6 +199,11 @@ export function EventDashboard({ events, profile, surveys, userId, rsvps = {}, o
                     JA · {viewingEvent.type}
                   </Badge>
                 )}
+                {viewingEvent.source !== 'ja' && viewingEvent.ja_signup_url && (
+                  <Badge className="bg-amber-400 text-amber-950 hover:bg-amber-400 border-none text-[10px] font-black uppercase tracking-wide">
+                    {viewingEvent.ja_type ? `JA · ${viewingEvent.ja_type}` : 'JA'}
+                  </Badge>
+                )}
               </DialogTitle>
               <DialogDescription className="flex items-center gap-2 pt-1 font-medium text-blue-600">
                 <Clock className="w-4 h-4" />
@@ -232,6 +246,19 @@ export function EventDashboard({ events, profile, surveys, userId, rsvps = {}, o
               </div>
 
               <EventLocation event={viewingEvent} />
+
+              {viewingEvent.source !== 'ja' && viewingEvent.ja_signup_url && (
+                <div className="space-y-2.5 rounded-xl border border-amber-100 bg-amber-50 p-4">
+                  <h4 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-amber-900">
+                    <AlarmClock className="h-4 w-4" /> Inscrição na Juventude Adventista
+                  </h4>
+                  <p className="text-xs text-amber-800/90">
+                    A inscrição é feita no site da JA com a tua conta pessoal (se não tens conta, pede ajuda ao teu dirigente).
+                    Quando voltares, diz-nos se vais, para organizarmos as viagens.
+                  </p>
+                  <JASignupButton event={viewingEvent} userId={userId} onOpened={() => setViewingEvent(null)} />
+                </div>
+              )}
 
               {viewingEvent.source !== 'ja' && viewingEvent.rsvp_enabled && (
                 <EventRsvp
@@ -328,6 +355,14 @@ export function EventDashboard({ events, profile, surveys, userId, rsvps = {}, o
           </DialogContent>
         </Dialog>
       )}
+
+      {/* «Vais?» ao voltar do site da JA */}
+      <JAReturnPrompt
+        events={jaSignupEvents}
+        userId={userId}
+        answers={myRsvps}
+        onAnswered={(id, going) => setMyRsvps((prev) => ({ ...prev, [id]: going }))}
+      />
 
       {/* Share Dialog */}
       {sharingEvent && (

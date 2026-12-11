@@ -28,6 +28,7 @@ import type { ClubMandate, ClubRoleChange } from '@/lib/cofre-mandates'
 import { Users, ListChecks, Megaphone, MessageSquare, LayoutDashboard, CalendarDays, ShoppingBag, QrCode, Gamepad2, ClipboardList, ScrollText, Wrench, Vault, CalendarClock, Sparkles, Receipt } from 'lucide-react'
 import { effectiveRole, effectiveLeadershipSection, isHelper, helperLabel } from '@/utils/permissions'
 import { fetchGameSettings, fetchPointCampaigns } from '@/utils/games'
+import { getJAEvents } from '@/utils/ja-agenda'
 import { displayFont } from '@/components/landing/fonts'
 import { STORE_PRODUCT_COLUMNS } from '@/lib/store-economy'
 import { expireUnpaidStoreOrders } from '@/lib/store-maintenance'
@@ -240,6 +241,9 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
   if (['audit', 'store', 'cofre', 'quotas', 'epocas', 'retrospetiva'].includes(activeTab) && !isRealCoordenador) {
     redirect(`/admin?tab=${defaultTab}`)
   }
+
+  // Agenda da Juventude Adventista (cache de 6h; [] se o site falhar), para ligar eventos do clube.
+  const jaAgenda = activeTab === 'events' ? await getJAEvents() : []
 
   // Cofre (dinheiro do clube): só coordenadores REAIS. A RLS da tabela e da vista
   // também só deixa a coordenação real ler. null = migração por correr.
@@ -544,6 +548,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
             attendance={attendance}
             rsvps={rsvps}
             eventFees={eventFees}
+            jaAgenda={jaAgenda}
           />
         )}
 
