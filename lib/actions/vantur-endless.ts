@@ -11,7 +11,13 @@ import { gameUnavailableError } from '@/utils/game-access'
 import { normalizeText } from '@/utils/text-normalization'
 import { WORD_LIST } from '@/utils/vantur-word-list'
 import { applyVanturEndlessGuess, pickVanturEndlessWord } from '@/utils/endless'
-import { getExtraValidWords, getVanturEndlessState, toRoundView, type EndlessRoundView } from '@/lib/vantur-server'
+import {
+  getExtraValidWords,
+  getVanturEndlessState,
+  lookupGeneralWord,
+  toRoundView,
+  type EndlessRoundView,
+} from '@/lib/vantur-server'
 import { cleanupOwnEndlessRounds, fetchEndlessStats, type EndlessStatsView } from '@/lib/endless-server'
 
 const ROUND_COLUMNS = 'id, secret_word, attempts, status'
@@ -110,8 +116,9 @@ export async function submitVanturEndlessGuess(roundId: string, guess: string): 
   if (!/^[a-z]{5}$/.test(clean)) return { invalidWord: true }
 
   const isSecret = clean === normalizeText(row.secret_word)
-  let display = WORD_LIST[clean]
+  let display: string | undefined = WORD_LIST[clean]
   if (display === undefined && !isSecret) display = (await getExtraValidWords())[clean]
+  if (display === undefined && !isSecret) display = await lookupGeneralWord(clean)
   if (display === undefined && !isSecret) return { invalidWord: true }
 
   const next = applyVanturEndlessGuess(row.secret_word, row.attempts ?? [], display ?? clean)

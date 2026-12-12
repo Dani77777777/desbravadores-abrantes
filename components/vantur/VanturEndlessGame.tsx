@@ -9,7 +9,6 @@ import Link from 'next/link';
 import { Flame, Infinity as InfinityIcon, Target, Trophy, Zap } from 'lucide-react';
 import { toast } from 'sonner';
 import { normalizeText } from '@/utils/text-normalization';
-import { WORD_LIST } from '@/utils/vantur-word-list';
 import { VANTUR_ENDLESS_MAX_ATTEMPTS, endlessRewardLabel, type EndlessSetting } from '@/utils/endless';
 import { startVanturEndlessRound, submitVanturEndlessGuess } from '@/lib/actions/vantur-endless';
 import type { EndlessRoundView } from '@/lib/vantur-server';
@@ -30,15 +29,13 @@ interface Props {
   initialStats: EndlessStatsView;
   initialTodayXp: number;
   setting: EndlessSetting;
-  /** Palavras bíblicas fora do WORD_LIST (forma limpa → forma com acentos). */
-  extraWords: Record<string, string>;
 }
 
 type Reward = { xp: number; todayXp: number; cap: number; capped: boolean };
 
 const emptyGuess = () => Array(WORD_LENGTH).fill('') as string[];
 
-export default function VanturEndlessGame({ initialRound, initialStats, initialTodayXp, setting, extraWords }: Props) {
+export default function VanturEndlessGame({ initialRound, initialStats, initialTodayXp, setting }: Props) {
   const [round, setRound] = useState<EndlessRoundView | null>(initialRound);
   const [stats, setStats] = useState(initialStats);
   const [todayXp, setTodayXp] = useState(initialTodayXp);
@@ -99,10 +96,9 @@ export default function VanturEndlessGame({ initialRound, initialStats, initialT
     if (blocked || !round) return;
     if (currentGuess.some((c) => !c)) return shake('Palavra incompleta');
 
+    // A validação é toda no servidor: lista fixa, bíblicas e dicionário geral
+    // (plurais e verbos conjugados, que são demasiados para vir para o cliente).
     const clean = normalizeText(currentGuess.join(''));
-    const known =
-      WORD_LIST[clean] !== undefined || extraWords[clean] !== undefined || clean === normalizeText(secret);
-    if (!known) return shake('Palavra não encontrada');
 
     setIsLoading(true);
     try {
@@ -139,7 +135,7 @@ export default function VanturEndlessGame({ initialRound, initialStats, initialT
     } finally {
       setIsLoading(false);
     }
-  }, [blocked, round, currentGuess, extraWords, secret]);
+  }, [blocked, round, currentGuess]);
 
   const onDelete = useCallback(() => {
     if (blocked) return;

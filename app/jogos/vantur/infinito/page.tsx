@@ -4,7 +4,7 @@ import { ChevronLeft } from 'lucide-react';
 import { createClient } from '@/utils/supabase/server';
 import { Navbar } from '@/components/layout/Navbar';
 import VanturEndlessGame from '@/components/vantur/VanturEndlessGame';
-import { getExtraValidWords, getVanturEndlessState } from '@/lib/vantur-server';
+import { getVanturEndlessState } from '@/lib/vantur-server';
 
 // Modo Infinito do VANTUR. Só abre depois dos três desafios de hoje; senão volta
 // à página do VANTUR, onde o cartão diz o que falta.
@@ -20,8 +20,6 @@ export default async function VanturEndlessPage() {
 
   if (!state.setting.enabled || !state.unlocked) redirect('/jogos/vantur');
 
-  const extraWords = await getExtraValidWords();
-
   return (
     <div className="min-h-screen bg-stone-50">
       <Navbar user={user} profile={profile} />
@@ -36,7 +34,6 @@ export default async function VanturEndlessPage() {
           initialStats={state.stats}
           initialTodayXp={state.todayXp}
           setting={state.setting}
-          extraWords={extraWords}
         />
       </main>
     </div>

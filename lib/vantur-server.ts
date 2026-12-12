@@ -38,6 +38,21 @@ export async function getExtraValidWords(): Promise<Record<string, string>> {
   return extra
 }
 
+// Dicionário geral (portuguese_words): plurais e verbos conjugados que a lista
+// fixa não tem. São milhares, por isso não vão para o cliente: consulta-se uma
+// palavra de cada vez, só quando não está nem na lista fixa nem nas bíblicas.
+// O admin guarda word_clean em maiúsculas; aceita-se também minúsculas.
+export async function lookupGeneralWord(clean: string): Promise<string | undefined> {
+  if (!/^[a-z]{5}$/.test(clean)) return undefined
+  const { data } = await createServiceClient()
+    .from('portuguese_words')
+    .select('word_display')
+    .in('word_clean', [clean.toUpperCase(), clean])
+    .limit(1)
+    .maybeSingle()
+  return data?.word_display ? data.word_display.toLowerCase() : undefined
+}
+
 // ── Modo Infinito ───────────────────────────────────────────────
 
 export interface EndlessRoundView {

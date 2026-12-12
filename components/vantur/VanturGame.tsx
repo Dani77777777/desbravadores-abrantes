@@ -4,6 +4,7 @@ import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { createClient } from '@/utils/supabase/client';
 import { normalizeText } from '@/utils/text-normalization';
 import { WORD_LIST } from '@/utils/vantur-word-list';
+import { checkVanturWord } from '@/lib/actions/vantur-words';
 import { toast } from 'sonner';
 import WordleGrid from './WordleGrid';
 import VanturKeyboard from './VanturKeyboard';
@@ -108,8 +109,13 @@ const VanturGame: React.FC<VanturGameProps> = ({ initialSession, userId, extraWo
 
     try {
       const secretWordsNormalized = cleanSecretWords.map(w => normalizeText(w));
-      const wordDisplay = WORD_LIST[normalizedGuess] ?? extraWords[normalizedGuess];
-      const isValidWord = wordDisplay !== undefined || secretWordsNormalized.includes(normalizedGuess);
+      let wordDisplay: string | undefined = WORD_LIST[normalizedGuess] ?? extraWords[normalizedGuess];
+      const isSecret = secretWordsNormalized.includes(normalizedGuess);
+      // Plurais e verbos conjugados estão no dicionário geral, consultado no servidor
+      if (wordDisplay === undefined && !isSecret) {
+        wordDisplay = (await checkVanturWord(normalizedGuess)) ?? undefined;
+      }
+      const isValidWord = wordDisplay !== undefined || isSecret;
 
       if (!isValidWord) {
         setShakeRow(true);
