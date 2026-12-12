@@ -1,7 +1,7 @@
 'use client'
 
 import { useState } from 'react'
-import { Activity, CalendarDays, Clock, Database, Lightbulb, Medal, Minus, Repeat, TrendingDown, TrendingUp, UserPlus, Users } from 'lucide-react'
+import { Activity, CalendarDays, Clock, Database, Flame, Infinity as InfinityIcon, Lightbulb, Medal, Minus, Repeat, Target, TrendingDown, TrendingUp, UserPlus, Users, Zap } from 'lucide-react'
 import { displayFont } from '@/components/landing/fonts'
 import { getGame } from '@/utils/games'
 import {
@@ -13,6 +13,7 @@ import {
   type GameStats,
   type SingleplayerGameId,
 } from '@/utils/game-analytics'
+import type { EndlessAnalytics, EndlessGameStats } from '@/utils/endless-analytics'
 
 const D = displayFont.className
 
@@ -368,11 +369,141 @@ function Bars({ values, labels, tip }: { values: number[]; labels: React.ReactNo
   )
 }
 
+// ─── Modo Infinito ───────────────────────────────────────────────────────────
+// À parte dos cartões do desafio diário: no Infinito há muitas rondas por dia e
+// misturá-las baralhava as médias (dados de endless_plays, não de game_plays).
+
+function EndlessGameCard({ stats, days, period, memberNames }: {
+  stats: EndlessGameStats
+  days: string[]
+  period: number
+  memberNames: Record<string, string>
+}) {
+  const color = GAME_COLOR[stats.gameId]
+  const compact = days.length > 10
+  const firstDay = 0
+  const midDay = Math.floor((days.length - 1) / 2)
+  const lastDay = days.length - 1
+
+  return (
+    <div className="overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-sm">
+      <div className="h-1.5" style={{ background: color }} />
+      <div className="flex flex-wrap items-center justify-between gap-2 p-4 pb-3">
+        <h5 className={`${D} flex items-center gap-2 text-lg font-extrabold text-blue-950`}>
+          {title(stats.gameId)} <span className="text-amber-500">∞</span>
+        </h5>
+        <span className="text-xs text-stone-500">
+          {stats.players === 0
+            ? 'Ninguém jogou neste período'
+            : `${stats.returning} de ${stats.players} voltaram noutro dia`}
+        </span>
+      </div>
+
+      <div className="grid grid-cols-2 gap-3 px-4 lg:grid-cols-4">
+        <StatTile
+          icon={Users}
+          label="Jogadores"
+          value={String(stats.players)}
+          delta={<Delta current={stats.players} previous={stats.prevPlayers} period={period} />}
+        />
+        <StatTile
+          icon={InfinityIcon}
+          label="Rondas"
+          value={String(stats.rounds)}
+          sub={`${dec(stats.roundsPerPlayerDay)} por pessoa, por dia`}
+          delta={<Delta current={stats.rounds} previous={stats.prevRounds} period={period} />}
+        />
+        <StatTile
+          icon={Target}
+          label="Vitórias"
+          value={pct(stats.winRate)}
+          sub={`${dec(stats.avgAttemptsPerWin)} tent./vitória`}
+        />
+        <StatTile
+          icon={Zap}
+          label="XP dado"
+          value={String(stats.xp)}
+          sub={`${stats.capDays} ${stats.capDays === 1 ? 'vez' : 'vezes'} no máximo do dia · sem Gold`}
+        />
+      </div>
+
+      <div className="grid grid-cols-1 gap-6 p-4 lg:grid-cols-2">
+        <div>
+          <p className="text-xs text-stone-500">Rondas por dia</p>
+          <Bars
+            values={stats.dailyRounds}
+            tip={(i, n) => `${dayLabel(days[i], compact)} · ${n} ${n === 1 ? 'ronda' : 'rondas'} · ${stats.dailyPlayers[i]} ${stats.dailyPlayers[i] === 1 ? 'pessoa' : 'pessoas'}`}
+            labels={
+              <>
+                <span>{dayLabel(days[firstDay], compact)}</span>
+                <span>{dayLabel(days[midDay], compact)}</span>
+                <span>{dayLabel(days[lastDay], compact)}</span>
+              </>
+            }
+          />
+        </div>
+
+        <div>
+          <p className="flex items-center gap-1.5 text-xs text-stone-500">
+            <Flame className="h-3.5 w-3.5 text-orange-500" /> Maiores sequências {period === 7 ? 'da semana' : `dos últimos ${period} dias`}
+          </p>
+          {stats.top.length === 0 ? (
+            <p className="py-6 text-center text-sm text-stone-400">Ainda ninguém jogou.</p>
+          ) : (
+            <ol className="mt-2 space-y-1.5">
+              {stats.top.map((p, i) => (
+                <li key={p.userId} className="flex items-center gap-3 rounded-xl bg-stone-50 px-3 py-1.5">
+                  <span className={`${D} w-5 text-center font-extrabold ${i === 0 ? 'text-yellow-500' : 'text-stone-400'}`}>{i + 1}</span>
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-bold text-stone-800">{memberNames[p.userId] ?? 'Membro'}</p>
+                    <p className="text-[11px] text-stone-500">
+                      {p.wins} de {p.rounds} {p.rounds === 1 ? 'ronda' : 'rondas'} · {p.days}/{period} dias
+                    </p>
+                  </div>
+                  <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-orange-100 px-2.5 py-0.5 text-xs font-bold text-orange-800">
+                    <Flame className="h-3 w-3" /> {p.bestStreak}
+                  </span>
+                </li>
+              ))}
+            </ol>
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function EndlessSection({ data, period, memberNames }: {
+  data: EndlessAnalytics
+  period: number
+  memberNames: Record<string, string>
+}) {
+  return (
+    <div className="space-y-3 pt-2">
+      <div className="flex flex-wrap items-end justify-between gap-2">
+        <div>
+          <h4 className="flex items-center gap-2 font-bold text-blue-950">
+            <InfinityIcon className="h-4 w-4 text-amber-500" /> Modo Infinito
+          </h4>
+          <p className="text-xs text-stone-500">
+            Rondas extra, «Só para experts», depois dos desafios do dia. Contadas à parte, para não mexer nas médias de cima.
+          </p>
+        </div>
+      </div>
+      {data.games.map((g) => (
+        <EndlessGameCard key={g.gameId} stats={g} days={data.days} period={period} memberNames={memberNames} />
+      ))}
+    </div>
+  )
+}
+
 // ─── Painel ───────────────────────────────────────────────────────────────────
 
-export function GameAnalyticsPanel({ analytics, sentinelaGuestRounds, memberNames, totalMembers, scopeLabel }: {
+export function GameAnalyticsPanel({ analytics, endless, sentinelaGuestRounds, memberNames, totalMembers, scopeLabel }: {
   /** Por período (7/30 dias); null quando a tabela game_plays ainda não existe (migração por correr). */
   analytics: Record<AnalyticsPeriod, GameAnalytics> | null
+  /** Modo Infinito, por período; null quando a tabela endless_plays ainda não existe. */
+  endless?: Record<AnalyticsPeriod, EndlessAnalytics> | null
   /** Rondas de convidados sem conta no VanaSentinela (só coordenação; null = sem acesso). */
   sentinelaGuestRounds: Record<AnalyticsPeriod, number> | null
   memberNames: Record<string, string>
@@ -556,6 +687,8 @@ export function GameAnalyticsPanel({ analytics, sentinelaGuestRounds, memberName
           />
         ))}
       </div>
+
+      {endless && <EndlessSection data={endless[period]} period={period} memberNames={memberNames} />}
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <div className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm">

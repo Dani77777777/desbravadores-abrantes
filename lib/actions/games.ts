@@ -15,6 +15,12 @@ import {
   type GameSetting,
   type PointCampaign,
 } from '@/utils/games'
+import {
+  isEndlessReady,
+  normalizeEndlessSetting,
+  validateEndlessInput,
+  type EndlessSetting,
+} from '@/utils/endless'
 
 /** Colunas/tabela em falta: a migração ainda não foi corrida no Supabase. */
 const MISSING_COLUMN_CODES = ['42P01', '42703', 'PGRST204', 'PGRST205']
@@ -183,4 +189,45 @@ export async function endPointCampaign(gameId: string, campaignId: string): Prom
     if (error) return { error: error.message }
   }
   return afterCampaignChange(supabase, gameId, game.href)
+}
+
+// ── Modo Infinito ─────────────────────────────────────────────
+// Um modo à parte nos jogos diários: só XP, até um máximo por dia.
+// Ver utils/endless.ts e supabase-migration-modo-infinito.sql.
+
+export async function updateEndlessSetting(
+  gameId: string,
+  input: { enabled: boolean; xp_per_win: number; daily_cap_xp: number },
+): Promise<{ setting?: EndlessSetting; error?: string }> {
+  if (!isEndlessReady(gameId)) return { error: 'Este jogo ainda não tem modo Infinito.' }
+
+  const checked = validateEndlessInput(input)
+  if (checked.error || !checked.value) return { error: checked.error }
+
+  const ctx = await coordinatorClient()
+  if ('error' in ctx) {
+    return { error: ctx.error === 'Sessão expirada. Volta a entrar.' ? ctx.error : 'Só a coordenação pode mexer no modo Infinito.' }
+  }
+
+  const { data, error } = await ctx.supabase
+    .from('game_endless_settings')
+    .upsert(
+      { game_id: gameId, ...checked.value, updated_by: ctx.user.id, updated_at: new Date().toISOString() },
+      { onConflict: 'game_id' },
+    )
+    .select('*')
+    .single()
+
+  if (error) {
+    return {
+      error: MISSING_COLUMN_CODES.includes(error.code)
+        ? 'Falta correr supabase-migration-modo-infinito.sql no Supabase.'
+        : error.message,
+    }
+  }
+
+  const game = getGame(gameId)
+  revalidatePath('/admin')
+  if (game) revalidatePath(game.href)
+  return { setting: normalizeEndlessSetting(gameId, data as Partial<EndlessSetting>) }
 }

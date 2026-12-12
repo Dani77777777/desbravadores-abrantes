@@ -8,24 +8,9 @@ import VanturGame from '@/components/vantur/VanturGame';
 import VanturHowToPlay from '@/components/vantur/VanturHowToPlay';
 import VanturReplayButton from '@/components/vantur/VanturReplayButton';
 import type { VanturReplaySession } from '@/components/vantur/VanturReplay';
+import EndlessModeCard from '@/components/endless/EndlessModeCard';
 import { gameUnavailableError } from '@/utils/game-access';
-import { createServiceClient } from '@/utils/supabase/service';
-import { normalizeText } from '@/utils/text-normalization';
-import { WORD_LIST } from '@/utils/vantur-word-list';
-
-// Palavras bíblicas que não estão na lista fixa de palpites (sobretudo nomes
-// próprios). Sem isto só eram aceites no dia em que eram a palavra secreta.
-// Os jogadores não leem vantur_dictionary (RLS), por isso vai pelo service role;
-// só seguem para o cliente as que faltam na lista — não o dicionário inteiro.
-async function getExtraValidWords(): Promise<Record<string, string>> {
-  const { data } = await createServiceClient().from('vantur_dictionary').select('word');
-  const extra: Record<string, string> = {};
-  for (const { word } of data ?? []) {
-    const clean = normalizeText(word);
-    if (/^[a-z]{5}$/.test(clean) && WORD_LIST[clean] === undefined) extra[clean] = word.toLowerCase();
-  }
-  return extra;
-}
+import { getExtraValidWords, getVanturEndlessState } from '@/lib/vantur-server';
 
 interface ModeCardProps {
   title: string;
@@ -169,6 +154,8 @@ export default async function VanturGamePage() {
 
   const currentActiveSession = activeSessions.length > 0 ? activeSessions[0] : null;
   const extraWords = currentActiveSession ? await getExtraValidWords() : {};
+  // Modo Infinito: um modo à parte, que só abre depois dos três desafios de hoje.
+  const endless = currentActiveSession ? null : await getVanturEndlessState(supabase, user.id);
 
   return (
     <div className="min-h-screen bg-stone-50">
@@ -231,6 +218,20 @@ export default async function VanturGamePage() {
               <p className="text-sm font-bold text-blue-600 bg-blue-50 px-6 py-2 rounded-full shadow-sm">
                 Já completaste {finishedModes.length} de 3 modos hoje!
               </p>
+            )}
+
+            {endless?.setting.enabled && (
+              <EndlessModeCard
+                href="/jogos/vantur/infinito"
+                blurb="Uma palavra a seguir à outra, sem fim. Até onde vai a tua sequência?"
+                modeNames={{ solo: 'Solo', mix: 'Mix', plex: 'Plex' }}
+                unlocked={endless.unlocked}
+                missing={endless.missing}
+                setting={endless.setting}
+                stats={endless.stats}
+                todayXp={endless.todayXp}
+                hasActiveRound={!!endless.activeRound}
+              />
             )}
           </div>
         )}
