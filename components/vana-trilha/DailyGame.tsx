@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { useRouter } from 'next/navigation'
 import confetti from 'canvas-confetti'
 import { toast } from 'sonner'
 import { Clock, Footprints, Heart, Loader2, Play, Sparkles } from 'lucide-react'
@@ -78,6 +79,7 @@ export default function DailyGame({ initialState, initialProgress, playerName }:
   const [shakeKey, setShakeKey] = useState(0)
   const [milestone, setMilestone] = useState<{ newStation: boolean; badge: boolean }>({ newStation: false, badge: false })
   const topRef = useRef<HTMLDivElement>(null)
+  const router = useRouter()
 
   const station = run ? getStation(run.station) : initialState.station
   const elapsed = useElapsed(run?.started_at ?? null, run?.finished_at ?? null)
@@ -123,6 +125,9 @@ export default function DailyGame({ initialState, initialProgress, playerName }:
       if (!res.correct && res.kind === 'question') setShakeKey((k) => k + 1)
       setRun(res.run)
       if (res.rewards) setRewards(res.rewards)
+      // Etapa acabada: a página volta a ler o servidor para abrir o cartão do modo
+      // Infinito por baixo (o estado deste jogo fica como está).
+      if (res.run.status !== 'playing' && run.status === 'playing') router.refresh()
 
       if (res.run.status === 'completed') {
         celebrate(res.run.mistakes === 0)
@@ -133,7 +138,7 @@ export default function DailyGame({ initialState, initialProgress, playerName }:
         setProgress({ stations, badge_unlocked: badge })
       }
     },
-    [run, step, submitting, result, progress],
+    [run, step, submitting, result, progress, router],
   )
 
   const advance = useCallback((from: VanaTrilhaAnswerResult) => {

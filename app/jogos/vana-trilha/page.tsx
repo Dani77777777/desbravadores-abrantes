@@ -6,6 +6,8 @@ import { createClient } from '@/utils/supabase/server'
 import { Navbar } from '@/components/layout/Navbar'
 import DailyGame from '@/components/vana-trilha/DailyGame'
 import { getDailyState, getStationProgress } from '@/lib/actions/vana-trilha'
+import EndlessModeCard from '@/components/endless/EndlessModeCard'
+import { getVanaTrilhaEndlessState } from '@/lib/vana-trilha-server'
 
 export const dynamic = 'force-dynamic'
 
@@ -22,10 +24,11 @@ export default async function VanaTrilhaPage() {
 
   if (!user) redirect('/login?next=/jogos/vana-trilha')
 
-  const [{ data: profile }, state, progress] = await Promise.all([
+  const [{ data: profile }, state, progress, endless] = await Promise.all([
     supabase.from('profiles').select('*').eq('id', user.id).maybeSingle(),
     getDailyState(),
     getStationProgress(),
+    getVanaTrilhaEndlessState(supabase, user.id),
   ])
 
   return (
@@ -45,6 +48,23 @@ export default async function VanaTrilhaPage() {
           initialProgress={{ stations: progress.stations, badge_unlocked: progress.badge_unlocked }}
           playerName={profile?.full_name?.trim().split(/\s+/)[0] ?? null}
         />
+
+        {/* Modo Infinito: um modo à parte, que só abre depois da etapa de hoje. */}
+        {endless.setting.enabled && (
+          <div className="mx-auto mt-8 flex max-w-6xl justify-center">
+            <EndlessModeCard
+              href="/jogos/vana-trilha/infinito"
+              blurb="Pergunta atrás de pergunta, de toda a Rota da Promessa. Até onde vai a tua sequência?"
+              modeNames={{ diario: 'a etapa de hoje' }}
+              unlocked={endless.unlocked}
+              missing={endless.missing}
+              setting={endless.setting}
+              stats={endless.stats}
+              todayXp={endless.todayXp}
+              hasActiveRound={!!endless.activeRound}
+            />
+          </div>
+        )}
       </main>
     </div>
   )

@@ -4,6 +4,9 @@ import { describe, expect, test } from 'bun:test'
 import {
   VANTUR_DAILY_MODES,
   VANA_CODIGO_DAILY_MODES,
+  evaluateTrilhaEndlessAnswer,
+  pickTrilhaEndlessQuestion,
+  randomPermutation,
   applyCodigoEndlessGuess,
   normalizeCodigoGuess,
   pickCodigoEndlessCode,
@@ -32,9 +35,9 @@ describe('definições', () => {
   test('mapa só com os jogos já feitos', () => {
     const map = buildEndlessSettingsMap([
       { game_id: 'vantur', enabled: false, xp_per_win: 2, daily_cap_xp: 6 },
-      { game_id: 'vana-trilha', enabled: true, xp_per_win: 1, daily_cap_xp: 10 },
+      { game_id: 'vana-sentinela', enabled: true, xp_per_win: 1, daily_cap_xp: 10 },
     ])
-    expect(Object.keys(map)).toEqual(['vantur', 'vana-codigo'])
+    expect(Object.keys(map)).toEqual(['vantur', 'vana-codigo', 'vana-trilha'])
     expect(map.vantur).toEqual({ game_id: 'vantur', enabled: false, xp_per_win: 2, daily_cap_xp: 6 })
   })
 
@@ -142,5 +145,40 @@ describe('VanaCódigo', () => {
     expect(normalizeCodigoGuess('JONAS', 'jonas')).toBe('JONAS')
     expect(normalizeCodigoGuess('JONAS', 'JONA')).toBeNull()
     expect(normalizeCodigoGuess('JONAS', 'JON4S')).toBeNull()
+  })
+})
+
+describe('VanaTrilha', () => {
+  const pool = [
+    { id: 'a', station: 1 },
+    { id: 'b', station: 2 },
+    { id: 'c', station: 2 },
+    { id: 'd', station: 3 },
+  ]
+
+  test('nunca a estação do dia', () => {
+    for (let i = 0; i < 10; i++) expect(pickTrilhaEndlessQuestion(pool, 2, [], i / 10)).not.toMatch(/^[bc]$/)
+  })
+
+  test('não repete as recentes enquanto houver outras', () => {
+    expect(pickTrilhaEndlessQuestion(pool, 2, ['a'], 0)).toBe('d')
+    // todas feitas: volta às mais antigas (fora das 20 mais recentes)
+    const recent = ['d', ...Array.from({ length: 19 }, (_, i) => `x${i}`), 'a']
+    expect(pickTrilhaEndlessQuestion(pool, 2, recent, 0)).toBe('a')
+    // banco pequeno e tudo recente: repete na mesma
+    expect(pickTrilhaEndlessQuestion(pool, 2, ['a', 'd'], 0)).toBe('a')
+    expect(pickTrilhaEndlessQuestion([], 2, [], 0)).toBeNull()
+  })
+
+  test('permutação tem as 4 opções', () => {
+    let seed = 0.37
+    const rnd = () => (seed = (seed * 9301 + 0.49297) % 1)
+    expect([...randomPermutation(4, rnd)].sort()).toEqual([0, 1, 2, 3])
+  })
+
+  test('resposta na ordem mostrada', () => {
+    // mostrado: [orig 2, orig 0, orig 3, orig 1]; certa = orig 3 → posição 2
+    expect(evaluateTrilhaEndlessAnswer([2, 0, 3, 1], 3, 2)).toEqual({ correct: true, correctDisplayIndex: 2 })
+    expect(evaluateTrilhaEndlessAnswer([2, 0, 3, 1], 3, 0)).toEqual({ correct: false, correctDisplayIndex: 2 })
   })
 })

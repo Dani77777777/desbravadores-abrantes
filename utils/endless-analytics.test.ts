@@ -27,13 +27,13 @@ describe('analítica do Infinito', () => {
     play('rui', '2026-12-11', { rounds: 2, wins: 0, attempts_won: 0, best_streak: 0, xp: 0 }),
     play('eva', '2026-12-03'), // período anterior
     play('eva', '2026-12-12', { game_id: 'vana-codigo' }), // outro jogo
-    play('eva', '2026-12-12', { game_id: 'vana-trilha' }), // jogo ainda sem Infinito
+    play('eva', '2026-12-12', { game_id: 'vana-sentinela' }), // jogo ainda sem Infinito
   ]
   const a = buildEndlessAnalytics(rows, NOW, 7)
   const v = a.games.find((g) => g.gameId === 'vantur')!
 
   test('só os jogos que já têm Infinito', () => {
-    expect(a.games.map((g) => g.gameId)).toEqual(['vantur', 'vana-codigo'])
+    expect(a.games.map((g) => g.gameId)).toEqual(['vantur', 'vana-codigo', 'vana-trilha'])
     expect(a.games[1].players).toBe(1)
     expect(a.days).toHaveLength(7)
     expect(a.days[6]).toBe('2026-12-12')

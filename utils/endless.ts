@@ -14,7 +14,7 @@ export const ENDLESS_GAME_IDS = ['vantur', 'vana-codigo', 'vana-trilha', 'vana-s
 export type EndlessGameId = (typeof ENDLESS_GAME_IDS)[number]
 
 /** Jogos em que o modo Infinito já está feito (os outros vêm por fases). */
-export const ENDLESS_READY_GAMES: readonly EndlessGameId[] = ['vantur', 'vana-codigo']
+export const ENDLESS_READY_GAMES: readonly EndlessGameId[] = ['vantur', 'vana-codigo', 'vana-trilha']
 
 export function isEndlessReady(gameId: string): gameId is EndlessGameId {
   return (ENDLESS_READY_GAMES as readonly string[]).includes(gameId)
@@ -24,6 +24,7 @@ export function isEndlessReady(gameId: string): gameId is EndlessGameId {
 export const ENDLESS_DESCRIPTIONS: Partial<Record<EndlessGameId, string>> = {
   vantur: 'Vantur (Infinito) - Vitória',
   'vana-codigo': 'VanaCódigo (Infinito) - Vitória',
+  'vana-trilha': 'VanaTrilha (Infinito) - Vitória',
 }
 
 export interface EndlessSetting {
@@ -230,4 +231,59 @@ export function normalizeCodigoGuess(secret: string, guess: string): string | nu
   const clean = (guess ?? '').toUpperCase()
   if (clean.length !== secret.length || !/^[A-Z]+$/.test(clean)) return null
   return clean
+}
+
+// ── VanaTrilha ──────────────────────────────────────────────────
+// Cada ronda é UMA pergunta de uma estação que não seja a do dia; a sequência
+// conta respostas certas seguidas.
+
+/** Quantas perguntas recentes não se repetem, quando o banco ainda chega. */
+export const TRILHA_ENDLESS_SOFT_RECENT = 20
+
+/** Permutação aleatória de 0..size-1 (Fisher–Yates). `rnd` devolve [0, 1). */
+export function randomPermutation(size: number, rnd: () => number): number[] {
+  const perm = Array.from({ length: size }, (_, i) => i)
+  for (let i = size - 1; i > 0; i--) {
+    const j = Math.min(i, Math.floor(rnd() * (i + 1)))
+    ;[perm[i], perm[j]] = [perm[j], perm[i]]
+  }
+  return perm
+}
+
+/**
+ * Pergunta da próxima ronda: nunca da estação do dia (para não estragar o desafio
+ * diário) e, se possível, nenhuma das já feitas recentemente (`recentIds`, da mais
+ * recente para a mais antiga). Se o banco acabar, deixa repetir as mais antigas.
+ */
+export function pickTrilhaEndlessQuestion(
+  pool: readonly { id: string; station: number }[],
+  todayStation: number,
+  recentIds: readonly string[],
+  rnd: number,
+): string | null {
+  const eligible = pool.filter((q) => q.station !== todayStation)
+  const pick = (list: readonly { id: string }[]) =>
+    list.length ? list[Math.min(list.length - 1, Math.floor(rnd * list.length))].id : null
+
+  const allRecent = new Set(recentIds)
+  const fresh = eligible.filter((q) => !allRecent.has(q.id))
+  if (fresh.length) return pick(fresh)
+
+  const softRecent = new Set(recentIds.slice(0, TRILHA_ENDLESS_SOFT_RECENT))
+  const older = eligible.filter((q) => !softRecent.has(q.id))
+  if (older.length) return pick(older)
+
+  return pick(eligible)
+}
+
+/** Resposta na ordem mostrada → certa ou errada, e onde estava a certa (na ordem mostrada). */
+export function evaluateTrilhaEndlessAnswer(
+  optionOrder: readonly number[],
+  correctIndex: number,
+  chosenDisplayIndex: number,
+): { correct: boolean; correctDisplayIndex: number } {
+  return {
+    correct: optionOrder[chosenDisplayIndex] === correctIndex,
+    correctDisplayIndex: optionOrder.indexOf(correctIndex),
+  }
 }
