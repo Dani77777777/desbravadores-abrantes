@@ -11,19 +11,10 @@ import { gameUnavailableError } from '@/utils/game-access'
 import { normalizeText } from '@/utils/text-normalization'
 import { WORD_LIST } from '@/utils/vantur-word-list'
 import { applyVanturEndlessGuess, pickVanturEndlessWord } from '@/utils/endless'
-import {
-  fetchEndlessStats,
-  getExtraValidWords,
-  getVanturEndlessState,
-  toRoundView,
-  type EndlessRoundView,
-  type EndlessStatsView,
-} from '@/lib/vantur-server'
+import { getExtraValidWords, getVanturEndlessState, toRoundView, type EndlessRoundView } from '@/lib/vantur-server'
+import { cleanupOwnEndlessRounds, fetchEndlessStats, type EndlessStatsView } from '@/lib/endless-server'
 
 const ROUND_COLUMNS = 'id, secret_word, attempts, status'
-
-/** Rondas acabadas guardadas (o mesmo prazo de cleanup_endless_rounds). */
-const ENDLESS_ROUNDS_KEEP_MS = 2 * 24 * 3600_000
 
 async function currentUser() {
   const supabase = await createClient()
@@ -58,13 +49,7 @@ export async function startVanturEndlessRound(): Promise<{ round?: EndlessRoundV
 
   // Arrumação: as rondas acabadas há mais de 2 dias já não servem para nada (a
   // sequência está em endless_stats). O cron diário apanha quem deixou de jogar.
-  const { error: cleanupError } = await service
-    .from('vantur_endless_rounds')
-    .delete()
-    .eq('user_id', user.id)
-    .neq('status', 'playing')
-    .lt('created_at', new Date(Date.now() - ENDLESS_ROUNDS_KEEP_MS).toISOString())
-  if (cleanupError) console.error('startVanturEndlessRound (limpeza):', cleanupError)
+  await cleanupOwnEndlessRounds('vantur_endless_rounds', user.id)
 
   const { data: biblical } = await supabase.rpc('get_random_vantur_words', { count: 10 })
   let word = pickVanturEndlessWord(((biblical ?? []) as { word: string }[]).map((w) => w.word), exclude)

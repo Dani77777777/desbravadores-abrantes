@@ -8,7 +8,7 @@ import VanturGame from '@/components/vantur/VanturGame';
 import VanturHowToPlay from '@/components/vantur/VanturHowToPlay';
 import VanturReplayButton from '@/components/vantur/VanturReplayButton';
 import type { VanturReplaySession } from '@/components/vantur/VanturReplay';
-import VanturEndlessCard from '@/components/vantur/VanturEndlessCard';
+import EndlessModeCard from '@/components/endless/EndlessModeCard';
 import { gameUnavailableError } from '@/utils/game-access';
 import { getExtraValidWords, getVanturEndlessState } from '@/lib/vantur-server';
 
@@ -221,7 +221,10 @@ export default async function VanturGamePage() {
             )}
 
             {endless?.setting.enabled && (
-              <VanturEndlessCard
+              <EndlessModeCard
+                href="/jogos/vantur/infinito"
+                blurb="Uma palavra a seguir à outra, sem fim. Até onde vai a tua sequência?"
+                modeNames={{ solo: 'Solo', mix: 'Mix', plex: 'Plex' }}
                 unlocked={endless.unlocked}
                 missing={endless.missing}
                 setting={endless.setting}

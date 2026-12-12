@@ -3,6 +3,11 @@
 import { describe, expect, test } from 'bun:test'
 import {
   VANTUR_DAILY_MODES,
+  VANA_CODIGO_DAILY_MODES,
+  applyCodigoEndlessGuess,
+  normalizeCodigoGuess,
+  pickCodigoEndlessCode,
+  pickCodigoEndlessSecret,
   applyVanturEndlessGuess,
   buildEndlessSettingsMap,
   defaultEndlessSetting,
@@ -27,9 +32,9 @@ describe('definições', () => {
   test('mapa só com os jogos já feitos', () => {
     const map = buildEndlessSettingsMap([
       { game_id: 'vantur', enabled: false, xp_per_win: 2, daily_cap_xp: 6 },
-      { game_id: 'vana-codigo', enabled: true, xp_per_win: 1, daily_cap_xp: 10 },
+      { game_id: 'vana-trilha', enabled: true, xp_per_win: 1, daily_cap_xp: 10 },
     ])
-    expect(Object.keys(map)).toEqual(['vantur'])
+    expect(Object.keys(map)).toEqual(['vantur', 'vana-codigo'])
     expect(map.vantur).toEqual({ game_id: 'vantur', enabled: false, xp_per_win: 2, daily_cap_xp: 6 })
   })
 
@@ -96,5 +101,46 @@ describe('VANTUR', () => {
     expect(applyVanturEndlessGuess('JESUS', five.slice(0, 4), 'PEDRO').status).toBe('playing')
     expect(applyVanturEndlessGuess('JESUS', five, 'PEDRO').status).toBe('lost')
     expect(applyVanturEndlessGuess('JESUS', five, 'JESUS').status).toBe('won')
+  })
+})
+
+describe('VanaCódigo', () => {
+  test('desbloqueio pelos três modos de hoje', () => {
+    expect(endlessUnlock(['recruta', 'mestre'], VANA_CODIGO_DAILY_MODES).missing).toEqual(['explorador'])
+  })
+
+  test('segredo sem acentos, sem repetir', () => {
+    expect(pickCodigoEndlessSecret(['Moisés', 'Jonas'], ['MOISES'])).toBe('JONAS')
+    expect(pickCodigoEndlessSecret(['Sarça'], [])).toBe('SARCA')
+    expect(pickCodigoEndlessSecret(['Noé', 'A-B'], [])).toBeNull()
+  })
+
+  test('código ao acaso, nunca o anterior', () => {
+    for (let i = 0; i < 20; i++) expect(pickCodigoEndlessCode('morse', i / 20)).not.toBe('morse')
+    expect(pickCodigoEndlessCode(null, 0)).toBe('morse')
+    expect(pickCodigoEndlessCode(null, 0.9999)).toBe('atbash')
+  })
+
+  test('acertar ganha', () => {
+    expect(applyCodigoEndlessGuess('JONAS', [], [], 'JONAS', 0).status).toBe('won')
+  })
+
+  test('falhar revela uma letra por resolver, nunca a última', () => {
+    const r = applyCodigoEndlessGuess('JONAS', [], [], 'JOXXX', 0)
+    expect(r.status).toBe('playing')
+    expect(r.revealed).toEqual([2]) // J e O já estão certos
+    const last = applyCodigoEndlessGuess('JONAS', ['JONAX'], [], 'JONAX', 0)
+    expect(last.revealed).toEqual([]) // só falta uma letra
+  })
+
+  test('à 5.ª falha perde', () => {
+    const four = ['AAAAA', 'BBBBB', 'CCCCC', 'DDDDD']
+    expect(applyCodigoEndlessGuess('JONAS', four, [], 'EEEEE', 0.5).status).toBe('lost')
+  })
+
+  test('palpite tem de ter o tamanho certo', () => {
+    expect(normalizeCodigoGuess('JONAS', 'jonas')).toBe('JONAS')
+    expect(normalizeCodigoGuess('JONAS', 'JONA')).toBeNull()
+    expect(normalizeCodigoGuess('JONAS', 'JON4S')).toBeNull()
   })
 })

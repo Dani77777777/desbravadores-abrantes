@@ -1,21 +1,22 @@
 import Link from 'next/link';
 import { Flame, Infinity as InfinityIcon, Lock, Trophy, Zap } from 'lucide-react';
 import { endlessRewardLabel, type EndlessSetting } from '@/utils/endless';
-import type { EndlessStatsView } from '@/lib/vantur-server';
-
-const MODE_NAMES: Record<string, string> = { solo: 'Solo', mix: 'Mix', plex: 'Plex' };
+import type { EndlessStatsView } from '@/lib/endless-server';
 
 /** Lista "Solo, Mix e Plex". */
-function joinModes(modes: string[]): string {
-  const names = modes.map((m) => MODE_NAMES[m] ?? m);
+function joinModes(modes: string[], modeNames: Record<string, string>): string {
+  const names = modes.map((m) => modeNames[m] ?? m);
   return names.length <= 1 ? names.join('') : `${names.slice(0, -1).join(', ')} e ${names[names.length - 1]}`;
 }
 
 /**
- * Cartão do modo Infinito na página do VANTUR, por baixo dos três modos diários.
- * Fechado até os três desafios de hoje estarem jogados (ganhos ou perdidos).
+ * Cartão do modo Infinito na página de um jogo diário, por baixo dos modos do dia.
+ * Fechado até os desafios de hoje estarem jogados (ganhos ou perdidos).
  */
-export default function VanturEndlessCard({
+export default function EndlessModeCard({
+  href,
+  blurb,
+  modeNames,
   unlocked,
   missing,
   setting,
@@ -23,6 +24,12 @@ export default function VanturEndlessCard({
   todayXp,
   hasActiveRound,
 }: {
+  /** Página do Infinito (ex.: /jogos/vantur/infinito). */
+  href: string;
+  /** Frase do cartão quando está aberto. */
+  blurb: string;
+  /** Nomes dos modos do dia, para dizer quais faltam. */
+  modeNames: Record<string, string>;
   unlocked: boolean;
   missing: string[];
   setting: EndlessSetting;
@@ -61,8 +68,8 @@ export default function VanturEndlessCard({
         </div>
         <p className={`text-sm leading-relaxed ${unlocked ? 'text-slate-300' : 'text-slate-500'}`}>
           {unlocked
-            ? 'Uma palavra a seguir à outra, sem fim. Até onde vai a tua sequência?'
-            : `Desbloqueia quando jogares os três desafios de hoje. Falta${missing.length === 1 ? '' : 'm'}: ${joinModes(missing)}.`}
+            ? blurb
+            : `Desbloqueia quando jogares os desafios de hoje. Falta${missing.length === 1 ? '' : 'm'}: ${joinModes(missing, modeNames)}.`}
         </p>
         <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2 text-xs font-bold">
           <span className="text-slate-400">{endlessRewardLabel(setting)}</span>
@@ -86,7 +93,7 @@ export default function VanturEndlessCard({
 
       {unlocked ? (
         <Link
-          href="/jogos/vantur/infinito"
+          href={href}
           className="w-full sm:w-auto flex-shrink-0 rounded-2xl bg-amber-400 px-8 py-4 text-center font-bold text-slate-900 shadow-lg transition-all hover:bg-amber-300 active:scale-95"
         >
           {hasActiveRound ? 'CONTINUAR' : 'JOGAR'}

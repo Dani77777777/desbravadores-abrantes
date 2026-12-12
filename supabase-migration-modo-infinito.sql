@@ -1,5 +1,5 @@
 -- ============================================
--- MIGRAÇÃO: Modo Infinito nos jogos diários (Fase 0 + VANTUR)
+-- MIGRAÇÃO: Modo Infinito nos jogos diários (base + VANTUR + VanaCódigo)
 -- ============================================
 -- Um modo NOVO, ao lado dos que já existem. Os modos diários (tabelas, prémios,
 -- limite de um jogo por dia) não mudam em nada.
@@ -7,8 +7,10 @@
 --   • game_endless_settings  → por jogo: ligado/desligado, XP por vitória e máximo
 --                              de XP por dia. Sem linha = ligado, 1 XP, máximo 10.
 --   • endless_stats          → sequência atual e recorde de cada pessoa por jogo.
---   • vantur_endless_rounds  → rondas do Infinito do VANTUR. Só o servidor escreve
---                              (service role): cada palpite passa por uma server action.
+--   • vantur_endless_rounds,
+--     vana_codigo_endless_rounds → rondas do Infinito de cada jogo. Só o servidor
+--                              escreve (service role): cada palpite passa por uma
+--                              server action.
 --   • award_endless_win()    → paga uma ronda ganha: só XP, sem Gold e sem
 --                              multiplicador, até ao máximo do dia (dia de Lisboa).
 --   • endless_plays          → analítica: uma linha por jogo + pessoa + dia (rondas,
@@ -17,9 +19,9 @@
 --   • cleanup_endless_rounds() → apaga as rondas acabadas com mais de 2 dias
 --                              (pg_cron diário, se existir).
 --
--- Descrição no points_log: 'Vantur (Infinito) - Vitória'. Começa por 'Vantur', por
--- isso a Auditoria põe-na no VANTUR; e não começa por 'Vantur (Solo|Mix|Plex)',
--- por isso não mexe na regra "já recebeu hoje" do desafio diário.
+-- Descrições no points_log: 'Vantur (Infinito) - Vitória' e 'VanaCódigo (Infinito) -
+-- Vitória'. Começam pelo nome do jogo (a Auditoria põe-nas no jogo certo) e não
+-- coincidem com as do desafio diário, por isso não mexem na regra "já recebeu hoje".
 --
 -- Requer: supabase-setup-vantur.sql e supabase-migration-helpers.sql (get_my_role()).
 -- Corre no SQL Editor do Supabase ANTES do deploy. É idempotente.
@@ -54,7 +56,7 @@ CREATE POLICY "Coordinators can update endless settings" ON public.game_endless_
 GRANT SELECT ON public.game_endless_settings TO anon, authenticated;
 GRANT INSERT, UPDATE ON public.game_endless_settings TO authenticated;
 
-INSERT INTO public.game_endless_settings (game_id) VALUES ('vantur')
+INSERT INTO public.game_endless_settings (game_id) VALUES ('vantur'), ('vana-codigo')
 ON CONFLICT (game_id) DO NOTHING;
 
 
@@ -148,6 +150,39 @@ CREATE POLICY "Users view own endless rounds" ON public.vantur_endless_rounds
 GRANT SELECT ON public.vantur_endless_rounds TO authenticated;
 
 
+-- 3b. Rondas do VanaCódigo --------------------------------------------------
+-- Palavras bíblicas (sem acentos) e um código ao acaso por ronda. Nunca usa o
+-- banco do desafio diário, para não o gastar nem o revelar.
+CREATE TABLE IF NOT EXISTS public.vana_codigo_endless_rounds (
+  id uuid DEFAULT gen_random_uuid() PRIMARY KEY,
+  user_id uuid NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+  secret_text text NOT NULL CHECK (secret_text ~ '^[A-Z]+$'),
+  code_type text NOT NULL CHECK (code_type IN ('morse', 'semaforo', 'cesar', 'numeros', 'atbash')),
+  attempts text[] NOT NULL DEFAULT '{}',
+  revealed_indices integer[] NOT NULL DEFAULT '{}',
+  status text NOT NULL DEFAULT 'playing' CHECK (status IN ('playing', 'won', 'lost')),
+  rewarded boolean NOT NULL DEFAULT false,
+  reward_xp integer NOT NULL DEFAULT 0,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  finished_at timestamptz,
+  CONSTRAINT vana_codigo_endless_attempts_max CHECK (cardinality(attempts) <= 5)
+);
+
+CREATE INDEX IF NOT EXISTS vana_codigo_endless_rounds_user_idx
+  ON public.vana_codigo_endless_rounds (user_id, created_at DESC);
+
+CREATE UNIQUE INDEX IF NOT EXISTS vana_codigo_endless_rounds_one_playing
+  ON public.vana_codigo_endless_rounds (user_id) WHERE status = 'playing';
+
+ALTER TABLE public.vana_codigo_endless_rounds ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Users view own codigo endless rounds" ON public.vana_codigo_endless_rounds;
+CREATE POLICY "Users view own codigo endless rounds" ON public.vana_codigo_endless_rounds
+  FOR SELECT USING (auth.uid() = user_id);
+
+GRANT SELECT ON public.vana_codigo_endless_rounds TO authenticated;
+
+
 -- 4. Sequência: atualizada quando uma ronda acaba --------------------------
 CREATE OR REPLACE FUNCTION public.endless_round_finished()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
@@ -192,6 +227,11 @@ CREATE TRIGGER trg_vantur_endless_finished
   AFTER UPDATE OF status ON public.vantur_endless_rounds
   FOR EACH ROW EXECUTE FUNCTION public.endless_round_finished('vantur');
 
+DROP TRIGGER IF EXISTS trg_vana_codigo_endless_finished ON public.vana_codigo_endless_rounds;
+CREATE TRIGGER trg_vana_codigo_endless_finished
+  AFTER UPDATE OF status ON public.vana_codigo_endless_rounds
+  FOR EACH ROW EXECUTE FUNCTION public.endless_round_finished('vana-codigo');
+
 
 -- 5. Início do dia de Lisboa ----------------------------------------------
 CREATE OR REPLACE FUNCTION public.endless_day_start()
@@ -232,6 +272,7 @@ BEGIN
 
   v_desc := CASE p_game_id
     WHEN 'vantur' THEN 'Vantur (Infinito) - Vitória'
+    WHEN 'vana-codigo' THEN 'VanaCódigo (Infinito) - Vitória'
     ELSE NULL
   END;
   IF v_desc IS NULL THEN
@@ -245,6 +286,9 @@ BEGIN
   IF p_game_id = 'vantur' THEN
     SELECT user_id, status, rewarded INTO v_owner, v_status, v_rewarded
     FROM public.vantur_endless_rounds WHERE id = p_round_id FOR UPDATE;
+  ELSIF p_game_id = 'vana-codigo' THEN
+    SELECT user_id, status, rewarded INTO v_owner, v_status, v_rewarded
+    FROM public.vana_codigo_endless_rounds WHERE id = p_round_id FOR UPDATE;
   END IF;
 
   IF v_owner IS DISTINCT FROM v_uid THEN
@@ -275,6 +319,8 @@ BEGIN
 
   IF p_game_id = 'vantur' THEN
     UPDATE public.vantur_endless_rounds SET rewarded = true, reward_xp = v_xp WHERE id = p_round_id;
+  ELSIF p_game_id = 'vana-codigo' THEN
+    UPDATE public.vana_codigo_endless_rounds SET rewarded = true, reward_xp = v_xp WHERE id = p_round_id;
   END IF;
 
   UPDATE public.endless_plays SET
@@ -312,12 +358,19 @@ SET search_path = public
 AS $$
 DECLARE
   v_deleted integer;
+  v_more integer;
 BEGIN
   DELETE FROM public.vantur_endless_rounds
   WHERE status <> 'playing'
     AND COALESCE(finished_at, created_at) < now() - interval '2 days';
   GET DIAGNOSTICS v_deleted = ROW_COUNT;
-  RETURN v_deleted;
+
+  DELETE FROM public.vana_codigo_endless_rounds
+  WHERE status <> 'playing'
+    AND COALESCE(finished_at, created_at) < now() - interval '2 days';
+  GET DIAGNOSTICS v_more = ROW_COUNT;
+
+  RETURN v_deleted + v_more;
 END;
 $$;
 

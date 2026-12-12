@@ -14,10 +14,16 @@ export const ENDLESS_GAME_IDS = ['vantur', 'vana-codigo', 'vana-trilha', 'vana-s
 export type EndlessGameId = (typeof ENDLESS_GAME_IDS)[number]
 
 /** Jogos em que o modo Infinito já está feito (os outros vêm por fases). */
-export const ENDLESS_READY_GAMES: readonly EndlessGameId[] = ['vantur']
+export const ENDLESS_READY_GAMES: readonly EndlessGameId[] = ['vantur', 'vana-codigo']
 
 export function isEndlessReady(gameId: string): gameId is EndlessGameId {
   return (ENDLESS_READY_GAMES as readonly string[]).includes(gameId)
+}
+
+/** Descrição no points_log de cada vitória (igual à de award_endless_win). */
+export const ENDLESS_DESCRIPTIONS: Partial<Record<EndlessGameId, string>> = {
+  vantur: 'Vantur (Infinito) - Vitória',
+  'vana-codigo': 'VanaCódigo (Infinito) - Vitória',
 }
 
 export interface EndlessSetting {
@@ -145,4 +151,83 @@ export function applyVanturEndlessGuess(
   if (normalizeText(guessDisplay) === normalizeText(secretWord)) return { attempts: next, status: 'won' }
   if (next.length >= VANTUR_ENDLESS_MAX_ATTEMPTS) return { attempts: next, status: 'lost' }
   return { attempts: next, status: 'playing' }
+}
+
+// ── VanaCódigo ──────────────────────────────────────────────────
+
+/** Os desafios do dia do VanaCódigo que abrem o Infinito. */
+export const VANA_CODIGO_DAILY_MODES = ['recruta', 'explorador', 'mestre'] as const
+export const VANA_CODIGO_ENDLESS_MAX_ATTEMPTS = 5
+export const VANA_CODIGO_CODES = ['morse', 'semaforo', 'cesar', 'numeros', 'atbash'] as const
+export type VanaCodigoEndlessCode = (typeof VANA_CODIGO_CODES)[number]
+
+/** Palavra em maiúsculas A–Z, sem acentos (o teclado do VanaCódigo não tem acentos). */
+export function toCodigoSecret(word: string): string {
+  return normalizeText(word ?? '').toUpperCase()
+}
+
+/**
+ * Escolhe o segredo da ronda entre palavras bíblicas sorteadas: só letras A–Z
+ * (depois de tirar os acentos), sem repetir os segredos de hoje nem o anterior.
+ */
+export function pickCodigoEndlessSecret(candidates: readonly string[], exclude: readonly string[]): string | null {
+  const excluded = new Set(exclude.map(toCodigoSecret))
+  for (const word of candidates) {
+    const secret = toCodigoSecret(word)
+    if (/^[A-Z]{4,12}$/.test(secret) && !excluded.has(secret)) return secret
+  }
+  return null
+}
+
+/** Código ao acaso, nunca o mesmo da ronda anterior. `rnd` ∈ [0, 1). */
+export function pickCodigoEndlessCode(previous: string | null | undefined, rnd: number): VanaCodigoEndlessCode {
+  const options = VANA_CODIGO_CODES.filter((c) => c !== previous)
+  return options[Math.min(options.length - 1, Math.floor(rnd * options.length))]
+}
+
+/** Casas já certas em alguma tentativa anterior. */
+export function codigoLockedIndices(secret: string, attempts: readonly string[]): Set<number> {
+  const locked = new Set<number>()
+  for (const attempt of attempts) {
+    for (let i = 0; i < secret.length; i++) if (attempt[i] === secret[i]) locked.add(i)
+  }
+  return locked
+}
+
+/**
+ * Aplica um palpite (já em maiúsculas, com as casas certas e as pistas preenchidas).
+ * Como no desafio diário: acertar ganha; cada falha que não acabe a ronda revela uma
+ * letra por resolver (nunca a última); à 5.ª falha perde.
+ */
+export function applyCodigoEndlessGuess(
+  secret: string,
+  attempts: readonly string[],
+  revealed: readonly number[],
+  guess: string,
+  rnd: number,
+): { attempts: string[]; revealed: number[]; status: EndlessRoundStatus } {
+  const nextAttempts = [...attempts, guess]
+  if (guess === secret) return { attempts: nextAttempts, revealed: [...revealed], status: 'won' }
+  if (nextAttempts.length >= VANA_CODIGO_ENDLESS_MAX_ATTEMPTS) {
+    return { attempts: nextAttempts, revealed: [...revealed], status: 'lost' }
+  }
+
+  const locked = codigoLockedIndices(secret, nextAttempts)
+  const revealedSet = new Set(revealed)
+  const candidates: number[] = []
+  for (let i = 0; i < secret.length; i++) if (!locked.has(i) && !revealedSet.has(i)) candidates.push(i)
+
+  const nextRevealed = [...revealed]
+  if (candidates.length > 1) nextRevealed.push(candidates[Math.min(candidates.length - 1, Math.floor(rnd * candidates.length))])
+  return { attempts: nextAttempts, revealed: nextRevealed, status: 'playing' }
+}
+
+/**
+ * Junta o que o jogador escreveu às casas que já estão certas ou reveladas, como o
+ * cliente faz. Devolve null se o palpite não tiver o tamanho certo ou não for A–Z.
+ */
+export function normalizeCodigoGuess(secret: string, guess: string): string | null {
+  const clean = (guess ?? '').toUpperCase()
+  if (clean.length !== secret.length || !/^[A-Z]+$/.test(clean)) return null
+  return clean
 }

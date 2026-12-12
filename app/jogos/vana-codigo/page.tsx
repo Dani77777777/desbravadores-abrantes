@@ -10,6 +10,8 @@ import { getCodeTypeForDate, CODE_LABELS } from '@/utils/vana-codigo/codecs';
 import { getDailySecret, VanaCodigoMode } from '@/utils/vana-codigo/word-bank';
 import { lisbonDayStart } from '@/utils/vana-codigo/day';
 import { gameUnavailableError } from '@/utils/game-access';
+import EndlessModeCard from '@/components/endless/EndlessModeCard';
+import { getVanaCodigoEndlessState } from '@/lib/vana-codigo-server';
 
 interface ModeCardProps {
   title: string;
@@ -134,6 +136,8 @@ export default async function VanaCodigoGamePage() {
   }
 
   const currentActiveSession = activeSessions.length > 0 ? activeSessions[0] : null;
+  // Modo Infinito: um modo à parte, que só abre depois dos três desafios de hoje.
+  const endless = currentActiveSession ? null : await getVanaCodigoEndlessState(supabase, user.id);
 
   return (
     <div className="min-h-screen bg-stone-50">
@@ -198,6 +202,20 @@ export default async function VanaCodigoGamePage() {
               <p className="text-sm font-bold text-emerald-600 bg-emerald-50 px-6 py-2 rounded-full shadow-sm">
                 Já completaste {finishedModes.length} de 3 modos hoje!
               </p>
+            )}
+
+            {endless?.setting.enabled && (
+              <EndlessModeCard
+                href="/jogos/vana-codigo/infinito"
+                blurb="Mensagens seguidas, cada uma num código diferente. Até onde vai a tua sequência?"
+                modeNames={{ recruta: 'Recruta', explorador: 'Explorador', mestre: 'Mestre' }}
+                unlocked={endless.unlocked}
+                missing={endless.missing}
+                setting={endless.setting}
+                stats={endless.stats}
+                todayXp={endless.todayXp}
+                hasActiveRound={!!endless.activeRound}
+              />
             )}
           </div>
         )}

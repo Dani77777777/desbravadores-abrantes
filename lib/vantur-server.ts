@@ -4,14 +4,14 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { createServiceClient } from '@/utils/supabase/service'
 import { normalizeText } from '@/utils/text-normalization'
 import { WORD_LIST } from '@/utils/vantur-word-list'
-import { lisbonDayStart } from '@/utils/vana-codigo/day'
+import { VANTUR_DAILY_MODES, endlessUnlock, type EndlessRoundStatus, type EndlessSetting } from '@/utils/endless'
 import {
-  VANTUR_DAILY_MODES,
-  endlessUnlock,
-  normalizeEndlessSetting,
-  type EndlessRoundStatus,
-  type EndlessSetting,
-} from '@/utils/endless'
+  EMPTY_ENDLESS_STATS,
+  fetchEndlessSetting,
+  fetchEndlessStats,
+  fetchEndlessTodayXp,
+  type EndlessStatsView,
+} from '@/lib/endless-server'
 
 /**
  * Início do "hoje" do desafio diário do VANTUR. É a regra que a página sempre
@@ -40,21 +40,11 @@ export async function getExtraValidWords(): Promise<Record<string, string>> {
 
 // ── Modo Infinito ───────────────────────────────────────────────
 
-/** Descrição no points_log (igual à de award_endless_win). */
-export const VANTUR_ENDLESS_DESCRIPTION = 'Vantur (Infinito) - Vitória'
-
 export interface EndlessRoundView {
   id: string
   secretWord: string
   attempts: string[]
   status: EndlessRoundStatus
-}
-
-export interface EndlessStatsView {
-  currentStreak: number
-  bestStreak: number
-  rounds: number
-  wins: number
 }
 
 export interface VanturEndlessState {
@@ -68,8 +58,6 @@ export interface VanturEndlessState {
   stats: EndlessStatsView
   todayXp: number
 }
-
-export const EMPTY_ENDLESS_STATS: EndlessStatsView = { currentStreak: 0, bestStreak: 0, rounds: 0, wins: 0 }
 
 export function toRoundView(row: {
   id: string
@@ -85,33 +73,6 @@ export function toRoundView(row: {
   }
 }
 
-export async function fetchEndlessStats(userId: string, gameId: string): Promise<EndlessStatsView> {
-  const { data } = await createServiceClient()
-    .from('endless_stats')
-    .select('current_streak, best_streak, rounds, wins')
-    .eq('user_id', userId)
-    .eq('game_id', gameId)
-    .maybeSingle()
-  if (!data) return EMPTY_ENDLESS_STATS
-  return {
-    currentStreak: data.current_streak ?? 0,
-    bestStreak: data.best_streak ?? 0,
-    rounds: data.rounds ?? 0,
-    wins: data.wins ?? 0,
-  }
-}
-
-/** XP já ganho hoje (dia de Lisboa, como na BD) no Infinito do VANTUR. */
-export async function fetchEndlessTodayXp(userId: string): Promise<number> {
-  const { data } = await createServiceClient()
-    .from('points_log')
-    .select('amount_xp')
-    .eq('target_user_id', userId)
-    .eq('description', VANTUR_ENDLESS_DESCRIPTION)
-    .gte('created_at', lisbonDayStart().toISOString())
-  return (data ?? []).reduce((sum, r) => sum + (r.amount_xp ?? 0), 0)
-}
-
 /**
  * Tudo o que a página e as ações precisam: definições, desbloqueio (os três modos
  * de hoje jogados, ganhos ou perdidos), ronda em curso, sequência e XP de hoje.
@@ -121,16 +82,14 @@ export async function getVanturEndlessState(
   supabase: SupabaseClient,
   userId: string,
 ): Promise<VanturEndlessState> {
-  const service = createServiceClient()
-
-  const [settingRes, sessionsRes, roundRes] = await Promise.all([
-    supabase.from('game_endless_settings').select('*').eq('game_id', 'vantur').maybeSingle(),
+  const [{ setting, missing: migrationMissing }, sessionsRes, roundRes] = await Promise.all([
+    fetchEndlessSetting(supabase, 'vantur'),
     supabase
       .from('vantur_sessions')
       .select('mode, secret_words, is_finished')
       .eq('user_id', userId)
       .gte('updated_at', vanturDailyStart().toISOString()),
-    service
+    createServiceClient()
       .from('vantur_endless_rounds')
       .select('id, secret_word, attempts, status')
       .eq('user_id', userId)
@@ -138,18 +97,17 @@ export async function getVanturEndlessState(
       .maybeSingle(),
   ])
 
-  const migrationMissing = !!settingRes.error || !!roundRes.error
-  const setting = normalizeEndlessSetting('vantur', settingRes.data)
-  if (migrationMissing) setting.enabled = false
+  const missingTables = migrationMissing || !!roundRes.error
+  if (missingTables) setting.enabled = false
 
   const sessions = sessionsRes.data ?? []
   const played = sessions.filter((s) => s.is_finished).map((s) => s.mode as string)
   const { unlocked, missing } = endlessUnlock(played, VANTUR_DAILY_MODES)
   const dailyWords = sessions.flatMap((s) => (s.secret_words as string[] | null) ?? [])
 
-  const [stats, todayXp] = migrationMissing
+  const [stats, todayXp] = missingTables
     ? [EMPTY_ENDLESS_STATS, 0]
-    : await Promise.all([fetchEndlessStats(userId, 'vantur'), fetchEndlessTodayXp(userId)])
+    : await Promise.all([fetchEndlessStats(userId, 'vantur'), fetchEndlessTodayXp(userId, 'vantur')])
 
   return {
     setting,
