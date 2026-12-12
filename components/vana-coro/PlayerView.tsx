@@ -8,6 +8,7 @@ import { buzz, setCoroRewardsRecipient, skipCoroRewards } from '@/lib/actions/va
 import { vibrate } from '@/utils/vibrate'
 import { CORO_BG, CoroBoard, StrikeMarks, TEAM_STYLE } from './BoardUI'
 import { faceoffMessage, teamName, useCoroBoard, useCoroPlayers, useCoroSession } from './useCoroLive'
+import { useWakeLock } from '@/components/vana-camp/useWakeLock'
 import type { VanaCoroPlayer, VanaCoroSession } from '@/types/vana-coro'
 
 export const PLAYER_STORAGE_KEY = (sessionId: string) => `vanacoro_player_${sessionId}`
@@ -42,6 +43,8 @@ export function PlayerView({ session: initial, initialPlayers, myPlayerId, recip
   const players = useCoroPlayers(live.id, initialPlayers)
   // `session` só avança quando chega o quadro dessa versão: pontos e cartas ao mesmo tempo
   const { round, shown: session } = useCoroBoard(live)
+  // Ecrã aceso: com o ecrã bloqueado o telemóvel perde a ligação e a vibração do duelo.
+  useWakeLock()
   // Convidados: o id só existe neste browser (no servidor ainda não se sabe).
   const stored = useSyncExternalStore(noSubscribe, () => readStoredPlayer(session.id), () => null)
   const checked = useSyncExternalStore(noSubscribe, () => true, () => !!myPlayerId)
@@ -119,8 +122,11 @@ export function PlayerView({ session: initial, initialPlayers, myPlayerId, recip
             </div>
           </div>
 
-          {me.is_captain && session.phase === 'faceoff' && (
-            <BuzzButton session={session} playerId={me.id} myTeam={team} />
+          {/* O "Já sei!" segue a sessão em direto (`live`), sem esperar pelo quadro: a fase
+              do duelo não revela respostas, e um capitão cujo quadro chegasse mais tarde
+              ficava em desvantagem na corrida ao botão. */}
+          {me.is_captain && live.status === 'playing' && live.phase === 'faceoff' && (
+            <BuzzButton session={live} playerId={me.id} myTeam={team} />
           )}
           {session.phase === 'faceoff' && session.faceoff_turn && (
             <p className="mt-3 text-center text-sm font-semibold text-amber-200">{faceoffMessage(session)}</p>
@@ -198,8 +204,13 @@ function BuzzButton({ session, playerId, myTeam }: { session: VanaCoroSession; p
       onClick={() => {
         vibrate('short')
         startTransition(async () => {
-          const r = await buzz(session.id, playerId)
-          if (r.error) toast.error(r.error)
+          // Sem try/catch, uma falha de rede subia até ao ecrã de erro do jogo.
+          try {
+            const r = await buzz(session.id, playerId)
+            if (r.error) toast.error(r.error)
+          } catch {
+            toast.error('Sem ligação. Carrega outra vez!')
+          }
         })
       }}
       className="mt-4 flex h-44 w-full items-center justify-center gap-3 rounded-[2rem] bg-gradient-to-b from-red-500 to-red-700 text-4xl font-black shadow-[0_10px_0_#7f1d1d] transition-transform active:translate-y-2 active:shadow-[0_2px_0_#7f1d1d] disabled:opacity-70"

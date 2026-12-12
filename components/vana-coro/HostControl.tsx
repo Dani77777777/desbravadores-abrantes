@@ -49,7 +49,8 @@ import { suggestGroup } from '@/utils/vana-coro/normalize'
 import { MAX_ROUNDS, MIN_ROUNDS, type RoundEvent } from '@/utils/vana-coro/scoring'
 import { StrikeMarks, TEAM_STYLE } from './BoardUI'
 import { WinnersShare } from './WinnersShare'
-import { faceoffMessage, teamName, useCoroPlayers, useCoroSession } from './useCoroLive'
+import { faceoffMessage, retryUntilOk, teamName, useCoroPlayers, useCoroSession } from './useCoroLive'
+import { useWakeLock } from '@/components/vana-camp/useWakeLock'
 import type {
   VanaCoroHostRound,
   VanaCoroHostSlot,
@@ -80,6 +81,8 @@ const PHASE_HELP: Record<string, string> = {
 export function HostControl({ session: initial, initialPlayers, readyQuestions }: Props) {
   const session = useCoroSession(initial, 2500)
   const players = useCoroPlayers(session.id, initialPlayers)
+  // Ecrã aceso: bloqueado, o telemóvel perde a ligação a meio de uma ronda.
+  useWakeLock()
   const [pending, startTransition] = useTransition()
   const [busy, setBusy] = useState<string | null>(null)
 
@@ -424,10 +427,15 @@ function GamePanel({
   useEffect(() => {
     const v = session.board_version
     versionRef.current = v
-    getHostRound(session.id).then((r) => {
-      if (versionRef.current === v) setRound(r)
-    })
-  }, [session.id, session.board_version])
+    // Com novas tentativas: antes, uma falha deixava o anfitrião com as respostas da
+    // ronda anterior no ecrã (e a revelar cartas que já não existiam).
+    return retryUntilOk(
+      () => getHostRound(session.id),
+      (r) => {
+        if (versionRef.current === v) setRound(r)
+      },
+    )
+  }, [session.id, session.board_version, session.current_round])
 
   // A sugestão limpa-se a cada ação
   const [hintVersion, setHintVersion] = useState(session.board_version)

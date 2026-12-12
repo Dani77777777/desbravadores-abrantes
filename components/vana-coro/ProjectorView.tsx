@@ -6,6 +6,7 @@ import { Crown, Maximize, Volume2, Zap } from 'lucide-react'
 import { enterFullscreen, isWindowFullscreen } from '@/utils/fullscreen'
 import { CORO_BG, CoroBoard, StrikeMarks, StrikeOverlay, TEAM_STYLE } from './BoardUI'
 import { faceoffMessage, teamName, useCoroBoard, useCoroPlayers, useCoroSession } from './useCoroLive'
+import { useWakeLock } from '@/components/vana-camp/useWakeLock'
 import { useCoroAudio } from './useCoroAudio'
 import { TeamPodium } from './TeamPodium'
 import type { VanaCoroPlayer, VanaCoroSession, VanaCoroTeam } from '@/types/vana-coro'
@@ -19,6 +20,8 @@ interface Props {
 export function ProjectorView({ session: initial, initialPlayers }: Props) {
   const live = useCoroSession(initial)
   const players = useCoroPlayers(live.id, initialPlayers)
+  // O projetor não pode adormecer a meio do jogo.
+  useWakeLock()
   // `session` só avança quando chega o quadro dessa versão: pontos e cartas ao mesmo tempo
   const { round, shown: session } = useCoroBoard(live)
   const { unlocked, unlock } = useCoroAudio(session, round)

@@ -178,20 +178,40 @@ export function PlayerScreen({ sessionId, userId, initialSession, serverNow, all
 
   async function handleSubmit(guess: EspadaGuess) {
     if (!playerId || submitting) return
+    const roundIndex = session.currentRound
     setSubmitting(true)
     setSubmitError('')
     setSubmittedGuess(guess)
 
-    const response = await submitLocate(sessionId, playerId, session.currentRound, guess)
-    if (response.ok || response.alreadyAnswered) {
-      if (response.points != null && response.breakdown) {
-        setResult({ points: response.points, breakdown: response.breakdown })
+    // Antes não havia try/catch: uma falha de rede (comum no 4G) deixava o ecrã em
+    // "enviado" sem nada ter sido gravado e o botão bloqueado para sempre. Agora
+    // tenta até 4 vezes — o servidor é idempotente (UNIQUE round/jogador), por isso
+    // repetir nunca conta o palpite duas vezes.
+    try {
+      for (let attempt = 0; attempt < 4; attempt++) {
+        try {
+          const response = await submitLocate(sessionId, playerId, roundIndex, guess)
+          if (roundRef.current !== roundIndex) return // já mudou de ronda
+          if (response.ok || response.alreadyAnswered) {
+            if (response.points != null && response.breakdown) {
+              setResult({ points: response.points, breakdown: response.breakdown })
+            }
+          } else {
+            setSubmitError(response.error || 'Não foi possível enviar.')
+            setSubmittedGuess(null)
+          }
+          return
+        } catch {
+          if (attempt < 3) await new Promise((r) => setTimeout(r, 500 * (attempt + 1)))
+        }
       }
-    } else {
-      setSubmitError(response.error || 'Não foi possível enviar.')
-      setSubmittedGuess(null)
+      if (roundRef.current === roundIndex) {
+        setSubmitError('Sem ligação. Toca outra vez em enviar.')
+        setSubmittedGuess(null)
+      }
+    } finally {
+      setSubmitting(false)
     }
-    setSubmitting(false)
   }
 
   // ── Prémios do convidado ────────────────────────────────────────

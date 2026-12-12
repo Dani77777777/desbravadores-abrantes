@@ -11,7 +11,7 @@ import type { VanaCoroPlayer, VanaCoroPublicRound, VanaCoroSession } from '@/typ
  *   2. Polling — rede de segurança
  *   3. Refetch ao voltar ao separador / à rede
  */
-export function useCoroSession(initial: VanaCoroSession, pollMs = 3000): VanaCoroSession {
+export function useCoroSession(initial: VanaCoroSession, pollMs = 2000): VanaCoroSession {
   const [session, setSession] = useState(initial)
   const id = initial.id
 
@@ -81,6 +81,30 @@ export function useCoroPlayers(sessionId: string, initial: VanaCoroPlayer[], pol
 }
 
 /**
+ * Chama `fn` até resultar. Uma falha de rede num pedido isolado já não deixa o ecrã
+ * parado à espera da ação seguinte: tenta outra vez com intervalos crescentes
+ * (0,5 s → 3 s). Devolve uma função para parar (quando já não interessa).
+ */
+export function retryUntilOk<T>(fn: () => Promise<T>, onOk: (value: T) => void): () => void {
+  let stopped = false
+  let timer: ReturnType<typeof setTimeout> | null = null
+  const attempt = (n: number) => {
+    fn()
+      .then((value) => {
+        if (!stopped) onOk(value)
+      })
+      .catch(() => {
+        if (!stopped && n < 12) timer = setTimeout(() => attempt(n + 1), Math.min(3000, 500 * (n + 1)))
+      })
+  }
+  attempt(0)
+  return () => {
+    stopped = true
+    if (timer) clearTimeout(timer)
+  }
+}
+
+/**
  * O quadro público: volta a pedi-lo ao servidor sempre que board_version sobe.
  *
  * Devolve também `shown`: a sessão tal como estava quando o quadro foi pedido.
@@ -103,17 +127,19 @@ export function useCoroBoard(session: VanaCoroSession): { round: VanaCoroPublicR
     const version = session.board_version
     const snapshot = latest.current
     requested.current = version
-    let cancelled = false
-    getPublicRound(session.id)
-      .then((r) => {
+    // Antes uma falha aqui era engolida (.catch vazio) e o ecrã ficava com o quadro
+    // e os pontos antigos — no telemóvel, sem o "Já sei!" — até à ação seguinte.
+    return retryUntilOk(
+      () => getPublicRound(session.id),
+      (r) => {
         // Ignora respostas de pedidos mais antigos que chegam fora de ordem
-        if (!cancelled && requested.current === version) setLoaded({ round: r, session: snapshot })
-      })
-      .catch(() => {})
-    return () => {
-      cancelled = true
-    }
-  }, [session.id, session.board_version, playing])
+        if (requested.current !== version) return
+        const now = latest.current.board_version === version ? latest.current : snapshot
+        setLoaded({ round: r, session: now })
+      },
+    )
+    // current_round também: se a subida de versão se perder, a ronda nova pede o quadro na mesma
+  }, [session.id, session.board_version, session.current_round, playing])
 
   if (!playing) return { round: null, shown: session }
   return { round: loaded?.round ?? null, shown: loaded?.session ?? session }

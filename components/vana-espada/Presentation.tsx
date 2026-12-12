@@ -7,7 +7,7 @@ import { Sword, Target, Users } from 'lucide-react'
 import { PlayerAvatar } from '@/components/vana-quest/PlayerAvatar'
 import { ProjectorLobbyScreen } from '@/components/game-lobby/ProjectorLobby'
 import { useWakeLock } from '@/components/vana-camp/useWakeLock'
-import { closeRound } from '@/lib/actions/vana-espada'
+import { beginRound, closeRound } from '@/lib/actions/vana-espada'
 import { bibleOnlineUrl } from '@/utils/bible-link'
 import { getBook } from '@/utils/bible-books'
 import {
@@ -56,8 +56,17 @@ export function Presentation({ sessionId, initialSession, siteUrl, serverNow }: 
   usePhaseWatchdog(
     session.phaseEndsAt,
     now,
-    () => { void closeRound(sessionId, session.currentRound) },
+    () => closeRound(sessionId, session.currentRound),
     { enabled: session.status === 'round_active', graceMs: 2000 }
+  )
+  // O mesmo para o arranque da ronda (aviso "Ronda X/Y" → ronda a decorrer): sem isto,
+  // com o telemóvel do anfitrião bloqueado o jogo ficava parado no aviso. A BD só
+  // deixa arrancar depois do prazo, por isso o projetor não consegue adiantar nada.
+  usePhaseWatchdog(
+    session.phaseEndsAt,
+    now,
+    () => beginRound(sessionId, session.currentRound),
+    { enabled: session.status === 'round_ready', graceMs: 2000 }
   )
 
   // ── Jogadores ────────────────────────────────────────────────────

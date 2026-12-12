@@ -158,7 +158,7 @@ export function HostControl({ sessionId, initialSession, rounds, siteUrl, server
   usePhaseWatchdog(
     session.phaseEndsAt,
     now,
-    () => { void beginRound(sessionId, session.currentRound) },
+    () => beginRound(sessionId, session.currentRound),
     { enabled: session.status === 'round_ready' }
   )
 
@@ -166,7 +166,7 @@ export function HostControl({ sessionId, initialSession, rounds, siteUrl, server
   usePhaseWatchdog(
     session.phaseEndsAt,
     now,
-    () => { void closeRound(sessionId, session.currentRound) },
+    () => closeRound(sessionId, session.currentRound),
     { enabled: session.status === 'round_active' }
   )
 

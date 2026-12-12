@@ -21,12 +21,34 @@ import type { EspadaPublicRound, EspadaRoundJson, EspadaSession, EspadaSessionRo
  * O canal realtime depende só de `sessionId`: mantém-se estável durante todo o
  * jogo, para não perder eventos na janela de re-subscrição.
  */
+const STAGE_ORDER: Record<string, number> = {
+  lobby: 0,
+  round_ready: 1,
+  round_active: 2,
+  round_reveal: 3,
+  leaderboard: 4,
+}
+
+/**
+ * Posição do estado na linha do tempo do jogo (só anda para a frente). Uma leitura
+ * com posição menor do que a que já se mostra chegou atrasada e é ignorada — senão
+ * um polling que partiu antes da mudança voltava a pôr o ecrã na fase anterior.
+ */
+function stageRank(s: { status: string; currentRound: number }): number {
+  if (s.status === 'finished') return Number.MAX_SAFE_INTEGER
+  return (s.currentRound + 1) * 10 + (STAGE_ORDER[s.status] ?? 0)
+}
+
 export function useEspadaSession(sessionId: string, initialSession: EspadaSession) {
   const [session, setSession] = useState<EspadaSession>(initialSession)
   const [round, setRound] = useState<EspadaPublicRound | null>(null)
 
   const applyRow = useCallback((row: EspadaSessionRow) => {
-    setSession((prev) => ({ ...prev, ...toEspadaSession(row) }))
+    setSession((prev) => {
+      const next = toEspadaSession(row)
+      if (stageRank(next) < stageRank(prev)) return prev
+      return { ...prev, ...next }
+    })
   }, [])
 
   // ── Sessão: realtime + refetch em (re)conexão / foco / online ──
@@ -95,14 +117,32 @@ export function useEspadaSession(sessionId: string, initialSession: EspadaSessio
     }
     const supabase = createClient()
     let cancelled = false
+    let retry: ReturnType<typeof setTimeout> | null = null
 
-    supabase
-      .rpc('get_vanaespada_round_public', { p_session_id: sessionId })
-      .then(({ data }) => {
-        if (!cancelled) setRound(toPublicRound(data as EspadaRoundJson | null))
-      })
+    // Se o pedido falhar (rede), tenta outra vez — antes ficava sem excerto até à
+    // fase seguinte (no projetor, a ronda corria sem texto no ecrã).
+    const load = async (attempt: number) => {
+      let ok = false
+      try {
+        const { data, error } = await supabase.rpc('get_vanaespada_round_public', { p_session_id: sessionId })
+        if (cancelled) return
+        if (!error) {
+          setRound(toPublicRound(data as EspadaRoundJson | null))
+          ok = true
+        }
+      } catch {
+        // tenta outra vez abaixo
+      }
+      if (!ok && !cancelled && attempt < 8) {
+        retry = setTimeout(() => load(attempt + 1), Math.min(3000, 600 * (attempt + 1)))
+      }
+    }
+    load(0)
 
-    return () => { cancelled = true }
+    return () => {
+      cancelled = true
+      if (retry) clearTimeout(retry)
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sessionId, roundKey])
 
@@ -165,7 +205,7 @@ export function useCountdown(endsAt: string | null, now: () => number): number {
 export function usePhaseWatchdog(
   endsAt: string | null,
   now: () => number,
-  advance: () => void,
+  advance: () => unknown,
   { enabled = true, graceMs = 0 }: { enabled?: boolean; graceMs?: number } = {}
 ) {
   const advanceRef = useRef(advance)
@@ -174,8 +214,22 @@ export function usePhaseWatchdog(
   useEffect(() => {
     if (!enabled || !endsAt) return
     const deadline = new Date(endsAt).getTime() + graceMs
+    // Um pedido de cada vez: com a rede lenta, os pedidos de cada segundo
+    // empilhavam-se (o Next.js corre as server actions de um ecrã uma a uma) e
+    // atrasavam também os botões do anfitrião.
+    let inFlight = false
 
-    const check = () => { if (now() >= deadline) advanceRef.current() }
+    const check = async () => {
+      if (inFlight || now() < deadline) return
+      inFlight = true
+      try {
+        await advanceRef.current()
+      } catch {
+        // falhou (rede): o próximo ciclo tenta outra vez
+      } finally {
+        inFlight = false
+      }
+    }
     const t = setInterval(check, 1000)
     return () => clearInterval(t)
   }, [enabled, endsAt, graceMs, now])
