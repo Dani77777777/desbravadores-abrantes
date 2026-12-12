@@ -11,6 +11,8 @@
 --                              (service role): cada palpite passa por uma server action.
 --   • award_endless_win()    → paga uma ronda ganha: só XP, sem Gold e sem
 --                              multiplicador, até ao máximo do dia (dia de Lisboa).
+--   • cleanup_endless_rounds() → apaga as rondas acabadas com mais de 2 dias
+--                              (pg_cron diário, se existir).
 --
 -- Descrição no points_log: 'Vantur (Infinito) - Vitória'. Começa por 'Vantur', por
 -- isso a Auditoria põe-na no VANTUR; e não começa por 'Vantur (Solo|Mix|Plex)',
@@ -231,3 +233,38 @@ $$;
 
 REVOKE ALL ON FUNCTION public.award_endless_win(text, uuid) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.award_endless_win(text, uuid) TO authenticated;
+
+
+-- 7. Limpeza das rondas ------------------------------------------------------
+-- Uma ronda acabada já não serve para nada: a sequência e o recorde estão em
+-- endless_stats, o XP de hoje conta-se no points_log e o prémio é pago quando a
+-- ronda acaba. Por isso apagam-se as rondas acabadas com mais de 2 dias, para a
+-- tabela não crescer sem fim. A ronda em curso nunca é apagada.
+-- A server action também apaga as rondas antigas de quem começa uma ronda nova;
+-- o cron apanha quem deixou de jogar.
+CREATE OR REPLACE FUNCTION public.cleanup_endless_rounds()
+RETURNS integer
+LANGUAGE plpgsql SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_deleted integer;
+BEGIN
+  DELETE FROM public.vantur_endless_rounds
+  WHERE status <> 'playing'
+    AND COALESCE(finished_at, created_at) < now() - interval '2 days';
+  GET DIAGNOSTICS v_deleted = ROW_COUNT;
+  RETURN v_deleted;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.cleanup_endless_rounds() FROM PUBLIC, anon, authenticated;
+
+-- pg_cron (se existir no projeto): todos os dias às 04:15 UTC.
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'pg_cron') THEN
+    PERFORM cron.unschedule(jobid) FROM cron.job WHERE jobname = 'endless-rounds-cleanup';
+    PERFORM cron.schedule('endless-rounds-cleanup', '15 4 * * *', 'SELECT public.cleanup_endless_rounds();');
+  END IF;
+END $$;
