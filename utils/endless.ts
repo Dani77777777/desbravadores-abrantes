@@ -1,0 +1,148 @@
+// =============================================
+// Modo Infinito dos jogos diários — regras puras
+// =============================================
+// Um modo novo, ao lado dos diários (que não mudam). Só abre depois de jogar os
+// desafios do dia desse jogo ("Só para experts") e paga pouco: só XP, sem Gold,
+// até um máximo por dia. As mesmas contas estão em award_endless_win
+// (supabase-migration-modo-infinito.sql): manter iguais.
+
+import type { SupabaseClient } from '@supabase/supabase-js'
+import { normalizeText } from './text-normalization'
+
+/** Jogos que podem ter modo Infinito (o CHECK de game_endless_settings). */
+export const ENDLESS_GAME_IDS = ['vantur', 'vana-codigo', 'vana-trilha', 'vana-sentinela'] as const
+export type EndlessGameId = (typeof ENDLESS_GAME_IDS)[number]
+
+/** Jogos em que o modo Infinito já está feito (os outros vêm por fases). */
+export const ENDLESS_READY_GAMES: readonly EndlessGameId[] = ['vantur']
+
+export function isEndlessReady(gameId: string): gameId is EndlessGameId {
+  return (ENDLESS_READY_GAMES as readonly string[]).includes(gameId)
+}
+
+export interface EndlessSetting {
+  game_id: string
+  enabled: boolean
+  xp_per_win: number
+  daily_cap_xp: number
+}
+
+export const ENDLESS_DEFAULTS = { enabled: true, xp_per_win: 1, daily_cap_xp: 10 } as const
+export const ENDLESS_LIMITS = { xp_per_win: { min: 0, max: 20 }, daily_cap_xp: { min: 0, max: 200 } } as const
+
+export function defaultEndlessSetting(gameId: string): EndlessSetting {
+  return { game_id: gameId, ...ENDLESS_DEFAULTS }
+}
+
+function intOr(value: unknown, fallback: number): number {
+  const n = typeof value === 'number' ? value : Number(value)
+  return Number.isInteger(n) ? n : fallback
+}
+
+/** Sem linha (ou sem tabela) conta como os valores por omissão. */
+export function normalizeEndlessSetting(
+  gameId: string,
+  row: Partial<EndlessSetting> | null | undefined,
+): EndlessSetting {
+  if (!row) return defaultEndlessSetting(gameId)
+  return {
+    game_id: gameId,
+    enabled: row.enabled !== false,
+    xp_per_win: intOr(row.xp_per_win, ENDLESS_DEFAULTS.xp_per_win),
+    daily_cap_xp: intOr(row.daily_cap_xp, ENDLESS_DEFAULTS.daily_cap_xp),
+  }
+}
+
+export function buildEndlessSettingsMap(
+  rows: Partial<EndlessSetting>[] | null | undefined,
+): Record<string, EndlessSetting> {
+  const map: Record<string, EndlessSetting> = {}
+  for (const id of ENDLESS_READY_GAMES) map[id] = defaultEndlessSetting(id)
+  for (const row of rows ?? []) {
+    if (row.game_id && isEndlessReady(row.game_id)) map[row.game_id] = normalizeEndlessSetting(row.game_id, row)
+  }
+  return map
+}
+
+/** Definições de todos os jogos com Infinito. Sem tabela (migração por correr) = valores por omissão. */
+export async function fetchEndlessSettings(supabase: SupabaseClient): Promise<Record<string, EndlessSetting>> {
+  const { data } = await supabase.from('game_endless_settings').select('*')
+  return buildEndlessSettingsMap(data as Partial<EndlessSetting>[] | null)
+}
+
+/** Valida o que vem do formulário da Gestão. */
+export function validateEndlessInput(input: {
+  enabled: boolean
+  xp_per_win: number
+  daily_cap_xp: number
+}): { value?: Omit<EndlessSetting, 'game_id'>; error?: string } {
+  const { xp_per_win: xp, daily_cap_xp: cap } = input
+  if (!Number.isInteger(xp) || xp < ENDLESS_LIMITS.xp_per_win.min || xp > ENDLESS_LIMITS.xp_per_win.max) {
+    return { error: `O XP por vitória tem de ser um número inteiro entre ${ENDLESS_LIMITS.xp_per_win.min} e ${ENDLESS_LIMITS.xp_per_win.max}.` }
+  }
+  if (!Number.isInteger(cap) || cap < ENDLESS_LIMITS.daily_cap_xp.min || cap > ENDLESS_LIMITS.daily_cap_xp.max) {
+    return { error: `O máximo por dia tem de ser um número inteiro entre ${ENDLESS_LIMITS.daily_cap_xp.min} e ${ENDLESS_LIMITS.daily_cap_xp.max}.` }
+  }
+  return { value: { enabled: !!input.enabled, xp_per_win: xp, daily_cap_xp: cap } }
+}
+
+/** XP que a próxima vitória vale, dado o XP já ganho hoje no Infinito desse jogo. */
+export function endlessXpForWin(todayXp: number, setting: EndlessSetting): number {
+  if (!setting.enabled) return 0
+  return Math.min(setting.xp_per_win, Math.max(setting.daily_cap_xp - todayXp, 0))
+}
+
+/** Texto curto do prémio, para cartões e para a Gestão. */
+export function endlessRewardLabel(setting: EndlessSetting): string {
+  if (setting.xp_per_win <= 0 || setting.daily_cap_xp <= 0) return 'Sem pontos, só pelo recorde'
+  return `${setting.xp_per_win} XP por vitória · máx. ${setting.daily_cap_xp} XP por dia`
+}
+
+/**
+ * O Infinito abre quando todos os desafios do dia desse jogo estão jogados
+ * (ganhos ou perdidos). Devolve também os que faltam, para o cartão.
+ */
+export function endlessUnlock(
+  playedToday: readonly string[],
+  required: readonly string[],
+): { unlocked: boolean; missing: string[] } {
+  const played = new Set(playedToday)
+  const missing = required.filter((m) => !played.has(m))
+  return { unlocked: missing.length === 0, missing }
+}
+
+// ── VANTUR ──────────────────────────────────────────────────────
+
+/** Os desafios do dia do VANTUR que abrem o Infinito. */
+export const VANTUR_DAILY_MODES = ['solo', 'mix', 'plex'] as const
+export const VANTUR_ENDLESS_MAX_ATTEMPTS = 6
+
+export type EndlessRoundStatus = 'playing' | 'won' | 'lost'
+
+/**
+ * Escolhe a palavra da ronda entre as sorteadas: 5 letras (sem contar acentos),
+ * sem repetir as palavras do dia da pessoa nem a da ronda anterior.
+ */
+export function pickVanturEndlessWord(
+  candidates: readonly string[],
+  exclude: readonly string[],
+): string | null {
+  const excluded = new Set(exclude.map((w) => normalizeText(w)))
+  for (const word of candidates) {
+    const clean = normalizeText(word ?? '')
+    if (/^[a-z]{5}$/.test(clean) && !excluded.has(clean)) return word
+  }
+  return null
+}
+
+/** Aplica um palpite já validado. A ronda acaba ao acertar ou ao fim de 6 tentativas. */
+export function applyVanturEndlessGuess(
+  secretWord: string,
+  attempts: readonly string[],
+  guessDisplay: string,
+): { attempts: string[]; status: EndlessRoundStatus } {
+  const next = [...attempts, guessDisplay.toUpperCase()]
+  if (normalizeText(guessDisplay) === normalizeText(secretWord)) return { attempts: next, status: 'won' }
+  if (next.length >= VANTUR_ENDLESS_MAX_ATTEMPTS) return { attempts: next, status: 'lost' }
+  return { attempts: next, status: 'playing' }
+}

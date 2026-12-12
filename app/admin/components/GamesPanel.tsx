@@ -8,6 +8,8 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Switch } from '@/components/ui/switch'
 import { updateGameSetting } from '@/lib/actions/games'
 import { GamePointsMultiplier } from './GamePointsMultiplier'
+import { GameEndlessSettings } from './GameEndlessSettings'
+import { isEndlessReady, type EndlessSetting } from '@/utils/endless'
 import {
   GAMES,
   GAME_ROLES,
@@ -29,12 +31,15 @@ const TONE_CLASSES: Record<GameAvailabilityTone, string> = {
 export function GamesPanel({
   initialSettings,
   initialCampaigns,
+  initialEndless,
   canEdit,
   isCoordenador,
 }: {
   initialSettings: Record<string, GameSetting>
   /** Campanhas de pontos que ainda não acabaram, por jogo. */
   initialCampaigns: Record<string, PointCampaign[]>
+  /** Modo Infinito dos jogos diários que já o têm. */
+  initialEndless: Record<string, EndlessSetting>
   /** Só a coordenação altera a disponibilidade. */
   canEdit: boolean
   /** Algumas páginas de gestão são exclusivas da coordenação. */
@@ -42,6 +47,7 @@ export function GamesPanel({
 }) {
   const [settings, setSettings] = useState(initialSettings)
   const [campaigns, setCampaigns] = useState(initialCampaigns)
+  const [endless, setEndless] = useState(initialEndless)
   const [saving, setSaving] = useState<string | null>(null)
 
   const games = GAMES.filter((g) => !g.adminCoordOnly || isCoordenador)
@@ -217,6 +223,15 @@ export function GamesPanel({
                     campaigns={campaigns[game.id] ?? []}
                     canEdit={canEdit}
                     onChange={(next) => setCampaigns((c) => ({ ...c, [game.id]: next }))}
+                  />
+                )}
+
+                {isEndlessReady(game.id) && endless[game.id] && (
+                  <GameEndlessSettings
+                    game={game}
+                    setting={endless[game.id]}
+                    canEdit={canEdit}
+                    onChange={(next) => setEndless((e) => ({ ...e, [game.id]: next }))}
                   />
                 )}
               </div>
