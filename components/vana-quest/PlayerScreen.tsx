@@ -6,6 +6,7 @@ import { submitAnswer, setRewardsRecipient, skipRewards } from '@/lib/actions/va
 import { CheckCircle2, XCircle, Trophy, Zap, Flame, Users, ArrowUp, Crown } from 'lucide-react'
 import { PlayerAvatar } from './PlayerAvatar'
 import { useLiveSession } from './useLiveSession'
+import { useWakeLock } from '@/components/vana-camp/useWakeLock'
 import { LobbyReactionPad } from '@/components/game-lobby/LobbyReactionPad'
 import { LobbyTips } from '@/components/game-lobby/LobbyTips'
 import { useStillInRoom, type RoomGoneReason } from '@/components/game-lobby/useStillInRoom'
@@ -67,7 +68,9 @@ export function PlayerScreen({ sessionId, userId, userProfile, initialSession, q
   const [session, setSession] = useState<Session>(initialSession)
   const [participantId, setParticipantId] = useState<string | null>(null)
   const [answerResult, setAnswerResult] = useState<AnswerResult | null>(null)
-  const [submitting, setSubmitting] = useState(false)
+  // Opção tocada — o ecrã "Resposta enviada" aparece logo no toque, sem esperar pelo
+  // servidor (no 4G isso podia levar 1–2 s). O envio continua por trás, com retries.
+  const [chosen, setChosen] = useState<string | null>(null)
   const [submitError, setSubmitError] = useState(false)
   const [timeLeft, setTimeLeft] = useState(0)
   const [totalPoints, setTotalPoints] = useState(0)
@@ -97,14 +100,21 @@ export function PlayerScreen({ sessionId, userId, userProfile, initialSession, q
 
   const isGuest = !userId
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null)
-  const startTimeRef = useRef<number>(0)
-  const questionKey = useRef<string>('')
+  // Hora LOCAL a que as opções apareceram neste telemóvel (para medir a rapidez)
+  const shownAtRef = useRef<{ qid: string; at: number }>({ qid: '', at: 0 })
 
   const currentQuestion = session.current_question_index >= 0
     ? questions[session.current_question_index]
     : null
 
   const questTitle = (initialSession.vana_quests as any)?.title || 'VanaQuest'
+  // Para ignorar respostas do servidor que chegam já depois de mudar de pergunta
+  const currentQidRef = useRef<string | null>(null)
+  currentQidRef.current = currentQuestion?.id ?? null
+
+  // Ecrã sempre aceso durante o jogo: com o ecrã bloqueado o iPhone corta a ligação
+  // e, ao voltar, as opções demoravam a aparecer.
+  useWakeLock()
 
   useEffect(() => {
     const stored = localStorage.getItem(`vana_participant_${sessionId}`)
@@ -227,13 +237,14 @@ export function PlayerScreen({ sessionId, userId, userProfile, initialSession, q
       })
   }, [participantId, session.status])
 
-  // Sessão sincronizada de forma resiliente: realtime (rápido) + polling (rede de
-  // segurança) + refetch ao reconectar/voltar ao separador. Garante que o ecrã nunca
-  // fica preso por um evento realtime perdido. Pausa o polling no fim do jogo.
+  // Sessão sincronizada de forma resiliente: broadcast do anfitrião (rápido) + polling
+  // (rede de segurança) + refetch ao reconectar/voltar ao separador. Os jogadores NÃO
+  // usam Postgres Changes na sessão: com muitos jogadores é o caminho mais lento (o
+  // Realtime verifica cada subscritor) e atrasava as opções. Pausa no fim do jogo.
   useLiveSession(
     sessionId,
     (row) => setSession((prev) => ({ ...prev, ...(row as Session) })),
-    { paused: session.status === 'finished', pollMs: 2000 }
+    { paused: session.status === 'finished', pollMs: 2000, postgresChanges: false }
   )
 
   // Reset ao mudar de pergunta — corre venha o estado do realtime ou do polling.
@@ -241,7 +252,7 @@ export function PlayerScreen({ sessionId, userId, userProfile, initialSession, q
   // active → results → leaderboard), por isso o reveal da resposta é preservado.
   useEffect(() => {
     setAnswerResult(null)
-    setSubmitting(false)
+    setChosen(null)
     setSubmitError(false)
     setTotalAnswered(0)
   }, [currentQuestion?.id])
@@ -337,67 +348,80 @@ export function PlayerScreen({ sessionId, userId, userProfile, initialSession, q
     return () => { cancelled = true; clearInterval(t) }
   }, [session.status, currentQuestion?.id, sessionId])
 
+  // A rapidez conta a partir do momento em que as opções aparecem NESTE telemóvel, e
+  // não da hora do servidor: um telemóvel que recebe a pergunta 1 s mais tarde (rede
+  // lenta, iPhone a acordar) já não perde pontos por isso.
   useEffect(() => {
-    if (session.status === 'question_active' && session.question_started_at) {
-      startTimeRef.current = new Date(session.question_started_at).getTime()
-      questionKey.current = `${session.current_question_index}`
+    if (session.status === 'question_active' && currentQuestion && shownAtRef.current.qid !== currentQuestion.id) {
+      shownAtRef.current = { qid: currentQuestion.id, at: Date.now() }
     }
-  }, [session.status, session.question_started_at])
+  }, [session.status, currentQuestion?.id])
 
   // Timer
   useEffect(() => {
     if (timerRef.current) clearInterval(timerRef.current)
     if (session.status === 'question_active' && currentQuestion && session.question_started_at) {
       const end = new Date(session.question_started_at).getTime() + currentQuestion.time_seconds * 1000
-      timerRef.current = setInterval(() => {
-        const r = Math.max(0, (end - Date.now()) / 1000)
+      // 100 ms chega para a barra (tem transição de 100 ms) e metade das renderizações
+      // de antes — os iPhones mais antigos agradecem. O 1.º valor é imediato, para a
+      // barra não começar vazia.
+      const tick = () => {
+        const r = Math.min(currentQuestion.time_seconds, Math.max(0, (end - Date.now()) / 1000))
         setTimeLeft(r)
         if (r === 0 && timerRef.current) clearInterval(timerRef.current)
-      }, 50)
+      }
+      tick()
+      timerRef.current = setInterval(tick, 100)
     }
     return () => { if (timerRef.current) clearInterval(timerRef.current) }
   }, [session.status, session.question_started_at, currentQuestion?.id])
 
   async function handleAnswer(optionLetter: string) {
-    if (!participantId || !currentQuestion || submitting || answerResult) return
-    setSubmitting(true)
+    if (!participantId || !currentQuestion || chosen || answerResult) return
+    const qid = currentQuestion.id
+    const shownAt = shownAtRef.current.qid === qid
+      ? shownAtRef.current.at
+      : new Date(session.question_started_at ?? Date.now()).getTime()
+    const elapsedMs = Math.max(0, Date.now() - shownAt)
+
+    // Mostra logo "Resposta enviada"; o servidor confirma por trás.
+    setChosen(optionLetter)
     setSubmitError(false)
 
-    const elapsedMs = Math.max(0, Date.now() - startTimeRef.current)
-
     // Redes móveis falham pedidos isolados; uma falha pontual não deve custar a
-    // resposta ao jogador. Tentamos até 3 vezes. O servidor é idempotente, por isso
-    // se a 1ª tentativa chegou a registar (mas a resposta perdeu-se), a 2ª devolve
-    // a resposta já existente em vez de duplicar.
-    try {
-      for (let attempt = 0; attempt < 3; attempt++) {
-        try {
-          const result = await submitAnswer(participantId, sessionId, currentQuestion.id, optionLetter, elapsedMs)
+    // resposta ao jogador. Tentamos até 4 vezes. O servidor é idempotente, por isso
+    // se a 1ª tentativa chegou a registar (mas a resposta perdeu-se), a seguinte
+    // devolve a resposta já existente em vez de duplicar.
+    for (let attempt = 0; attempt < 4; attempt++) {
+      try {
+        const result = await submitAnswer(participantId, sessionId, qid, optionLetter, elapsedMs)
+        if (currentQidRef.current !== qid) return // já mudou de pergunta
 
-          // Sucesso, ou já tinha respondido (cliques duplos / retry idempotente):
-          // em ambos guardamos a escolha. A correção/pontos só são revelados em
-          // 'question_results'.
-          if (result.ok || result.alreadyAnswered) {
-            setAnswerResult({
-              isCorrect: result.isCorrect ?? false,
-              finalPoints: result.finalPoints ?? 0,
-              chosen: optionLetter,
-            })
-            return
-          }
-
-          // Rejeição lógica (pergunta já fechada, etc.) — repetir não ajuda.
-          setSubmitError(true)
+        // Sucesso, ou já tinha respondido (cliques duplos / retry idempotente):
+        // em ambos guardamos a escolha. A correção/pontos só são revelados em
+        // 'question_results'.
+        if (result.ok || result.alreadyAnswered) {
+          setAnswerResult({
+            isCorrect: result.isCorrect ?? false,
+            finalPoints: result.finalPoints ?? 0,
+            chosen: optionLetter,
+          })
           return
-        } catch {
-          // Erro de rede — espera curta e tenta de novo.
-          if (attempt < 2) await new Promise((r) => setTimeout(r, 400))
         }
+
+        // Rejeição lógica (pergunta já fechada, etc.) — repetir não ajuda.
+        setChosen(null)
+        setSubmitError(true)
+        return
+      } catch {
+        // Erro de rede — espera curta (cada vez maior) e tenta de novo.
+        if (attempt < 3) await new Promise((r) => setTimeout(r, 400 * (attempt + 1)))
       }
-      // Esgotou as tentativas — deixa o jogador tocar outra vez.
+    }
+    // Esgotou as tentativas — deixa o jogador tocar outra vez.
+    if (currentQidRef.current === qid) {
+      setChosen(null)
       setSubmitError(true)
-    } finally {
-      setSubmitting(false)
     }
   }
 
@@ -407,6 +431,9 @@ export function PlayerScreen({ sessionId, userId, userProfile, initialSession, q
     if (session.status !== 'question_results' || !currentQuestion) return
     const key = currentQuestion.id
     if (revealedKey.current === key) return
+    // Respondeu mas a confirmação do servidor ainda não chegou — espera por ela
+    // (este efeito volta a correr quando answerResult chegar).
+    if (!answerResult && chosen) return
     revealedKey.current = key
 
     if (!answerResult) {
@@ -424,7 +451,7 @@ export function PlayerScreen({ sessionId, userId, userProfile, initialSession, q
     } else {
       setStreak(0)
     }
-  }, [session.status, answerResult, currentQuestion?.id])
+  }, [session.status, answerResult, chosen, currentQuestion?.id])
 
   async function handleDonate(recipientId: string) {
     if (!participantId) return
@@ -610,9 +637,10 @@ export function PlayerScreen({ sessionId, userId, userProfile, initialSession, q
   // ── QUESTION ACTIVE (2x2 colored grid, no text on mobile) ─────
   if (session.status === 'question_active' && currentQuestion) {
     const timerPct = (timeLeft / currentQuestion.time_seconds) * 100
+    const answered = !!(answerResult || chosen)
 
     return withReactions(
-      <div className={`vq-bg min-h-screen bg-slate-900 flex flex-col p-3 gap-3 relative ${answerResult ? 'pb-20' : ''}`}>
+      <div className={`vq-bg min-h-screen bg-slate-900 flex flex-col p-3 gap-3 relative ${answered ? 'pb-20' : ''}`}>
         {/* Top bar */}
         <div className="flex items-center justify-between text-xs">
           <div className="flex items-center gap-2">
@@ -650,7 +678,7 @@ export function PlayerScreen({ sessionId, userId, userProfile, initialSession, q
         <p className="vq-num text-center text-2xl font-black text-white tabular-nums">{Math.ceil(timeLeft)}</p>
 
         {/* Falha de envio — botões reativam, jogador pode tocar outra vez */}
-        {submitError && !answerResult && (
+        {submitError && !answered && (
           <div className="bg-red-500/20 border border-red-400/40 rounded-2xl px-4 py-2.5 flex items-center gap-2 animate-in fade-in slide-in-from-top-2 duration-300">
             <XCircle className="w-4 h-4 text-red-300 flex-shrink-0" />
             <p className="text-red-100 text-sm font-semibold">Falha ao enviar. Toca outra vez na tua resposta.</p>
@@ -658,7 +686,7 @@ export function PlayerScreen({ sessionId, userId, userProfile, initialSession, q
         )}
 
         {/* If already answered — neutral state, no hint of which option was chosen */}
-        {answerResult ? (
+        {answered ? (
           <div className="flex-1 flex flex-col items-center justify-center gap-5">
             <div className="w-24 h-24 rounded-full bg-white/10 border-2 border-white/20 flex items-center justify-center animate-in zoom-in duration-300">
               <CheckCircle2 className="w-12 h-12 text-white/60" />
@@ -673,7 +701,7 @@ export function PlayerScreen({ sessionId, userId, userProfile, initialSession, q
               <button
                 key={letter}
                 onClick={() => handleAnswer(letter)}
-                disabled={submitting || timeLeft === 0}
+                disabled={answered}
                 className={`vq-option ${OPTION_COLORS[i]} rounded-3xl flex items-center justify-center transition-all active:scale-95 disabled:opacity-50 shadow-2xl relative overflow-hidden group`}
               >
                 <span className="text-white text-7xl font-black drop-shadow-lg group-active:scale-90 transition-transform">
@@ -699,7 +727,7 @@ export function PlayerScreen({ sessionId, userId, userProfile, initialSession, q
           }
         `}</style>
       </div>,
-      !!answerResult,
+      answered,
     )
   }
 
@@ -707,7 +735,14 @@ export function PlayerScreen({ sessionId, userId, userProfile, initialSession, q
   if (session.status === 'question_results') {
     return withReactions(
       <div className="vq-bg min-h-screen pb-24 bg-slate-900 flex flex-col items-center justify-center p-6 gap-5 text-center">
-        {answerResult ? (
+        {!answerResult && chosen ? (
+          <>
+            <div className="w-24 h-24 rounded-full bg-white/10 border-2 border-white/20 flex items-center justify-center">
+              <CheckCircle2 className="w-12 h-12 text-white/60 animate-pulse" />
+            </div>
+            <p className="text-white/70 font-bold text-xl animate-pulse">A confirmar a tua resposta…</p>
+          </>
+        ) : answerResult ? (
           answerResult.isCorrect ? (
             <>
               <div className="w-24 h-24 rounded-full bg-green-500 flex items-center justify-center animate-in zoom-in duration-500">

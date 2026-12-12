@@ -2,8 +2,9 @@
 
 import { createClient } from '@/utils/supabase/server'
 import { createServiceClient } from '@/utils/supabase/service'
+import type { SupabaseClient } from '@supabase/supabase-js'
 import { revalidatePath } from 'next/cache'
-import { calcPoints, calcSessionRewards } from '@/utils/vana-quest'
+import { calcPoints, calcSessionRewards, introDurationMs, QUEST_INTRO_MS } from '@/utils/vana-quest'
 import { gameUnavailableError } from '@/utils/game-access'
 import { generatePin } from '@/utils/pin'
 import { normalizeVanaQuestThemeId } from '@/components/vana-quest/themes'
@@ -308,155 +309,232 @@ export async function deleteSession(sessionId: string): Promise<void> {
   revalidatePath('/admin/vana-quest')
 }
 
+type SessionRow = Record<string, unknown>
+// Cliente com sessão (anfitrião) ou de serviço (projetor) — os dois servem.
+type Db = SupabaseClient
+
+interface StageSession {
+  id: string
+  status: string
+  current_question_index: number
+  question_started_at: string | null
+}
+
+interface StageQuestion {
+  id: string
+  question_text: string
+  points_multiplier: number
+  time_seconds: number
+}
+
+/** Margem para diferenças de relógio entre os pedidos do servidor (ms). */
+const AUTO_ADVANCE_TOLERANCE_MS = 300
+
 /**
- * State machine for the live game flow.
- * waiting → question_intro → question_active → question_results → question_leaderboard → (next intro) | finished
+ * Próximo estado da sessão. `question_started_at` marca o início de CADA fase com
+ * tempo (intro do quiz, intro da pergunta, pergunta ativa): os clientes só o leem na
+ * pergunta ativa, e o servidor usa-o para validar os avanços automáticos (autoAdvance).
  */
-export async function nextStage(sessionId: string) {
+function computeNextPatch(session: StageSession, totalQuestions: number): Record<string, string | number | null> | null {
+  const nowIso = new Date().toISOString()
+  const nextIndex = session.current_question_index + 1
+  switch (session.status) {
+    case 'waiting':
+      if (totalQuestions === 0) return { status: 'finished', ended_at: nowIso }
+      // Ecrã de boas-vindas (uma vez antes da 1.ª pergunta)
+      return { status: 'quest_intro', question_started_at: nowIso }
+    case 'quest_intro':
+      return { status: 'question_intro', current_question_index: 0, question_started_at: nowIso }
+    case 'question_intro':
+      return { status: 'question_active', question_started_at: nowIso }
+    case 'question_active':
+      return { status: 'question_results' }
+    case 'question_results':
+      return session.current_question_index >= totalQuestions - 1
+        ? { status: 'finished', ended_at: nowIso }
+        : { status: 'question_leaderboard' }
+    case 'question_leaderboard':
+      if (nextIndex >= totalQuestions) return { status: 'finished', ended_at: nowIso }
+      return { status: 'question_intro', current_question_index: nextIndex, question_started_at: nowIso }
+  }
+  return null
+}
+
+/**
+ * A pergunta acabou: recalcula streak/max_streak/correct_answers de cada participante a
+ * partir do histórico de respostas (fonte única de verdade). Só escreve nas linhas que
+ * mudaram — normalmente só quem não respondeu (perde a streak) — em vez de uma escrita
+ * por jogador, o que atrasava a passagem para os resultados.
+ */
+async function recalcParticipantStats(
+  db: Db,
+  sessionId: string,
+  questions: StageQuestion[],
+  upToIndex: number
+) {
+  const [{ data: allAnswers }, { data: allParticipants }] = await Promise.all([
+    db.from('vana_quest_answers').select('participant_id, question_id, is_correct').eq('session_id', sessionId),
+    db.from('vana_quest_participants').select('id, current_streak, max_streak, correct_answers').eq('session_id', sessionId),
+  ])
+
+  const byParticipant = new Map<string, Map<string, boolean>>()
+  for (const a of (allAnswers || []) as { participant_id: string; question_id: string; is_correct: boolean }[]) {
+    if (!byParticipant.has(a.participant_id)) byParticipant.set(a.participant_id, new Map())
+    byParticipant.get(a.participant_id)!.set(a.question_id, a.is_correct)
+  }
+
+  type StatsRow = { id: string; current_streak: number; max_streak: number; correct_answers: number }
+  const updates = ((allParticipants || []) as StatsRow[]).flatMap((p) => {
+    const answered = byParticipant.get(p.id) ?? new Map<string, boolean>()
+    let streak = 0
+    let max = 0
+    let correct = 0
+    for (let i = 0; i <= upToIndex; i++) {
+      const q = questions[i]
+      if (!q) continue
+      if (answered.get(q.id) === true) {
+        streak += 1
+        correct += 1
+        if (streak > max) max = streak
+      } else {
+        // errada ou sem resposta → quebra streak
+        streak = 0
+      }
+    }
+    if (p.current_streak === streak && p.max_streak === max && p.correct_answers === correct) return []
+    return [{ id: p.id, current_streak: streak, max_streak: max, correct_answers: correct }]
+  })
+
+  await Promise.all(
+    updates.map((u) =>
+      db.from('vana_quest_participants')
+        .update({ current_streak: u.current_streak, max_streak: u.max_streak, correct_answers: u.correct_answers })
+        .eq('id', u.id)
+    )
+  )
+}
+
+async function readSessionRow(db: Db, sessionId: string): Promise<SessionRow | null> {
+  const { data } = await db.from('vana_quest_sessions').select('*').eq('id', sessionId).maybeSingle()
+  return data ?? null
+}
+
+/**
+ * Avança UMA fase, de forma condicional: o UPDATE só se aplica se a sessão ainda estiver
+ * no estado que foi lido. Se o anfitrião, o "já responderam todos" e o projetor pedirem
+ * o mesmo avanço ao mesmo tempo, ganha o primeiro e os outros não fazem nada (antes, um
+ * pedido repetido podia saltar uma fase inteira). Devolve sempre a linha atual.
+ */
+async function advanceSession(db: Db, session: StageSession, questions: StageQuestion[]): Promise<SessionRow | null> {
+  const patch = computeNextPatch(session, questions.length)
+  if (!patch) return readSessionRow(db, session.id)
+
+  if (session.status === 'question_active') {
+    await recalcParticipantStats(db, session.id, questions, session.current_question_index)
+  }
+
+  const { data, error } = await db
+    .from('vana_quest_sessions')
+    .update(patch)
+    .eq('id', session.id)
+    .eq('status', session.status)
+    .eq('current_question_index', session.current_question_index)
+    .select('*')
+    .maybeSingle()
+
+  if (error) throw new Error(error.message)
+  // Sem linha = outro pedido avançou primeiro → devolve o estado atual.
+  return data ?? readSessionRow(db, session.id)
+}
+
+async function loadStageContext(db: Db, sessionId: string) {
+  const { data: session } = await db
+    .from('vana_quest_sessions')
+    .select('id, status, current_question_index, question_started_at, vana_quest_id')
+    .eq('id', sessionId)
+    .maybeSingle()
+  if (!session) return null
+
+  const { data: questions } = await db
+    .from('vana_quest_questions')
+    .select('id, question_text, points_multiplier, time_seconds')
+    .eq('vana_quest_id', session.vana_quest_id)
+    .order('question_order')
+
+  return { session: session as StageSession, questions: (questions || []) as StageQuestion[] }
+}
+
+/**
+ * Máquina de estados do jogo ao vivo (anfitrião).
+ * waiting → quest_intro → question_intro → question_active → question_results → question_leaderboard → (next intro) | finished
+ *
+ * `expected` = o estado que o anfitrião está a ver. Se a sessão já estiver noutro
+ * (ecrã atrasado, toque duplo, avanço automático ao mesmo tempo), não avança: devolve
+ * o estado atual para o painel se atualizar.
+ */
+export async function nextStage(
+  sessionId: string,
+  expected?: { status: string; index: number }
+): Promise<SessionRow | null> {
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) throw new Error('Não autorizado')
 
-  const { data: session } = await supabase
-    .from('vana_quest_sessions')
-    .select('id, status, current_question_index, vana_quest_id')
-    .eq('id', sessionId)
-    .single()
+  const ctx = await loadStageContext(supabase, sessionId)
+  if (!ctx) throw new Error('Sessão não encontrada')
 
-  if (!session) throw new Error('Sessão não encontrada')
-
-  const { data: questions } = await supabase
-    .from('vana_quest_questions')
-    .select('id')
-    .eq('vana_quest_id', session.vana_quest_id)
-    .order('question_order')
-
-  const totalQuestions = questions?.length || 0
-  const nextIndex = session.current_question_index + 1
-
-  switch (session.status) {
-    case 'waiting':
-      if (totalQuestions === 0) {
-        await supabase.from('vana_quest_sessions').update({
-          status: 'finished',
-          ended_at: new Date().toISOString(),
-        }).eq('id', sessionId)
-        return
-      }
-      // Start with the quest intro screen (shown once before the first question)
-      await supabase.from('vana_quest_sessions').update({
-        status: 'quest_intro',
-      }).eq('id', sessionId)
-      return
-
-    case 'quest_intro':
-      // After quest intro → first question intro
-      await supabase.from('vana_quest_sessions').update({
-        status: 'question_intro',
-        current_question_index: 0,
-        question_started_at: null,
-      }).eq('id', sessionId)
-      return
-
-    case 'question_leaderboard':
-      if (nextIndex >= totalQuestions) {
-        await supabase.from('vana_quest_sessions').update({
-          status: 'finished',
-          ended_at: new Date().toISOString(),
-        }).eq('id', sessionId)
-        return
-      }
-      await supabase.from('vana_quest_sessions').update({
-        status: 'question_intro',
-        current_question_index: nextIndex,
-        question_started_at: null,
-      }).eq('id', sessionId)
-      return
-
-    case 'question_intro':
-      await supabase.from('vana_quest_sessions').update({
-        status: 'question_active',
-        question_started_at: new Date().toISOString(),
-      }).eq('id', sessionId)
-      return
-
-    case 'question_active': {
-      // A pergunta acabou. Recalcula stats verdadeiras (streak/max_streak/correct_answers)
-      // a partir do histórico de respostas — fonte única de verdade.
-      const allQuestionsOrdered = questions || []
-      const upToIndex = session.current_question_index
-
-      const { data: allAnswers } = await supabase
-        .from('vana_quest_answers')
-        .select('participant_id, question_id, is_correct')
-        .eq('session_id', sessionId)
-
-      const { data: allParticipants } = await supabase
-        .from('vana_quest_participants')
-        .select('id')
-        .eq('session_id', sessionId)
-
-      // Para cada participante, percorre as perguntas em ordem até à actual,
-      // reconstruindo streak/max/correct.
-      const updates = (allParticipants || []).map((p) => {
-        const answered = new Map<string, boolean>()
-        ;(allAnswers || [])
-          .filter((a) => a.participant_id === p.id)
-          .forEach((a) => answered.set(a.question_id, a.is_correct))
-
-        let streak = 0
-        let max = 0
-        let correct = 0
-        for (let i = 0; i <= upToIndex; i++) {
-          const q = allQuestionsOrdered[i]
-          if (!q) continue
-          const ans = answered.get(q.id)
-          if (ans === true) {
-            streak += 1
-            correct += 1
-            if (streak > max) max = streak
-          } else {
-            // errada ou sem resposta → quebra streak
-            streak = 0
-          }
-        }
-        return { id: p.id, current_streak: streak, max_streak: max, correct_answers: correct }
-      })
-
-      await Promise.all(
-        updates.map((u) =>
-          supabase
-            .from('vana_quest_participants')
-            .update({
-              current_streak: u.current_streak,
-              max_streak: u.max_streak,
-              correct_answers: u.correct_answers,
-            })
-            .eq('id', u.id)
-        )
-      )
-
-      await supabase.from('vana_quest_sessions').update({
-        status: 'question_results',
-      }).eq('id', sessionId)
-      return
-    }
-
-    case 'question_results': {
-      const isLastQuestion = session.current_question_index >= totalQuestions - 1
-      if (isLastQuestion) {
-        await supabase.from('vana_quest_sessions').update({
-          status: 'finished',
-          ended_at: new Date().toISOString(),
-        }).eq('id', sessionId)
-      } else {
-        await supabase.from('vana_quest_sessions').update({
-          status: 'question_leaderboard',
-        }).eq('id', sessionId)
-      }
-      return
-    }
+  if (expected && (ctx.session.status !== expected.status || ctx.session.current_question_index !== expected.index)) {
+    return readSessionRow(supabase, sessionId)
   }
+
+  return advanceSession(supabase, ctx.session, ctx.questions)
+}
+
+/**
+ * Avanço automático de reserva, chamado pelo projetor (que não tem sessão iniciada).
+ * Só faz os avanços que acontecem sozinhos com o tempo — intro do quiz, intro da
+ * pergunta e fim do tempo da pergunta — e SÓ quando o tempo já passou, medido pelo
+ * relógio do servidor. Assim, se o telemóvel do anfitrião bloquear ou perder a rede,
+ * o jogo não fica parado. Os avanços manuais continuam a ser só do anfitrião.
+ */
+export async function autoAdvance(
+  sessionId: string,
+  expected: { status: string; index: number }
+): Promise<{ ok: boolean; row?: SessionRow | null }> {
+  const db = createServiceClient()
+  const ctx = await loadStageContext(db, sessionId)
+  if (!ctx) return { ok: false }
+  const { session, questions } = ctx
+
+  if (session.status !== expected.status || session.current_question_index !== expected.index) {
+    return { ok: true, row: await readSessionRow(db, sessionId) }
+  }
+
+  const startedMs = session.question_started_at ? Date.parse(session.question_started_at) : NaN
+  // Sessões começadas antes desta versão não têm a hora de início das intros.
+  if (!Number.isFinite(startedMs)) return { ok: false }
+
+  const q = questions[session.current_question_index]
+  let durationMs: number
+  switch (session.status) {
+    case 'quest_intro':
+      durationMs = QUEST_INTRO_MS
+      break
+    case 'question_intro':
+      if (!q) return { ok: false }
+      durationMs = introDurationMs(q)
+      break
+    case 'question_active':
+      if (!q) return { ok: false }
+      durationMs = q.time_seconds * 1000
+      break
+    default:
+      return { ok: false }
+  }
+
+  if (Date.now() < startedMs + durationMs - AUTO_ADVANCE_TOLERANCE_MS) return { ok: false }
+
+  return { ok: true, row: await advanceSession(db, session, questions) }
 }
 
 // Keep the old name for backwards compat
@@ -471,28 +549,23 @@ export async function submitAnswer(
 ): Promise<{ ok: boolean; isCorrect?: boolean; finalPoints?: number; alreadyAnswered?: boolean; error?: string }> {
   const supabase = createServiceClient()
 
+  // Lê tudo em PARALELO (uma só ida à BD em vez de duas): resposta já existente,
+  // sessão, pergunta e participante. Sob carga isto reduz a latência e a janela em
+  // que uma resposta válida é rejeitada por a pergunta já ter fechado.
   // Idempotência: se já existe resposta, devolve-a tal como está. Isto cobre cliques
   // duplos E retries do cliente após um timeout de rede (a 1ª chamada pode ter chegado
   // a registar mesmo que a resposta se tenha perdido a caminho do telemóvel).
-  const { data: existing } = await supabase
-    .from('vana_quest_answers')
-    .select('is_correct, final_points')
-    .eq('participant_id', participantId)
-    .eq('question_id', questionId)
-    .maybeSingle()
-
-  if (existing) {
-    return { ok: false, alreadyAnswered: true, isCorrect: existing.is_correct, finalPoints: Number(existing.final_points) }
-  }
-
-  // Lê sessão, pergunta e participante em PARALELO. Sob carga (muitos jogadores a
-  // responder ao mesmo tempo) isto reduz a latência da função e diminui a janela em
-  // que uma resposta válida é rejeitada por a pergunta já ter fechado.
-  const [{ data: session }, { data: question }, { data: participant }] = await Promise.all([
+  const [{ data: existing }, { data: session }, { data: question }, { data: participant }] = await Promise.all([
+    supabase.from('vana_quest_answers').select('is_correct, final_points')
+      .eq('participant_id', participantId).eq('question_id', questionId).maybeSingle(),
     supabase.from('vana_quest_sessions').select('status').eq('id', sessionId).single(),
     supabase.from('vana_quest_questions').select('correct_option, time_seconds, points_multiplier').eq('id', questionId).single(),
     supabase.from('vana_quest_participants').select('current_streak, total_points, correct_answers, max_streak').eq('id', participantId).single(),
   ])
+
+  if (existing) {
+    return { ok: false, alreadyAnswered: true, isCorrect: existing.is_correct, finalPoints: Number(existing.final_points) }
+  }
 
   if (session?.status !== 'question_active') {
     return { ok: false, error: 'A pergunta já não está activa.' }

@@ -3,7 +3,7 @@
 import { useEffect, useState, useRef } from 'react'
 import { createClient } from '@/utils/supabase/client'
 import { nextStage, awardSessionPoints, kickParticipant, leaveSession } from '@/lib/actions/vana-quest'
-import { getIntroSeconds, calcSessionRewards, MAX_SESSION_GOLD, MAX_SESSION_XP } from '@/utils/vana-quest'
+import { getIntroSeconds, calcSessionRewards, introDurationMs, QUEST_INTRO_MS, MAX_SESSION_GOLD, MAX_SESSION_XP } from '@/utils/vana-quest'
 import { QRCodeSVG } from 'qrcode.react'
 import {
   Users, ChevronRight, Trophy, Zap, Clock, Maximize2,
@@ -15,6 +15,7 @@ import { getVanaQuestTheme } from './themes'
 import { detectGender, articleFor, winnerWord } from '@/utils/name-gender'
 import { PlayerAvatar } from './PlayerAvatar'
 import { useLiveSession } from './useLiveSession'
+import { useWakeLock } from '@/components/vana-camp/useWakeLock'
 import { toast } from 'sonner'
 
 const OPTION_COLORS = ['bg-red-500', 'bg-blue-500', 'bg-yellow-400', 'bg-green-500']
@@ -212,11 +213,15 @@ export function HostControl({ sessionId, initialSession, questions, siteUrl, the
   // Sessão sincronizada de forma resiliente. O host CONDUZ o jogo (nextStage), mas a
   // sua própria UI também só avança quando recebe o eco do UPDATE — se esse evento se
   // perder, o painel ficava preso. O polling garante que apanha sempre o estado real.
-  useLiveSession(
+  const { publish } = useLiveSession(
     sessionId,
     (row) => setSession((prev) => ({ ...prev, ...(row as Session) })),
     { pollMs: 3000 }
   )
+
+  // O jogo avança pelos temporizadores DESTE telemóvel: com o ecrã bloqueado (no iPhone,
+  // ao fim de 30 s sem toques) o JavaScript para e o jogo ficava parado.
+  useWakeLock()
 
   // Realtime (participantes + respostas). A sessão é tratada pela useLiveSession acima.
   useEffect(() => {
@@ -307,43 +312,52 @@ export function HostControl({ sessionId, initialSession, questions, siteUrl, the
       .then(({ data }) => { if (data) setAnswers(data) })
   }, [currentQuestion?.id, sessionId])
 
-  // Timer
+  // Timer (só para mostrar o tempo; o avanço é feito pelo vigia abaixo)
   useEffect(() => {
     if (timerRef.current) clearInterval(timerRef.current)
     if (session.status === 'question_active' && currentQuestion && session.question_started_at) {
       const end = new Date(session.question_started_at).getTime() + currentQuestion.time_seconds * 1000
-      timerRef.current = setInterval(() => {
+      const tick = () => {
         const r = Math.max(0, (end - Date.now()) / 1000)
         setTimeLeft(r)
-        if (r === 0) {
-          if (timerRef.current) clearInterval(timerRef.current)
-          // Auto-advance to results
-          handleNext()
-        }
-      }, 100)
+        if (r === 0 && timerRef.current) clearInterval(timerRef.current)
+      }
+      tick()
+      timerRef.current = setInterval(tick, 100)
     }
     return () => { if (timerRef.current) clearInterval(timerRef.current) }
   }, [session.status, session.question_started_at, currentQuestion?.id])
 
-  // Auto-advance intro — tempo proporcional ao tamanho da pergunta
-  // (+ 2.8s extra para o aviso x2/x3)
+  // Vigia dos avanços automáticos (intro do quiz, intro da pergunta, fim do tempo).
+  // Antes cada avanço era UM setTimeout: se esse pedido falhasse (rede) ou o telemóvel
+  // estivesse em segundo plano, o jogo ficava parado — e nas intros nem há botão para
+  // avançar à mão. Agora, enquanto a fase estiver vencida, volta a tentar a cada ~0,5 s.
+  // O servidor só avança se a sessão ainda estiver na fase esperada, por isso repetir
+  // nunca salta fases. O projetor faz o mesmo como reserva (autoAdvance).
+  const sessionRef = useRef(session)
+  sessionRef.current = session
+  const stageSeen = useRef<{ key: string; at: number }>({ key: '', at: 0 })
+  const handleNextRef = useRef<(auto?: boolean) => void>(() => {})
   useEffect(() => {
-    if (session.status === 'question_intro' && currentQuestion) {
-      const hasMultiplier = currentQuestion.points_multiplier > 1
-      const introSec = getIntroSeconds(currentQuestion.question_text)
-      const delay = introSec * 1000 + (hasMultiplier ? 2800 : 0)
-      const t = setTimeout(() => handleNext(), delay)
-      return () => clearTimeout(t)
-    }
-  }, [session.status, session.current_question_index, currentQuestion?.id])
+    const t = setInterval(() => {
+      const s = sessionRef.current
+      const now = Date.now()
+      // Hora LOCAL a que esta fase apareceu aqui (as intros contam a partir daí).
+      const key = `${s.status}:${s.current_question_index}`
+      if (stageSeen.current.key !== key) stageSeen.current = { key, at: now }
+      const elapsed = now - stageSeen.current.at
+      const q = s.current_question_index >= 0 ? questions[s.current_question_index] : null
 
-  // Auto-advance quest intro after 4s
-  useEffect(() => {
-    if (session.status === 'quest_intro') {
-      const t = setTimeout(() => handleNext(), 4000)
-      return () => clearTimeout(t)
-    }
-  }, [session.status])
+      let due = false
+      if (s.status === 'quest_intro') due = elapsed >= QUEST_INTRO_MS
+      else if (s.status === 'question_intro' && q) due = elapsed >= introDurationMs(q)
+      else if (s.status === 'question_active' && q && s.question_started_at) {
+        due = now >= new Date(s.question_started_at).getTime() + q.time_seconds * 1000
+      }
+      if (due) handleNextRef.current(true)
+    }, 500)
+    return () => clearInterval(t)
+  }, [questions])
 
   // Capturar deltas (pontos ganhos nesta ronda) quando entramos no leaderboard
   useEffect(() => {
@@ -386,16 +400,27 @@ export function HostControl({ sessionId, initialSession, questions, siteUrl, the
     if (participants.length === 0) return
     const answeredCount = answers.filter((a) => a.question_id === currentQuestion.id).length
     if (answeredCount >= participants.length) {
-      handleNext()
+      handleNext(true)
     }
   }, [session.status, answers.length, participants.length, currentQuestion?.id])
 
-  async function handleNext() {
+  /**
+   * Avança uma fase. Envia a fase que o anfitrião está a ver: se a sessão já tiver
+   * avançado (toque duplo, ecrã atrasado, avanço automático ao mesmo tempo) o servidor
+   * não avança outra vez. A linha nova vai logo para este ecrã e para os telemóveis
+   * (broadcast), sem esperar pelo Postgres Changes.
+   */
+  async function handleNext(auto = false) {
     if (inFlight.current) return
     inFlight.current = true
     setBusy(true)
+    const s = sessionRef.current
     try {
-      await nextStage(sessionId)
+      const row = await nextStage(sessionId, { status: s.status, index: s.current_question_index })
+      publish(row)
+    } catch {
+      // Automático: o vigia volta a tentar sozinho. Manual: avisa para tocar outra vez.
+      if (!auto) toast.error('Não foi possível avançar. Toca outra vez.')
     } finally {
       setTimeout(() => {
         inFlight.current = false
@@ -403,6 +428,8 @@ export function HostControl({ sessionId, initialSession, questions, siteUrl, the
       }, 300)
     }
   }
+
+  handleNextRef.current = handleNext
 
   async function handleAward() {
     setShowAwardConfirm(false)
@@ -1230,7 +1257,7 @@ export function HostControl({ sessionId, initialSession, questions, siteUrl, the
         <div className="fixed bottom-0 left-0 right-0 bg-gradient-to-t from-black/90 via-black/70 to-transparent pt-6 pb-4 px-4 z-30">
           <div className="max-w-md mx-auto">
             <button
-              onClick={handleNext}
+              onClick={() => handleNext()}
               disabled={busy || (session.status === 'waiting' && participants.length === 0)}
               className="w-full bg-white text-blue-900 font-black text-lg py-4 rounded-2xl hover:bg-yellow-300 disabled:opacity-40 disabled:cursor-not-allowed transition-all active:scale-95 shadow-2xl flex items-center justify-center gap-2"
             >

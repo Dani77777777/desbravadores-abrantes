@@ -21,14 +21,20 @@ export function useWakeLock() {
 
     let sentinel: WakeLockSentinel | null = null
     let disposed = false
+    let pending = false
 
     async function request() {
       if (disposed || document.visibilityState !== 'visible') return
+      if (pending || (sentinel && !sentinel.released)) return
+      pending = true
       try {
         sentinel = await wakeLock.request('screen')
+        if (disposed) sentinel.release().catch(() => {})
       } catch {
         // Recusado pelo browser — não há alternativa, o resto do sistema
         // (recuperação de sinais perdidos) cobre este caso.
+      } finally {
+        pending = false
       }
     }
 
@@ -36,11 +42,17 @@ export function useWakeLock() {
       if (document.visibilityState === 'visible') request()
     }
 
+    // Alguns browsers (iPhone incluído) recusam o pedido feito ao abrir a página, sem
+    // um toque do utilizador. Voltamos a tentar a cada toque enquanto não o tivermos.
+    const onTouch = () => request()
+
     request()
     document.addEventListener('visibilitychange', onVisibility)
+    document.addEventListener('pointerdown', onTouch, { passive: true })
     return () => {
       disposed = true
       document.removeEventListener('visibilitychange', onVisibility)
+      document.removeEventListener('pointerdown', onTouch)
       sentinel?.release().catch(() => {})
     }
   }, [])

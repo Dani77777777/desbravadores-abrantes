@@ -1,3 +1,37 @@
+/** Duração do ecrã "Bem-vindo ao …" antes da 1.ª pergunta. */
+export const QUEST_INTRO_MS = 4000
+/** Duração do aviso ×2/×3 que aparece antes da contagem da intro. */
+export const MULTIPLIER_WARNING_MS = 2800
+
+/**
+ * Quanto tempo fica a intro de uma pergunta ("Prepara-te…") antes das opções
+ * aparecerem: tempo de leitura + o aviso ×2/×3, se houver. Usado pelo anfitrião,
+ * pelo projetor e pelo servidor (que valida os avanços automáticos).
+ */
+export function introDurationMs(q: { question_text: string; points_multiplier: number }): number {
+  return getIntroSeconds(q.question_text) * 1000 + (q.points_multiplier > 1 ? MULTIPLIER_WARNING_MS : 0)
+}
+
+const STAGE_ORDER: Record<string, number> = {
+  waiting: 0,
+  quest_intro: 1,
+  question_intro: 2,
+  question_active: 3,
+  question_results: 4,
+  question_leaderboard: 5,
+}
+
+/**
+ * Posição de um estado da sessão na linha do tempo do jogo. O jogo só anda para a
+ * frente, por isso um estado com posição MENOR do que o que já se mostra é uma
+ * resposta atrasada (ex.: um polling que partiu antes da mudança) e deve ser ignorado.
+ */
+export function sessionStageRank(row: { status?: string; current_question_index?: number }): number {
+  if (row.status === 'finished') return Number.MAX_SAFE_INTEGER
+  const stage = STAGE_ORDER[row.status ?? ''] ?? 0
+  return ((row.current_question_index ?? -1) + 1) * 10 + stage
+}
+
 /**
  * Calcula o tempo de leitura da pergunta no ecrã de intro (em segundos)
  * baseado no número de caracteres.

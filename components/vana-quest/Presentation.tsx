@@ -6,7 +6,9 @@ import { QRCodeSVG } from 'qrcode.react'
 import { Users, Trophy, Zap, Flame, CheckCircle2 } from 'lucide-react'
 import { PlayerAvatar } from './PlayerAvatar'
 import { useLiveSession } from './useLiveSession'
-import { getIntroSeconds, questionFontSize, optionFontSize } from '@/utils/vana-quest'
+import { getIntroSeconds, questionFontSize, optionFontSize, introDurationMs, QUEST_INTRO_MS } from '@/utils/vana-quest'
+import { autoAdvance } from '@/lib/actions/vana-quest'
+import { useWakeLock } from '@/components/vana-camp/useWakeLock'
 import { CinematicPodium } from '@/components/game-podium/CinematicPodium'
 import { ProjectorLobbyScreen } from '@/components/game-lobby/ProjectorLobby'
 import { GameReactionsOverlay } from '@/components/game-lobby/GameReactions'
@@ -146,11 +148,51 @@ export function Presentation({ sessionId, initialSession, questions, siteUrl }: 
 
   // Sessão sincronizada de forma resiliente (realtime + polling + refetch ao reconectar).
   // O projetor é um cliente só, mas também não pode ficar preso por um evento perdido.
-  useLiveSession(
+  const { publish } = useLiveSession(
     sessionId,
     (row) => setSession((prev) => ({ ...prev, ...(row as Session) })),
     { pollMs: 3000 }
   )
+
+  // O projetor não pode adormecer a meio do jogo.
+  useWakeLock()
+
+  // Reserva dos avanços automáticos. Quem avança é o telemóvel do anfitrião; se ele
+  // bloquear ou perder a rede, o jogo ficava parado (ex.: preso no "Prepara-te…" ou
+  // com o tempo a 0). O projetor está sempre ligado: se uma fase com tempo passar do
+  // fim há mais de BACKUP_GRACE_MS, pede ao servidor para avançar. O servidor só
+  // avança se o tempo já tiver mesmo passado e a fase ainda for a mesma.
+  const BACKUP_GRACE_MS = 2500
+  const presSessionRef = useRef(session)
+  presSessionRef.current = session
+  useEffect(() => {
+    let busy = false
+    let lastTry = 0
+    const t = setInterval(async () => {
+      const s = presSessionRef.current
+      if (busy || !s.question_started_at) return
+      const q = s.current_question_index >= 0 ? questions[s.current_question_index] : null
+      let durationMs: number | null = null
+      if (s.status === 'quest_intro') durationMs = QUEST_INTRO_MS
+      else if (s.status === 'question_intro' && q) durationMs = introDurationMs(q)
+      else if (s.status === 'question_active' && q) durationMs = q.time_seconds * 1000
+      if (durationMs === null) return
+      const now = Date.now()
+      if (now < new Date(s.question_started_at).getTime() + durationMs + BACKUP_GRACE_MS) return
+      if (now - lastTry < 2000) return
+      busy = true
+      lastTry = now
+      try {
+        const res = await autoAdvance(sessionId, { status: s.status, index: s.current_question_index })
+        if (res.row) publish(res.row)
+      } catch {
+        // Tenta outra vez no próximo ciclo.
+      } finally {
+        busy = false
+      }
+    }, 1000)
+    return () => clearInterval(t)
+  }, [sessionId, questions, publish])
 
   // Realtime (participantes + respostas). A sessão é tratada pela useLiveSession acima.
   useEffect(() => {
