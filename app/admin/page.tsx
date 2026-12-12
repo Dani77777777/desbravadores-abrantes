@@ -29,6 +29,7 @@ import { Users, ListChecks, Megaphone, MessageSquare, LayoutDashboard, CalendarD
 import { effectiveRole, effectiveLeadershipSection, isHelper, helperLabel } from '@/utils/permissions'
 import { fetchGameSettings, fetchPointCampaigns } from '@/utils/games'
 import { fetchEndlessSettings } from '@/utils/endless'
+import { buildEndlessAnalytics, type EndlessAnalytics, type EndlessPlay } from '@/utils/endless-analytics'
 import { getJAEvents } from '@/utils/ja-agenda'
 import { displayFont } from '@/components/landing/fonts'
 import { STORE_PRODUCT_COLUMNS } from '@/lib/store-economy'
@@ -370,6 +371,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
   // null = tabela por criar (migração por correr).
   let gameAnalytics: Record<AnalyticsPeriod, GameAnalytics> | null = null
   let sentinelaGuestRounds: Record<AnalyticsPeriod, number> | null = null
+  let endlessAnalytics: Record<AnalyticsPeriod, EndlessAnalytics> | null = null
   if (activeTab === 'games') {
     const from = lastDays(lisbonDateString(), 60)[0]
     const rows: GamePlay[] = []
@@ -388,6 +390,26 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
     gameAnalytics = failed
       ? null
       : (Object.fromEntries(ANALYTICS_PERIODS.map((p) => [p, buildGameAnalytics(rows, new Date(), p)])) as Record<AnalyticsPeriod, GameAnalytics>)
+
+    // Modo Infinito: tabela à parte (uma linha por jogo + pessoa + dia). null = migração por correr.
+    const endlessRows: EndlessPlay[] = []
+    let endlessFailed = false
+    for (let page = 0; page < 20; page++) {
+      const { data, error } = await supabase
+        .from('endless_plays')
+        .select('game_id, user_id, play_date, rounds, wins, attempts_won, best_streak, xp, hit_cap')
+        .gte('play_date', from)
+        .order('play_date')
+        .order('user_id')
+        .order('game_id')
+        .range(page * 1000, page * 1000 + 999)
+      if (error) { endlessFailed = true; break }
+      endlessRows.push(...(data as EndlessPlay[]))
+      if (!data || data.length < 1000) break
+    }
+    endlessAnalytics = endlessFailed
+      ? null
+      : (Object.fromEntries(ANALYTICS_PERIODS.map((p) => [p, buildEndlessAnalytics(endlessRows, new Date(), p)])) as Record<AnalyticsPeriod, EndlessAnalytics>)
 
     // Rondas de convidados (sem conta) no VanaSentinela — não entram em game_plays.
     // Só a coordenação as consegue ler (RLS da tabela de pontuações).
@@ -580,6 +602,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
         {activeTab === 'games' && (
           <GameAnalyticsPanel
             analytics={gameAnalytics}
+            endless={endlessAnalytics}
             sentinelaGuestRounds={sentinelaGuestRounds}
             memberNames={Object.fromEntries((members || []).map((m) => [m.id, m.full_name || 'Membro']))}
             totalMembers={members?.length || 0}

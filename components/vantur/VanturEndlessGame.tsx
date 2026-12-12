@@ -6,7 +6,7 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { Flame, Infinity as InfinityIcon, Trophy, Zap } from 'lucide-react';
+import { Flame, Infinity as InfinityIcon, Target, Trophy, Zap } from 'lucide-react';
 import { toast } from 'sonner';
 import { normalizeText } from '@/utils/text-normalization';
 import { WORD_LIST } from '@/utils/vantur-word-list';
@@ -185,6 +185,11 @@ export default function VanturEndlessGame({ initialRound, initialStats, initialT
       <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-3 py-1 text-amber-700">
         <Trophy className="h-4 w-4" /> Recorde {stats.bestStreak}
       </span>
+      {stats.rounds > 0 && (
+        <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-3 py-1 text-slate-600">
+          <Target className="h-4 w-4" /> {stats.wins}/{stats.rounds} ganhas ({Math.round((stats.wins / stats.rounds) * 100)}%)
+        </span>
+      )}
       {rewardsOn && (
         <span className="inline-flex items-center gap-1.5 rounded-full bg-blue-50 px-3 py-1 text-blue-700">
           <Zap className="h-4 w-4" /> {Math.min(todayXp, setting.daily_cap_xp)}/{setting.daily_cap_xp} XP hoje

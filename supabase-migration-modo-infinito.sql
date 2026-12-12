@@ -11,6 +11,9 @@
 --                              (service role): cada palpite passa por uma server action.
 --   • award_endless_win()    → paga uma ronda ganha: só XP, sem Gold e sem
 --                              multiplicador, até ao máximo do dia (dia de Lisboa).
+--   • endless_plays          → analítica: uma linha por jogo + pessoa + dia (rondas,
+--                              vitórias, tentativas, melhor sequência, XP). Fica
+--                              mesmo depois de as rondas serem apagadas.
 --   • cleanup_endless_rounds() → apaga as rondas acabadas com mais de 2 dias
 --                              (pg_cron diário, se existir).
 --
@@ -77,6 +80,42 @@ CREATE POLICY "Users view own endless stats" ON public.endless_stats
 GRANT SELECT ON public.endless_stats TO authenticated;
 
 
+-- 2b. Analítica: uma linha por jogo + pessoa + dia de Lisboa -------------------
+-- À parte de game_plays (que tem uma linha por modo e por dia): no Infinito há
+-- muitas rondas por dia e misturá-las baralhava as médias do desafio diário.
+-- Escrita só pelo trigger das rondas e por award_endless_win.
+CREATE TABLE IF NOT EXISTS public.endless_plays (
+  game_id text NOT NULL,
+  user_id uuid NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+  play_date date NOT NULL,
+  rounds integer NOT NULL DEFAULT 0,
+  wins integer NOT NULL DEFAULT 0,
+  attempts_won integer NOT NULL DEFAULT 0,  -- soma das tentativas das rondas ganhas
+  best_streak integer NOT NULL DEFAULT 0,   -- maior sequência atingida nesse dia
+  xp integer NOT NULL DEFAULT 0,
+  hit_cap boolean NOT NULL DEFAULT false,   -- chegou ao máximo de XP do dia
+  first_at timestamptz NOT NULL DEFAULT now(),
+  last_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (game_id, user_id, play_date)
+);
+
+CREATE INDEX IF NOT EXISTS endless_plays_date_idx ON public.endless_plays (play_date);
+
+ALTER TABLE public.endless_plays ENABLE ROW LEVEL SECURITY;
+
+-- Mesma regra de game_plays: coordenação vê tudo, dirigente vê a sua classe.
+DROP POLICY IF EXISTS "endless_plays_select" ON public.endless_plays;
+CREATE POLICY "endless_plays_select" ON public.endless_plays FOR SELECT USING (
+  public.get_my_role() = 'coordenador'
+  OR (
+    public.get_my_role() = 'dirigente'
+    AND (SELECT section::text FROM public.profiles WHERE id = user_id) = public.get_my_leadership_section()
+  )
+);
+
+GRANT SELECT ON public.endless_plays TO authenticated;
+
+
 -- 3. Rondas do VANTUR -------------------------------------------------------
 CREATE TABLE IF NOT EXISTS public.vantur_endless_rounds (
   id uuid DEFAULT gen_random_uuid() PRIMARY KEY,
@@ -115,6 +154,7 @@ RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 DECLARE
   v_game text := TG_ARGV[0];
   v_won boolean := NEW.status = 'won';
+  v_streak integer;
 BEGIN
   IF OLD.status = 'playing' AND NEW.status IN ('won', 'lost') THEN
     INSERT INTO public.endless_stats AS s (user_id, game_id, current_streak, best_streak, rounds, wins)
@@ -125,7 +165,23 @@ BEGIN
       best_streak = GREATEST(s.best_streak, CASE WHEN v_won THEN s.current_streak + 1 ELSE 0 END),
       rounds = s.rounds + 1,
       wins = s.wins + CASE WHEN v_won THEN 1 ELSE 0 END,
-      updated_at = now();
+      updated_at = now()
+    RETURNING current_streak INTO v_streak;
+
+    INSERT INTO public.endless_plays AS p
+      (game_id, user_id, play_date, rounds, wins, attempts_won, best_streak)
+    VALUES (
+      v_game, NEW.user_id, (now() AT TIME ZONE 'Europe/Lisbon')::date, 1,
+      CASE WHEN v_won THEN 1 ELSE 0 END,
+      CASE WHEN v_won THEN cardinality(NEW.attempts) ELSE 0 END,
+      v_streak
+    )
+    ON CONFLICT (game_id, user_id, play_date) DO UPDATE SET
+      rounds = p.rounds + 1,
+      wins = p.wins + EXCLUDED.wins,
+      attempts_won = p.attempts_won + EXCLUDED.attempts_won,
+      best_streak = GREATEST(p.best_streak, EXCLUDED.best_streak),
+      last_at = now();
   END IF;
   RETURN NEW;
 END;
@@ -220,6 +276,13 @@ BEGIN
   IF p_game_id = 'vantur' THEN
     UPDATE public.vantur_endless_rounds SET rewarded = true, reward_xp = v_xp WHERE id = p_round_id;
   END IF;
+
+  UPDATE public.endless_plays SET
+    xp = xp + v_xp,
+    hit_cap = hit_cap OR (v_enabled AND v_cap > 0 AND v_today + v_xp >= v_cap)
+  WHERE game_id = p_game_id
+    AND user_id = v_uid
+    AND play_date = (now() AT TIME ZONE 'Europe/Lisbon')::date;
 
   RETURN jsonb_build_object(
     'ok', true,
