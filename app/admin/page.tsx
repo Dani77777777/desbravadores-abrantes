@@ -24,6 +24,7 @@ import { processRankingSeasonReset } from '@/lib/ranking-seasons-server'
 import { processRoleChanges } from '@/lib/role-changes-server'
 import { processQuotaSync } from '@/lib/quotas-server'
 import type { CashMovement, CofreTransfer, HolderBalance } from '@/lib/cofre'
+import type { GiftRecipient } from '@/lib/store-gifts'
 import type { ClubMandate, ClubRoleChange } from '@/lib/cofre-mandates'
 import { Users, ListChecks, Megaphone, MessageSquare, LayoutDashboard, CalendarDays, ShoppingBag, QrCode, Gamepad2, ClipboardList, ScrollText, Wrench, Vault, CalendarClock, Sparkles, Receipt } from 'lucide-react'
 import { effectiveRole, effectiveLeadershipSection, isHelper, helperLabel } from '@/utils/permissions'
@@ -160,6 +161,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
   let storeRateInfo = null
   let storeSettings = null
   let supplierMovements: CashMovement[] = []
+  let giftRecipients: GiftRecipient[] = []
 
   // Loja (dinheiro, preços e chaves): só coordenadores REAIS, nunca ajudantes.
   if (profile.role === 'coordenador') {
@@ -208,6 +210,13 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
       .select('id, kind, amount_eur, holder_id, product_id, reverses_id, pool, method, occurred_on, created_at, created_by, purchase_id, description, receipt_path, transfer_id')
       .eq('pool', 'fornecedor')
     supplierMovements = supplierErr ? [] : ((supplierRows as CashMovement[]) || [])
+
+    // Compras para oferecer: quem recebe cada unidade (supabase-migration-store-gifts.sql).
+    const { data: giftRows } = await supabase
+      .from('store_gift_recipients')
+      .select('id, purchase_id, recipient_id, assigned_at, delivered_at')
+      .order('assigned_at', { ascending: false })
+    giftRecipients = (giftRows as GiftRecipient[]) || []
   }
 
   // Fetch Surveys (coord-only tab; load all surveys with options + responses)
@@ -693,6 +702,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
             rateInfo={storeRateInfo}
             settings={storeSettings}
             supplierMovements={supplierMovements}
+            giftRecipients={giftRecipients}
           />
         )}
       </main>

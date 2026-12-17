@@ -16,7 +16,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { toast } from 'sonner'
 import { useRouter } from 'next/navigation'
-import { ShoppingBag, Coins, CheckCircle2, Copy, Key, AlertCircle, User, Banknote, CalendarClock, Minus, Plus, Undo2, BadgePercent } from 'lucide-react'
+import { ShoppingBag, Coins, CheckCircle2, Copy, Key, AlertCircle, User, Banknote, CalendarClock, Minus, Plus, Undo2, BadgePercent, Gift } from 'lucide-react'
 import { formatEur, goldCostFor, formatDeadline } from '@/lib/store-economy'
 import { pricingFor, amountDueFor, nextVolumeTier, maxQuantityFor, toCents } from '@/lib/store-pricing'
 import { addGuestOrder, removeGuestOrder } from '@/lib/guest-orders'
@@ -39,9 +39,14 @@ export function PurchaseDialog({ product, userProfile, goldRate, disabled, reaso
   const [guestName, setGuestName] = useState('')
   const [discount, setDiscount] = useState(0)
   const [quantity, setQuantity] = useState(1)
+  // Para oferecer: a direção escolhe o desbravador que recebe (lib/store-gifts.ts).
+  const [isGift, setIsGift] = useState(false)
+  const [showGiver, setShowGiver] = useState(false)
 
   const isGuest = !userProfile
   const isPreorder = product.type === 'physical' && !!product.is_preorder
+  // A chave de um digital aparece a quem compra: só os físicos se podem oferecer.
+  const canGift = product.type !== 'digital'
   const unitPrice = product.price_eur || 0
   // Até 10 unidades por encomenda (limite do servidor), cortado pelo stock; digitais sempre 1.
   const maxQty = maxQuantityFor(product)
@@ -80,6 +85,7 @@ export function PurchaseDialog({ product, userProfile, goldRate, disabled, reaso
         p_discount_eur: discount,
         p_buyer_name: isGuest ? guestName.trim() : null,
         p_quantity: quantity,
+        ...(isGift ? { p_is_gift: true, p_gift_show_name: showGiver } : {}),
       })
 
       if (error) throw error
@@ -135,6 +141,8 @@ export function PurchaseDialog({ product, userProfile, goldRate, disabled, reaso
       setDiscount(0)
       setQuantity(1)
       setGuestName('')
+      setIsGift(false)
+      setShowGiver(false)
     }, 300)
   }
 
@@ -172,13 +180,54 @@ export function PurchaseDialog({ product, userProfile, goldRate, disabled, reaso
               </DialogDescription>
             </DialogHeader>
 
+            {canGift && (
+              <div className="space-y-2">
+                <div role="radiogroup" aria-label="Para quem é?" className="grid grid-cols-2 gap-1 rounded-2xl bg-stone-100 p-1">
+                  {([[false, 'Para mim', User], [true, 'Para oferecer', Gift]] as const).map(([value, label, Icon]) => (
+                    <button
+                      key={label}
+                      type="button"
+                      role="radio"
+                      aria-checked={isGift === value}
+                      onClick={() => setIsGift(value)}
+                      disabled={loading}
+                      className={`flex h-11 items-center justify-center gap-1.5 rounded-xl text-sm font-extrabold transition-colors ${
+                        isGift === value
+                          ? value ? 'bg-pink-600 text-white shadow-sm' : 'bg-white text-blue-950 shadow-sm'
+                          : 'text-stone-500 hover:text-stone-700'
+                      }`}
+                    >
+                      <Icon className="h-4 w-4" /> {label}
+                    </button>
+                  ))}
+                </div>
+                {isGift && (
+                  <div className="space-y-2.5 rounded-2xl border border-pink-100 bg-pink-50 p-3 text-xs text-pink-900">
+                    <p>
+                      Pagas tu, e a <strong>direção escolhe o desbravador</strong> que recebe.
+                      Ficas a saber quando for entregue, mas não a quem.
+                    </p>
+                    <label className="flex cursor-pointer items-center gap-2 font-bold">
+                      <input
+                        type="checkbox"
+                        checked={showGiver}
+                        onChange={e => setShowGiver(e.target.checked)}
+                        className="h-4 w-4 shrink-0 accent-pink-600"
+                      />
+                      Dizer o meu nome a quem receber
+                    </label>
+                  </div>
+                )}
+              </div>
+            )}
+
             {isPreorder && (
               <div className="bg-teal-50 border border-teal-100 p-3 rounded-2xl text-[11px] text-teal-800 flex items-start gap-2">
                 <CalendarClock className="w-4 h-4 text-teal-600 shrink-0 mt-0.5" />
                 <span>
                   Este artigo é <strong>por encomenda</strong>: a direção só o encomenda depois de fechar as reservas
                   {product.preorder_deadline ? <> (<strong>{formatDeadline(product.preorder_deadline)}</strong>)</> : null}.
-                  Levantas o teu quando chegar.
+                  {isGift ? 'A oferta é entregue quando chegar.' : 'Levantas o teu quando chegar.'}
                 </span>
               </div>
             )}
@@ -356,10 +405,10 @@ export function PurchaseDialog({ product, userProfile, goldRate, disabled, reaso
         ) : (
           <div className="py-6 space-y-6">
             <div className="text-center space-y-2">
-              <div className="w-20 h-20 bg-green-50 text-green-600 rounded-full flex items-center justify-center mx-auto mb-4 animate-in zoom-in duration-300">
-                <CheckCircle2 className="w-10 h-10" />
+              <div className={`w-20 h-20 rounded-full flex items-center justify-center mx-auto mb-4 animate-in zoom-in duration-300 ${isGift ? 'bg-pink-50 text-pink-600' : 'bg-green-50 text-green-600'}`}>
+                {isGift ? <Gift className="w-10 h-10" /> : <CheckCircle2 className="w-10 h-10" />}
               </div>
-              <h3 className="text-2xl font-black text-gray-900">{isPreorder ? 'Reserva feita!' : 'Pedido feito!'}</h3>
+              <h3 className="text-2xl font-black text-gray-900">{isGift ? 'Oferta registada!' : isPreorder ? 'Reserva feita!' : 'Pedido feito!'}</h3>
               <p className="text-gray-500">{result.message}</p>
             </div>
 
@@ -414,7 +463,12 @@ export function PurchaseDialog({ product, userProfile, goldRate, disabled, reaso
                   <span>O que fazer agora?</span>
                 </div>
                 <div className="text-blue-800 text-sm">
-                  {isPreorder ? (
+                  {isGift ? (
+                    <>
+                      {Number(result.amount_due_eur) > 0 && <>Paga a um <strong>coordenador do clube</strong>. </>}
+                      Podes ver em <strong>{isGuest ? 'Os teus pedidos' : 'Histórico de Compras'}</strong> quando a oferta for entregue.
+                    </>
+                  ) : isPreorder ? (
                     Number(result.amount_due_eur) > 0
                       ? <>Paga a um <strong>coordenador do clube</strong>. Quando o artigo chegar, levantas o teu com um coordenador.</>
                       : <>A tua reserva ficou registada. Quando o artigo chegar, levantas o teu com um <strong>coordenador do clube</strong>.</>

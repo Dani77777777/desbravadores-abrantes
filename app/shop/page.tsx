@@ -33,7 +33,7 @@ export default async function ShopPage() {
       // Pedidos em aberto do membro (para poder cancelar um engano aqui mesmo).
       supabase
         .from('store_purchases')
-        .select('id, status, paid_at, created_at, quantity, amount_due_eur, payment_ref, store_products:product_id(name, is_preorder)')
+        .select('id, status, paid_at, created_at, quantity, amount_due_eur, payment_ref, is_gift, gift_delivered, store_products:product_id(name, is_preorder)')
         .eq('user_id', user.id)
         .eq('status', 'pending')
         .order('created_at', { ascending: false }),
@@ -117,7 +117,7 @@ export default async function ShopPage() {
             </h1>
             <p className="lp-rise mx-auto mt-5 max-w-xl text-lg text-blue-100/80 lg:mx-0" style={delay(200)}>
               Aberta a todos! Se és membro registado, usa o teu Gold para
-              ter descontos.
+              ter descontos. Também podes comprar para oferecer a um desbravador.
             </p>
 
             <ol className="lp-rise mt-8 flex flex-wrap justify-center gap-2.5 lg:justify-start" style={delay(300)}>

@@ -87,24 +87,28 @@ export async function GET(request: NextRequest) {
     { header: 'Recebido', key: 'recv', width: 14, style: { numFmt: EUR } },
     { header: 'Custo', key: 'cost', width: 14, style: { numFmt: EUR } },
     { header: 'Margem', key: 'margin', width: 14, style: { numFmt: EUR } },
+    { header: 'Unid. para oferecer', key: 'giftUnits', width: 18 },
+    { header: 'Recebido em ofertas', key: 'gift', width: 19, style: { numFmt: EUR } },
   ]
   loja.getRow(1).eachCell(c => { c.font = { bold: true, color: { argb: 'FFFFFFFF' } }; c.fill = HEADER_FILL })
   for (const r of report.store) {
     loja.addRow({
       name: r.productName, units: r.units, list: eur(r.listCents), gold: eur(-r.goldDiscountCents),
       vol: eur(-r.volumeDiscountCents), recv: eur(r.receivedCents), cost: eur(r.costCents), margin: eur(r.marginCents),
+      giftUnits: r.giftUnits, gift: eur(r.giftCents),
     })
   }
   if (report.store.length) {
-    loja.autoFilter = { from: { row: 1, column: 1 }, to: { row: report.store.length + 1, column: 8 } }
+    loja.autoFilter = { from: { row: 1, column: 1 }, to: { row: report.store.length + 1, column: 10 } }
     const t = report.storeTotals
     loja.addRow({
       name: 'Total', units: t.units, list: eur(t.listCents), gold: eur(-t.goldDiscountCents), vol: eur(-t.volumeDiscountCents),
       recv: eur(t.receivedCents), cost: eur(t.costCents), margin: eur(t.marginCents),
+      giftUnits: t.giftUnits, gift: eur(t.giftCents),
     }).font = { bold: true }
   }
   loja.addRow([])
-  loja.addRow(['O desconto com Gold é pago pelo clube (dinheiro que não entra). Margem = recebido − custo (preço de custo atual). Artigos sem custo ficam em branco.']).font = { italic: true, color: { argb: 'FF6B7280' } }
+  loja.addRow(['O desconto com Gold é pago pelo clube (dinheiro que não entra). Margem = recebido − custo (preço de custo atual). Artigos sem custo ficam em branco. As ofertas já estão incluídas nas unidades e no recebido.']).font = { italic: true, color: { argb: 'FF6B7280' } }
 
   // ── 3. Movimentos ─────────────────────────────────────────────────────────
   const mov = wb.addWorksheet('Movimentos', { views: [{ state: 'frozen', ySplit: 1 }] })

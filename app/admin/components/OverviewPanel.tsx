@@ -16,7 +16,7 @@ import {
 import {
   Users, ShieldCheck, Trophy, Coins, Cake, ChevronRight, CalendarDays, Package, Check, Tag, Wallet, Gauge,
   Layers, Clock, Banknote, AlertTriangle, MessageSquare, ListChecks, ArrowRightLeft, PartyPopper, Activity,
-  CalendarClock, Sparkles, UserPlus,
+  CalendarClock, Sparkles, UserPlus, Gift,
 } from 'lucide-react'
 
 const D = displayFont.className
@@ -137,8 +137,10 @@ export function OverviewPanel({
   // ── Loja ───────────────────────────────────────────────────────────────────
   const pendingOrders = purchases.filter(p => p.status === 'pending')
   const unpaidOrders = pendingOrders.filter(p => !p.paid_at)
-  const paidUndelivered = pendingOrders.filter(p => p.paid_at)
-  const pendingList = [...unpaidOrders, ...paidUndelivered].slice(0, 5)
+  const paidUndelivered = pendingOrders.filter(p => p.paid_at && !p.is_gift)
+  // Compras para oferecer já pagas: falta escolher quem recebe ou entregar.
+  const openGifts = pendingOrders.filter(p => p.paid_at && p.is_gift)
+  const pendingList = [...unpaidOrders, ...paidUndelivered, ...openGifts].slice(0, 5)
 
   const {
     goldN, avgGold, avgGoldPerEvent, monthlyIncome,
@@ -157,7 +159,8 @@ export function OverviewPanel({
 
   // Atalho do overview: confirma pagamento e entrega num só passo. O diálogo pergunta
   // como foi pago e quem recebeu (o dinheiro entra no Cofre).
-  const handlePayAndDeliver = (order: any) => setMoneyAction({ mode: 'pay', order, deliver: true })
+  // Numa compra para oferecer só se confirma o pagamento: falta escolher quem recebe.
+  const handlePayAndDeliver = (order: any) => setMoneyAction({ mode: 'pay', order, deliver: !order.is_gift })
   const coordinators = members.filter(m => m.role === 'coordenador').map(m => ({ id: m.id, full_name: m.full_name }))
 
   const handleDeliverOnly = async (purchaseId: string) => {
@@ -183,6 +186,7 @@ export function OverviewPanel({
     { show: unreadSuggestions.length > 0, icon: MessageSquare, tone: 'bg-violet-500', count: unreadSuggestions.length, label: unreadSuggestions.length === 1 ? 'sugestão por ler' : 'sugestões por ler', href: '/admin?tab=suggestions' },
     { show: unpaidOrders.length > 0, icon: Banknote, tone: 'bg-rose-500', count: unpaidOrders.length, label: `${unpaidOrders.length === 1 ? 'encomenda' : 'encomendas'} por pagar (${formatEur(cashToCollect)})`, href: '/admin?tab=store' },
     { show: paidUndelivered.length > 0, icon: Package, tone: 'bg-orange-500', count: paidUndelivered.length, label: paidUndelivered.length === 1 ? 'encomenda paga por entregar' : 'encomendas pagas por entregar', href: '/admin?tab=store' },
+    { show: openGifts.length > 0, icon: Gift, tone: 'bg-pink-500', count: openGifts.length, label: openGifts.length === 1 ? 'oferta paga por atribuir ou entregar' : 'ofertas pagas por atribuir ou entregar', href: '/admin?tab=store' },
     { show: sectionSuggestions.length > 0, icon: ArrowRightLeft, tone: 'bg-teal-500', count: sectionSuggestions.length, label: sectionSuggestions.length === 1 ? 'membro com idade para mudar de classe' : 'membros com idade para mudar de classe', href: '/admin?tab=members' },
     { show: birthdaysToday.length > 0, icon: PartyPopper, tone: 'bg-pink-500', count: birthdaysToday.length, label: `faz${birthdaysToday.length === 1 ? '' : 'em'} anos hoje: ${birthdaysToday.map(b => b.full_name?.split(' ')[0]).join(', ')}`, href: '/admin?tab=members' },
   ].filter(a => a.show)
@@ -488,6 +492,7 @@ export function OverviewPanel({
             <div className="flex items-center gap-1.5">
               {unpaidOrders.length > 0 && <span className="rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-extrabold text-rose-700">{unpaidOrders.length} por pagar</span>}
               {paidUndelivered.length > 0 && <span className="rounded-full bg-blue-100 px-2 py-0.5 text-[10px] font-extrabold text-blue-700">{paidUndelivered.length} por entregar</span>}
+              {openGifts.length > 0 && <span className="rounded-full bg-pink-100 px-2 py-0.5 text-[10px] font-extrabold text-pink-700">{openGifts.length} {openGifts.length === 1 ? 'oferta' : 'ofertas'}</span>}
             </div>
           }
         >
@@ -510,6 +515,7 @@ export function OverviewPanel({
                           {p.store_products?.name}{(p.quantity || 1) > 1 && ` × ${p.quantity}`}
                         </p>
                         <p className="truncate text-[11px] text-stone-500">
+                          {p.is_gift && <span className="mr-1 font-extrabold text-pink-600">Para oferecer ·</span>}
                           {buyer} • {buyerSub}
                           {Number(p.amount_due_eur) > 0 && (
                             <span className={`ml-1 font-extrabold ${isPaid ? 'text-stone-400' : 'text-rose-600'}`}>
@@ -519,6 +525,9 @@ export function OverviewPanel({
                         </p>
                       </div>
                     </div>
+                    {isPaid && p.is_gift ? (
+                      <PanelLink href="/admin?tab=store">Atribuir</PanelLink>
+                    ) : (
                     <button
                       type="button"
                       className={`flex h-8 shrink-0 cursor-pointer items-center gap-1 rounded-full px-3 text-[11px] font-extrabold uppercase transition-colors disabled:opacity-50 ${
@@ -528,8 +537,9 @@ export function OverviewPanel({
                       disabled={loading === p.id}
                     >
                       <Check className="h-3.5 w-3.5" />
-                      {loading === p.id ? '...' : isPaid ? 'Entregar' : 'Pago + Entregue'}
+                      {loading === p.id ? '...' : isPaid ? 'Entregar' : p.is_gift ? 'Pago' : 'Pago + Entregue'}
                     </button>
+                    )}
                   </div>
                 )
               })}

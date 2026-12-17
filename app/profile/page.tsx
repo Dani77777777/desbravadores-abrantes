@@ -41,6 +41,8 @@ export default async function ProfilePage({ searchParams }: { searchParams: Prom
       paid_at,
       delivered_at,
       payment_ref,
+      is_gift,
+      gift_delivered,
       store_products (
         name,
         type,
@@ -57,13 +59,19 @@ export default async function ProfilePage({ searchParams }: { searchParams: Prom
     .select('station')
     .eq('user_id', user.id)
 
-  const [clubFamily, params] = await Promise.all([getMyClubFamily(), searchParams])
+  const [clubFamily, params, { data: receivedGifts }] = await Promise.all([
+    getMyClubFamily(),
+    searchParams,
+    // Ofertas da Loja já entregues a este membro (supabase-migration-store-gifts.sql).
+    supabase.rpc('get_my_received_gifts'),
+  ])
 
   return <ProfileSettings 
     profile={profile} 
     user={user} 
     userEmail={user.email || ''} 
     purchases={purchases || []}
+    receivedGifts={receivedGifts || []}
     vanaTrilhaStations={new Set((trilhaProgress || []).map((r) => r.station)).size}
     clubFamily={clubFamily}
     familyCode={params?.familia || ''}

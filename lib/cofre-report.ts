@@ -19,6 +19,9 @@ export interface StoreSummaryRow {
   receivedCents: number
   costCents: number | null
   marginCents: number | null
+  /** Destas unidades, as compradas para oferecer (e o que se recebeu por elas). */
+  giftUnits: number
+  giftCents: number
 }
 
 export interface ReportMovement extends CashMovement {
@@ -102,6 +105,8 @@ export async function loadCofreReport(supabase: SupabaseClient, from: string, to
     receivedCents: toCents(r.received_eur),
     costCents: r.cost_eur === null ? null : toCents(r.cost_eur),
     marginCents: r.margin_eur === null ? null : toCents(r.margin_eur),
+    giftUnits: Number(r.gift_units) || 0,
+    giftCents: toCents(r.gift_eur ?? 0),
   }))
   const sum = (f: (r: StoreSummaryRow) => number) => store.reduce((acc, r) => acc + f(r), 0)
   const storeTotals = {
@@ -112,6 +117,8 @@ export async function loadCofreReport(supabase: SupabaseClient, from: string, to
     receivedCents: sum(r => r.receivedCents),
     costCents: sum(r => r.costCents ?? 0),
     marginCents: sum(r => r.marginCents ?? 0),
+    giftUnits: sum(r => r.giftUnits),
+    giftCents: sum(r => r.giftCents),
     withoutCost: store.filter(r => r.costCents === null).length,
   }
 

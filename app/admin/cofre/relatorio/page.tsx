@@ -125,7 +125,10 @@ export default async function CofreReportPage({ searchParams }: { searchParams: 
               <tbody className="tabular-nums">
                 {store.map((r, i) => (
                   <tr key={`${r.productName}-${i}`} className="border-b border-stone-100">
-                    <td className="py-1.5 text-left font-bold">{r.productName}</td>
+                    <td className="py-1.5 text-left font-bold">
+                      {r.productName}
+                      {r.giftUnits > 0 && <span className="ml-1 text-[11px] font-normal text-stone-500">({r.giftUnits} para oferecer)</span>}
+                    </td>
                     <td>{r.units}</td>
                     <td>{formatCents(r.listCents)}</td>
                     <td>{r.goldDiscountCents ? `−${formatCents(r.goldDiscountCents)}` : '—'}</td>
@@ -150,6 +153,12 @@ export default async function CofreReportPage({ searchParams }: { searchParams: 
               </tfoot>
             </table>
           </div>
+        )}
+        {storeTotals.giftUnits > 0 && (
+          <p className="text-xs">
+            <strong>Ofertas:</strong> {storeTotals.giftUnits} {storeTotals.giftUnits === 1 ? 'unidade foi comprada' : 'unidades foram compradas'} para oferecer a desbravadores
+            ({formatCents(storeTotals.giftCents)} recebidos, já incluídos acima).
+          </p>
         )}
         <p className="text-[11px] text-stone-500">
           O <strong>desconto com Gold</strong> é pago pelo clube: é dinheiro que não entra, por isso o recebido é menor do que o valor de tabela.

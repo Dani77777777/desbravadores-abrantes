@@ -2,13 +2,14 @@
 
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
-import { ShoppingBag, Key, Clock, CheckCircle2, XCircle, Eye, EyeOff, Banknote, Coins, Undo2, Heart } from 'lucide-react'
+import { ShoppingBag, Key, Clock, CheckCircle2, XCircle, Eye, EyeOff, Banknote, Coins, Undo2, Heart, Gift } from 'lucide-react'
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 import { createClient } from '@/utils/supabase/client'
 import { Button } from '@/components/ui/button'
 import { canSelfCancel, formatEur } from '@/lib/store-economy'
+import { giftBuyerLabel } from '@/lib/store-gifts'
 
 interface PurchaseHistoryProps {
   purchases: any[]
@@ -127,6 +128,12 @@ export function PurchaseHistory({ purchases }: PurchaseHistoryProps) {
                   </Badge>
                 )}
 
+                {purchase.is_gift && (
+                  <Badge className="border-none font-bold text-[10px] uppercase bg-pink-100 text-pink-700 hover:bg-pink-100 flex gap-1">
+                    <Gift className="w-3 h-3" /> Para oferecer
+                  </Badge>
+                )}
+
                 {status === 'refunded' ? (
                   <Badge className="bg-red-100 text-red-700 hover:bg-red-100 border-none flex gap-1 font-bold text-[10px] uppercase">
                     <XCircle className="w-3 h-3" /> Reembolsado
@@ -134,6 +141,10 @@ export function PurchaseHistory({ purchases }: PurchaseHistoryProps) {
                 ) : !isPaid ? (
                   <Badge className="bg-amber-100 text-amber-700 hover:bg-amber-100 border-none flex gap-1 font-bold text-[10px] uppercase animate-pulse">
                     <Banknote className="w-3 h-3" /> Por pagar {formatEur(amountDue)}
+                  </Badge>
+                ) : purchase.is_gift ? (
+                  <Badge className={`border-none flex gap-1 font-bold text-[10px] uppercase ${status === 'delivered' ? 'bg-emerald-100 text-emerald-700 hover:bg-emerald-100' : 'bg-blue-100 text-blue-700 hover:bg-blue-100'}`}>
+                    {status === 'delivered' ? <CheckCircle2 className="w-3 h-3" /> : <Clock className="w-3 h-3" />} {giftBuyerLabel(purchase)}
                   </Badge>
                 ) : status === 'delivered' ? (
                   <Badge className="bg-emerald-100 text-emerald-700 hover:bg-emerald-100 border-none flex gap-1 font-bold text-[10px] uppercase">

@@ -170,5 +170,5 @@ export function computeStoreEconomy(members: any[], events: any[]): StoreEconomy
 // por pagar, ou paga só com Gold e ainda por entregar. Igual a cancel_my_purchase.
 // ---------------------------------------------------------------------------
 
-export const canSelfCancel = (purchase: { status?: string; paid_at?: string | null; amount_due_eur?: number | string | null }) =>
-  purchase.status === 'pending' && (!purchase.paid_at || Number(purchase.amount_due_eur || 0) <= 0)
+export const canSelfCancel = (purchase: { status?: string; paid_at?: string | null; amount_due_eur?: number | string | null; gift_delivered?: number | null }) =>
+  purchase.status === 'pending' && !purchase.gift_delivered && (!purchase.paid_at || Number(purchase.amount_due_eur || 0) <= 0)

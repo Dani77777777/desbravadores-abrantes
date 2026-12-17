@@ -572,3 +572,10 @@ Migração `supabase-migration-cofre-inscricoes.sql` (depois da `-cofre-contribu
   anula) e **Registar visita** (`quota_register_guest`: `guest_name`, já paga; anular uma visita deixa-a perdoada).
 - **Presenças:** `event_unpaid_registrations` mostra "Não pagou a inscrição" / "Inscrição a confirmar" (só avisa).
 - Um evento com contribuições pagas não passa a pago, nem o contrário (`quota_event_mode_guard`).
+
+### 13.6 Compras para oferecer
+Migração `supabase-migration-store-gifts.sql`. Não há tipo de movimento novo: é uma `venda` (há um artigo que sai), com
+a mesma divisão custo/margem nas pré-vendas e "· para oferecer" na descrição (`cofre_purchase_label`).
+- O nome de quem recebe **nunca** vai para o Cofre: está em `store_gift_recipients` (só coordenação real).
+- `cofre_store_summary` devolve `gift_units` e `gift_eur`, já incluídos nas unidades e no recebido do artigo.
+- Com unidades entregues não se reembolsa: anula-se primeiro a entrega.

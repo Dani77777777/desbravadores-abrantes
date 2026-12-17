@@ -15,6 +15,9 @@ import { preorderStatus } from '@/lib/preorders'
 import { PurchaseMoneyDialog, type MoneyAction } from './cofre/PurchaseMoneyDialog'
 import { PreorderOrderedDialog } from './cofre/PreorderOrderedDialog'
 import { coordinatorName, type Coordinator } from './cofre/fields'
+import { GiftAssignDialog, type GiftMember } from './GiftAssignDialog'
+import { GiftUnits } from './GiftUnits'
+import { giftProgress, type GiftRecipient } from '@/lib/store-gifts'
 
 interface OrderManagementProps {
   initialPurchases: any[]
@@ -25,6 +28,9 @@ interface OrderManagementProps {
   currentUserId: string
   // Cofre: dinheiro para o fornecedor das pré-vendas (pool 'fornecedor').
   supplierMovements: CashMovement[]
+  // Compras para oferecer: quem pode receber e quem já foi escolhido.
+  members: GiftMember[]
+  giftRecipients: GiftRecipient[]
 }
 
 const SECTION_LABELS: Record<string, string> = {
@@ -32,11 +38,12 @@ const SECTION_LABELS: Record<string, string> = {
   companheiros: 'Companheiros', embaixadores: 'Embaixadores',
 }
 
-export function OrderManagement({ initialPurchases, profile, products, coordinators, currentUserId, supplierMovements }: OrderManagementProps) {
+export function OrderManagement({ initialPurchases, profile, products, coordinators, currentUserId, supplierMovements, members, giftRecipients }: OrderManagementProps) {
   const supabase = createClient()
   const router = useRouter()
   const [loading, setLoading] = useState<string | null>(null)
   const [moneyAction, setMoneyAction] = useState<MoneyAction | null>(null)
+  const [assigning, setAssigning] = useState<any | null>(null)
   const [ordering, setOrdering] = useState<{ product: any; units: number } | null>(null)
 
   const productById = new Map<string, any>(products.map(p => [p.id, p]))
@@ -106,7 +113,12 @@ export function OrderManagement({ initialPurchases, profile, products, coordinat
   }
 
   const awaitingPayment = initialPurchases.filter(p => p.status === 'pending' && !p.paid_at)
-  const awaitingDelivery = initialPurchases.filter(p => p.status === 'pending' && p.paid_at)
+  const awaitingDelivery = initialPurchases.filter(p => p.status === 'pending' && p.paid_at && !p.is_gift)
+  const openGifts = initialPurchases.filter(p => p.status === 'pending' && p.paid_at && p.is_gift)
+  const giftTotals = openGifts.reduce((acc, o) => {
+    const g = giftProgress(o, giftRecipients)
+    return { toAssign: acc.toAssign + g.toAssign, toDeliver: acc.toDeliver + g.toDeliver }
+  }, { toAssign: 0, toDeliver: 0 })
   const completedOrders = initialPurchases.filter(p => p.status !== 'pending')
   const unregisteredDelivered = completedOrders.filter(needsReceiver)
 
@@ -131,6 +143,37 @@ export function OrderManagement({ initialPurchases, profile, products, coordinat
   }
 
   const buyerName = (order: any) => order.profiles?.full_name || order.buyer_name || 'Desconhecido'
+
+  const memberById = new Map(members.map(m => [m.id, m]))
+  const recipientName = (id: string | null) => (id && memberById.get(id)?.full_name) || 'Conta apagada'
+
+  const giftUnits = (order: any) => (
+    <GiftUnits
+      order={order}
+      recipients={giftRecipients}
+      nameOf={recipientName}
+      busy={loading === order.id}
+      onAssign={() => setAssigning(order)}
+      onDeliver={ids => runAction(
+        order.id,
+        () => supabase.rpc('store_gift_deliver', { p_purchase_id: order.id, p_gift_ids: ids }),
+        ids.length > 1 ? 'Ofertas entregues!' : 'Oferta entregue!'
+      )}
+      onUnassign={unit => runAction(
+        order.id,
+        () => supabase.rpc('store_gift_unassign', { p_purchase_id: order.id, p_gift_id: unit.id }),
+        'Podes escolher outra pessoa.'
+      )}
+      onUndo={unit => {
+        if (!confirm(`Anular a entrega a ${recipientName(unit.recipient_id)}? A oferta volta a ficar por entregar.`)) return
+        runAction(
+          order.id,
+          () => supabase.rpc('store_gift_undo_delivery', { p_purchase_id: order.id, p_gift_id: unit.id }),
+          'Entrega anulada.'
+        )
+      }}
+    />
+  )
 
   // Há quantos dias a encomenda espera pagamento (as físicas por pagar caducam ao fim de
   // store_settings.unpaid_expiry_days; as reservas não).
@@ -194,6 +237,11 @@ export function OrderManagement({ initialPurchases, profile, products, coordinat
                       <UserX className="w-3 h-3" /> Convidado
                     </Badge>
                   )}
+                  {order.is_gift && (
+                    <Badge variant="outline" className="text-[9px] font-black uppercase text-pink-700 border-pink-200 bg-pink-50 gap-1">
+                      <Gift className="w-3 h-3" /> Para oferecer
+                    </Badge>
+                  )}
                 </div>
                 <p className="text-xs text-gray-500 font-medium">
                   {order.payment_ref && <span className="font-mono font-bold text-gray-600">{order.payment_ref} • </span>}
@@ -207,7 +255,7 @@ export function OrderManagement({ initialPurchases, profile, products, coordinat
 
             <div className={`flex-1 px-4 py-2 rounded-lg border bg-white/60 ${tone === 'orange' ? 'border-orange-100/50' : 'border-blue-100/50'}`}>
               <p className={`text-[10px] font-black uppercase mb-0.5 ${tone === 'orange' ? 'text-orange-600' : 'text-blue-600'}`}>
-                {isPaid ? 'Pago — por entregar' : `Aguarda pagamento ${waitingLabel(daysWaiting(order))}`}
+                {isPaid ? (order.is_gift ? 'Pago — para oferecer' : 'Pago — por entregar') : `Aguarda pagamento ${waitingLabel(daysWaiting(order))}`}
                 {isPreorder && <span className="ml-1.5 text-teal-600">· Reserva</span>}
               </p>
               <div className="flex items-center justify-between gap-2 flex-wrap">
@@ -253,16 +301,19 @@ export function OrderManagement({ initialPurchases, profile, products, coordinat
                   >
                     <Banknote className="w-4 h-4" /> Pago
                   </Button>
-                  <Button
-                    size="sm"
-                    className="bg-blue-800 hover:bg-blue-900 gap-1.5 h-9"
-                    onClick={() => handleMarkPaid(order, true)}
-                    disabled={busy}
-                  >
-                    <Check className="w-4 h-4" /> Pago + Entregue
-                  </Button>
+                  {/* Uma oferta só se entrega depois de se escolher quem recebe. */}
+                  {!order.is_gift && (
+                    <Button
+                      size="sm"
+                      className="bg-blue-800 hover:bg-blue-900 gap-1.5 h-9"
+                      onClick={() => handleMarkPaid(order, true)}
+                      disabled={busy}
+                    >
+                      <Check className="w-4 h-4" /> Pago + Entregue
+                    </Button>
+                  )}
                 </>
-              ) : (
+              ) : !order.is_gift && (
                 <Button
                   size="sm"
                   className="bg-green-600 hover:bg-green-700 gap-1.5 h-9"
@@ -272,17 +323,20 @@ export function OrderManagement({ initialPurchases, profile, products, coordinat
                   <Check className="w-4 h-4" /> Entregar
                 </Button>
               )}
-              <Button
-                variant="outline"
-                size="sm"
-                className="text-red-600 border-red-100 hover:bg-red-50 gap-1.5 h-9"
-                onClick={() => handleRefund(order)}
-                disabled={busy}
-              >
-                <RotateCcw className="w-4 h-4" /> {isPaid ? 'Reembolsar' : 'Cancelar'}
-              </Button>
+              {!(order.gift_delivered > 0) && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="text-red-600 border-red-100 hover:bg-red-50 gap-1.5 h-9"
+                  onClick={() => handleRefund(order)}
+                  disabled={busy}
+                >
+                  <RotateCcw className="w-4 h-4" /> {isPaid ? 'Reembolsar' : 'Cancelar'}
+                </Button>
+              )}
             </div>
           </div>
+          {order.is_gift && isPaid && giftUnits(order)}
         </CardContent>
       </Card>
     )
@@ -396,6 +450,22 @@ export function OrderManagement({ initialPurchases, profile, products, coordinat
         )}
       </div>
 
+      {/* Compras para oferecer: escolher quem recebe e entregar */}
+      {openGifts.length > 0 && (
+        <div className="space-y-3">
+          <h3 className="text-sm font-bold text-pink-600 uppercase tracking-wider flex flex-wrap items-center gap-2">
+            <Gift className="w-4 h-4" /> Ofertas
+            <span className="text-xs normal-case tracking-normal">
+              {[giftTotals.toAssign && `${giftTotals.toAssign} por atribuir`, giftTotals.toDeliver && `${giftTotals.toDeliver} por entregar`].filter(Boolean).join(' · ')}
+            </span>
+          </h3>
+          <p className="text-xs text-gray-500 -mt-1">
+            Já estão pagas. Escolhe quem recebe e entrega quando quiseres. Quem ofereceu não vê a quem foi.
+          </p>
+          {openGifts.map(order => <OrderCard key={order.id} order={order} tone="blue" />)}
+        </div>
+      )}
+
       {/* Paid, awaiting delivery */}
       {awaitingDelivery.length > 0 && (
         <div className="space-y-3">
@@ -462,6 +532,7 @@ export function OrderManagement({ initialPurchases, profile, products, coordinat
                       {order.payment_ref && <span className="ml-2 font-mono text-[10px] font-bold text-gray-400">{order.payment_ref}</span>}
                     </div>
                     {order.paid_at && Number(order.amount_due_eur) > 0 && <ReceivedLine order={order} />}
+                    {order.is_gift && order.status === 'delivered' && giftUnits(order)}
                     {order.store_products?.type === 'digital' && order.status === 'delivered' && order.digital_key_delivered && (
                       <div className="flex items-center gap-1 text-[10px] text-purple-600 font-mono font-bold">
                         <Key className="w-3 h-3 shrink-0" />
@@ -475,7 +546,7 @@ export function OrderManagement({ initialPurchases, profile, products, coordinat
                   <Badge variant="outline" className={`text-[10px] font-black ${order.status === 'delivered' ? 'bg-green-50 text-green-700 border-green-100' : 'bg-red-50 text-red-700 border-red-100'}`}>
                     {order.status === 'delivered' ? 'ENTREGUE' : 'REEMBOLSADO'}
                   </Badge>
-                  {order.status === 'delivered' ? (
+                  {order.status === 'delivered' ? !order.is_gift && (
                     <Button
                       variant="ghost"
                       size="sm"
@@ -513,6 +584,18 @@ export function OrderManagement({ initialPurchases, profile, products, coordinat
           coordinators={coordinators}
           currentUserId={currentUserId}
           product={productById.get(moneyAction.order.product_id) ?? null}
+        />
+      )}
+
+      {assigning && (
+        <GiftAssignDialog
+          key={assigning.id}
+          order={assigning}
+          giverName={buyerName(assigning)}
+          left={giftProgress(assigning, giftRecipients).toAssign}
+          members={members}
+          sectionLabels={SECTION_LABELS}
+          onClose={() => setAssigning(null)}
         />
       )}
 

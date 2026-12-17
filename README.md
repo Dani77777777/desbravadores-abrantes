@@ -84,6 +84,7 @@ Plataforma *mobile-first* de gamificação e gestão do **Clube de Desbravadores
   - **pré-vendas com custo:** um artigo por encomenda pode ter o custo por unidade e um **responsável** (o coordenador que encomenda ao fornecedor). Em cada reserva paga, o custo fica no Cofre como dinheiro **para o fornecedor** e só a margem é do clube. O custo e o responsável ficam bloqueados depois da primeira reserva paga;
   - **"Encomendado"** (Encomendas): só depois do prazo e com tudo pago. Regista quanto se pagou ao fornecedor (se custou menos, a sobra vai para o clube; se custou mais, a diferença fica com o responsável). Depois disso não há reservas novas, um reembolso sai todo do clube e o cartão passa a "a entregar" até à última entrega. Nas pré-vendas sem responsável só arruma o cartão;
   - pagamento **a um coordenador do clube** (numerário, MB Way ou transferência para a conta dele), confirmado pela coordenação (só coordenadores reais; os ajudantes não mexem na loja), e cancelamento pelo próprio enquanto não houver pagamento;
+  - **comprar para oferecer:** quem compra (com ou sem conta) paga e a coordenação escolhe o desbravador que recebe (só artigos físicos; quem ofereceu vê quando foi entregue, mas não a quem);
   - cada encomenda tem uma **referência** (`DA-0427`) que o comprador vê no fim da compra e nos seus pedidos, e diz ao coordenador (ou escreve na descrição do MB Way);
   - ao confirmar o pagamento fica registado **como foi pago e quem recebeu**, e o dinheiro entra no [Cofre](#cofre-dinheiro-do-clube); os reembolsos saem do "em mão" de quem devolve;
   - um artigo que já teve vendas pagas não se apaga (desativa-se);
@@ -123,6 +124,7 @@ Registo de controlo do dinheiro que passa pelo clube (especificação em `docs/C
 - **Em mão** por coordenador (vista `cofre_em_mao`), dividido em numerário e "na conta" (MB Way / transferência para a conta pessoal). As despesas e os reembolsos não podem passar do que a pessoa tem. Conta só o dinheiro do clube: o dinheiro **para o fornecedor** das pré-vendas (`club_cash_movements.pool = 'fornecedor'`) aparece à parte, por artigo e por pessoa.
 - **Passagens** (`cofre_transfers`): passar dinheiro a outro coordenador ou de numerário para a conta (e o contrário). Entre duas pessoas só conta quando a **outra pessoa confirma**; a mudança da própria pessoa conta logo. Também servem para juntar no responsável o dinheiro de uma pré-venda.
 - **Loja ligada:** "Pago" pergunta como foi pago e quem recebeu (`mark_purchase_paid`); "Corrigir" estorna a venda errada e regista a certa (`correct_purchase_payment`); as encomendas pagas **antes do Cofre** têm o botão "Quem recebeu?" (`set_purchase_receiver`), que pergunta se o dinheiro ainda está com essa pessoa.
+- **Compras para oferecer** (`supabase-migration-store-gifts.sql`): na Loja, "Para oferecer" em vez de "Para mim" (só artigos físicos). Depois de paga, a coordenação **atribui** cada unidade a um desbravador e **entrega**, em separado ou logo os dois (`store_gift_assign`, `store_gift_deliver`; desfaz-se com `store_gift_unassign` e `store_gift_undo_delivery`). Quem recebe fica em `store_gift_recipients`, que só a coordenação real lê: quem ofereceu vê só quantas já foram entregues, e quem recebeu só sabe de quem foi se essa pessoa quis. No Cofre é uma **venda** com "para oferecer" na descrição (sem o nome de quem recebe), e o relatório e o Excel dizem quantas unidades foram ofertas. Com unidades entregues não se reembolsa sem anular antes a entrega.
 - **Dar a mais:** ao confirmar o pagamento de uma encomenda (ou de quotas), "Recebido" acima do valor regista o extra como **donativo**, à parte da venda (as margens não mudam). Numa encomenda já paga há o botão "Deu a mais" (`store_purchase_add_extra`). O extra fica em `store_purchases.extra_eur` e o comprador vê-o no histórico.
 - **Juros** (só na conta, nunca em numerário) e **donativos** soltos registam-se em "Entrada". **Mudar tipo** (`cofre_reclassify`) passa uma outra entrada, um donativo ou juros a outro destes tipos (estorno + movimento novo) e pode ligar um donativo à encomenda de onde veio.
 - **Arranque:** cada coordenador regista uma vez a **contagem inicial** do dinheiro do clube que já tem.
@@ -402,6 +404,10 @@ Não há ferramenta de migrações: cada `supabase-*.sql` na raiz é corrido à 
 51. `-cofre-quotas`
 52. `-cofre-contribuicoes`
 53. `-cofre-inscricoes`
+54. `-game-point-campaigns`
+55. `-event-ja-link`
+56. `-modo-infinito`
+57. `-store-gifts`
 
 (`-x` = `supabase-migration-x.sql`.)
 </details>

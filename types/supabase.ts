@@ -244,6 +244,9 @@ export interface Database {
           paid_at: string | null
           delivered_at: string | null
           cancel_token: string | null
+          is_gift: boolean
+          gift_show_name: boolean
+          gift_delivered: number
           created_at: string
           updated_at: string
         }
@@ -312,7 +315,14 @@ export interface Database {
     }
     Functions: {
       process_purchase: {
-        Args: { p_product_id: string; p_discount_eur?: number; p_buyer_name?: string | null }
+        Args: {
+          p_product_id: string
+          p_discount_eur?: number
+          p_buyer_name?: string | null
+          p_quantity?: number
+          p_is_gift?: boolean
+          p_gift_show_name?: boolean
+        }
         Returns: Json
       }
       refund_purchase: {
@@ -338,6 +348,26 @@ export interface Database {
       mark_purchase_delivered: {
         Args: { p_purchase_id: string }
         Returns: undefined
+      }
+      store_gift_assign: {
+        Args: { p_purchase_id: string; p_recipient_ids: string[]; p_deliver?: boolean }
+        Returns: undefined
+      }
+      store_gift_deliver: {
+        Args: { p_purchase_id: string; p_gift_ids: string[] }
+        Returns: undefined
+      }
+      store_gift_unassign: {
+        Args: { p_purchase_id: string; p_gift_id: string }
+        Returns: undefined
+      }
+      store_gift_undo_delivery: {
+        Args: { p_purchase_id: string; p_gift_id: string }
+        Returns: undefined
+      }
+      get_my_received_gifts: {
+        Args: Record<string, never>
+        Returns: { id: string; product_name: string; image_url: string | null; delivered_at: string; giver_name: string | null }[]
       }
       get_gold_rate_info: {
         Args: Record<string, never>

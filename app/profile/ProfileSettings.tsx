@@ -16,6 +16,7 @@ import { uploadAvatar, discardUploadedAvatar } from '@/utils/avatar-upload'
 import { displayFont } from '@/components/landing/fonts'
 import { SiteFooter } from '@/components/landing/SiteFooter'
 import { PurchaseHistory } from './PurchaseHistory'
+import { ReceivedGifts, type ReceivedGift } from './ReceivedGifts'
 import { DeleteAccountCard } from './DeleteAccountCard'
 import { GenderChoice } from '@/components/profile/GenderChoice'
 import type { Gender } from '@/utils/name-gender'
@@ -40,6 +41,7 @@ interface ProfileSettingsProps {
   user: any
   userEmail: string
   purchases: any[]
+  receivedGifts?: ReceivedGift[]
   vanaTrilhaStations?: number
   clubFamily: MyClubFamily
   familyCode?: string
@@ -81,7 +83,7 @@ function Panel({ icon: Icon, iconClass, title, description, children, className 
   )
 }
 
-export default function ProfileSettings({ profile, user, userEmail, purchases, vanaTrilhaStations = 0, clubFamily, familyCode }: ProfileSettingsProps) {
+export default function ProfileSettings({ profile, user, userEmail, purchases, receivedGifts = [], vanaTrilhaStations = 0, clubFamily, familyCode }: ProfileSettingsProps) {
   const [fullName, setFullName] = useState(profile.full_name)
   const [avatar, setAvatar] = useState<AvatarChoice>({ file: null, url: profile.avatar_url || '' })
   const savedGender: Gender | null = profile.gender === 'm' || profile.gender === 'f' ? profile.gender : null
@@ -390,7 +392,8 @@ export default function ProfileSettings({ profile, user, userEmail, purchases, v
             </Panel>
           </div>
 
-          {/* Histórico de compras */}
+          {/* Ofertas recebidas e histórico de compras */}
+          <ReceivedGifts gifts={receivedGifts} />
           <PurchaseHistory purchases={purchases} />
 
           <ClubFamilyPanel data={clubFamily} userId={user.id} fullName={profile.full_name} initialCode={familyCode} />

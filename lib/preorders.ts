@@ -9,6 +9,8 @@
 // Valores em cêntimos inteiros (ver lib/cofre.ts).
 // =============================================
 
+import { deliveredUnits } from './store-gifts'
+
 export interface PreorderProduct {
   id: string
   is_preorder?: boolean | null
@@ -21,6 +23,9 @@ export interface PreorderPurchase {
   status: string
   paid_at?: string | null
   quantity?: number | null
+  /** Para oferecer: pode ser entregue aos poucos (lib/store-gifts.ts). */
+  is_gift?: boolean | null
+  gift_delivered?: number | null
 }
 
 export type PreorderStage = 'open' | 'to_order' | 'ordered' | 'done'
@@ -45,7 +50,7 @@ export function preorderStatus(product: PreorderProduct, purchases: PreorderPurc
   const active = purchases.filter(o => o.product_id === product.id && o.status !== 'refunded')
   const total = units(active)
   const paid = units(active.filter(o => o.paid_at))
-  const delivered = units(active.filter(o => o.status === 'delivered'))
+  const delivered = active.reduce((acc, o) => acc + deliveredUnits({ id: '', ...o }), 0)
   const unpaidOrders = active.filter(o => o.status === 'pending' && !o.paid_at).length
   const deadlinePassed = !product.preorder_deadline || new Date(product.preorder_deadline).getTime() <= now
   const ordered = !!product.ordered_at

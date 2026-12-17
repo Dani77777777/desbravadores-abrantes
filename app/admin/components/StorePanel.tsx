@@ -14,6 +14,7 @@ import { ProductManagement } from './ProductManagement'
 import { OrderManagement } from './OrderManagement'
 import type { GoldRateInfo } from '@/lib/store-economy'
 import type { CashMovement } from '@/lib/cofre'
+import type { GiftRecipient } from '@/lib/store-gifts'
 
 interface StorePanelProps {
   profile: any
@@ -25,9 +26,11 @@ interface StorePanelProps {
   settings: any | null
   // Cofre: dinheiro para o fornecedor das pré-vendas (para o "Encomendado").
   supplierMovements: CashMovement[]
+  // Compras para oferecer: quem recebe cada unidade.
+  giftRecipients: GiftRecipient[]
 }
 
-export function StorePanel({ profile, products, initialPurchases, members, events, rateInfo, settings, supplierMovements }: StorePanelProps) {
+export function StorePanel({ profile, products, initialPurchases, members, events, rateInfo, settings, supplierMovements, giftRecipients }: StorePanelProps) {
   const supabase = createClient()
   const router = useRouter()
   const [ecoOpen, setEcoOpen] = useState(false)
@@ -193,6 +196,8 @@ export function StorePanel({ profile, products, initialPurchases, members, event
             coordinators={coordinators}
             currentUserId={profile.id}
             supplierMovements={supplierMovements}
+            members={members}
+            giftRecipients={giftRecipients}
           />
         </TabsContent>
       </Tabs>

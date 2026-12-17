@@ -3,10 +3,11 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
-import { Banknote, CheckCircle2, Clock, PackageCheck, Undo2, XCircle } from 'lucide-react'
+import { Banknote, CheckCircle2, Clock, Gift, PackageCheck, Undo2, XCircle } from 'lucide-react'
 import { createClient } from '@/utils/supabase/client'
 import { Button } from '@/components/ui/button'
 import { canSelfCancel, formatEur } from '@/lib/store-economy'
+import { giftBuyerLabel } from '@/lib/store-gifts'
 import { GUEST_ORDERS_EVENT, readGuestOrders, removeGuestOrder, writeGuestOrders } from '@/lib/guest-orders'
 
 interface Order {
@@ -20,6 +21,8 @@ interface Order {
   product_name: string
   is_preorder: boolean
   payment_ref?: string | null
+  is_gift?: boolean
+  gift_delivered?: number
 }
 
 interface MyOrdersProps {
@@ -37,6 +40,8 @@ const fromMember = (o: any): Order => ({
   product_name: o.store_products?.name || 'Artigo',
   is_preorder: !!o.store_products?.is_preorder,
   payment_ref: o.payment_ref ?? null,
+  is_gift: !!o.is_gift,
+  gift_delivered: o.gift_delivered ?? 0,
 })
 
 export function MyOrders({ memberOrders }: MyOrdersProps) {
@@ -55,12 +60,12 @@ export function MyOrders({ memberOrders }: MyOrdersProps) {
     const { data, error } = await supabase.rpc('get_guest_purchases', { p_tokens: refs.map(r => r.token) })
     if (error || !Array.isArray(data)) return
     // Só ficam no dispositivo os pedidos em aberto: entregues, cancelados pela
-    // direção (mostrados uma última vez) ou apagados são esquecidos.
+    // direção (mostrados uma última vez, como as ofertas entregues) ou apagados são esquecidos.
     const open = new Set(data.filter((o: any) => o.status === 'pending').map((o: any) => o.id))
     writeGuestOrders(refs.filter(r => open.has(r.id)))
     setGuestOrders(
       data
-        .filter((o: any) => o.status !== 'delivered')
+        .filter((o: any) => o.status !== 'delivered' || o.is_gift)
         .map((o: any) => ({ ...o, amount_due_eur: Number(o.amount_due_eur) || 0 }))
     )
   }, [supabase])
@@ -99,6 +104,10 @@ export function MyOrders({ memberOrders }: MyOrdersProps) {
 
   const statusOf = (o: Order) => {
     if (o.status === 'refunded') return { icon: XCircle, label: 'Cancelado', cls: 'bg-red-50 text-red-700' }
+    if (o.is_gift && o.paid_at) {
+      const done = o.status === 'delivered'
+      return { icon: done ? CheckCircle2 : Gift, label: giftBuyerLabel(o), cls: done ? 'bg-emerald-50 text-emerald-700' : 'bg-pink-50 text-pink-700' }
+    }
     if (o.status === 'delivered') return { icon: CheckCircle2, label: 'Entregue', cls: 'bg-emerald-50 text-emerald-700' }
     if (!o.paid_at) return { icon: Banknote, label: `Por pagar ${formatEur(o.amount_due_eur)}`, cls: 'bg-amber-50 text-amber-700' }
     return { icon: Clock, label: o.is_preorder ? 'Pago · aguarda chegada' : 'Pago · por levantar', cls: 'bg-blue-50 text-blue-700' }
@@ -132,6 +141,11 @@ export function MyOrders({ memberOrders }: MyOrdersProps) {
                 <span className={`mt-1 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-black uppercase ${status.cls}`}>
                   <Icon className="h-3 w-3" /> {status.label}
                 </span>
+                {order.is_gift && !order.paid_at && (
+                  <span className="ml-1.5 inline-flex items-center gap-1 rounded-full bg-pink-50 px-2 py-0.5 text-[10px] font-black uppercase text-pink-700">
+                    <Gift className="h-3 w-3" /> Para oferecer
+                  </span>
+                )}
                 {order.payment_ref && (
                   <span className="ml-2 font-mono text-[11px] font-bold text-stone-500">Ref. {order.payment_ref}</span>
                 )}
