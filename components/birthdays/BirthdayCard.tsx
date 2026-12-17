@@ -41,6 +41,8 @@ export interface BirthdayCardProps {
   section?: string | null
   day: number
   month: string
+  /** No próprio dia a insígnia diz «Hoje», com a data por baixo. */
+  isToday?: boolean
   /** Só quando se escolhe mostrar a idade. */
   age?: number | null
   photo: string
@@ -232,7 +234,7 @@ const nameSize = (name: string, base: number) => {
 }
 
 export const BirthdayCard = forwardRef<HTMLDivElement, BirthdayCardProps>(function BirthdayCard(
-  { format, name, section, day, month, age, photo, logo },
+  { format, name, section, day, month, isToday, age, photo, logo },
   ref,
 ) {
   const { w, h } = BIRTHDAY_SIZES[format]
@@ -251,8 +253,17 @@ export const BirthdayCard = forwardRef<HTMLDivElement, BirthdayCardProps>(functi
       </div>
 
       <Patch size={patch} color={RED} tilt={-9} style={{ left: story ? 40 : 56, top: story ? 890 : 430 }}>
-        <span style={{ fontSize: patch * 0.38, marginTop: -patch * 0.04 }}>{day}</span>
-        <span style={{ fontSize: patch * 0.112, marginTop: patch * 0.01 }}>{month}</span>
+        {isToday ? (
+          <>
+            <span style={{ fontSize: patch * 0.25, letterSpacing: -1, color: YELLOW, marginTop: -patch * 0.02 }}>Hoje!</span>
+            <span style={{ fontSize: patch * 0.092, marginTop: patch * 0.04 }}>{day} {month}</span>
+          </>
+        ) : (
+          <>
+            <span style={{ fontSize: patch * 0.38, marginTop: -patch * 0.04 }}>{day}</span>
+            <span style={{ fontSize: patch * 0.112, marginTop: patch * 0.01 }}>{month}</span>
+          </>
+        )}
       </Patch>
       {cls && (
         <Patch size={patch} color={cls.color} tilt={8} style={{ right: story ? 40 : 56, top: story ? 890 : 430 }}>

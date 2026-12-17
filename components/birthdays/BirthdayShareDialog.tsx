@@ -6,7 +6,7 @@ import { toast } from 'sonner'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
-import { ageAtNextBirthday } from '@/utils/birth-date'
+import { ageAtNextBirthday, isBirthdayToday } from '@/utils/birth-date'
 import { shortDisplayName } from '@/utils/display-name'
 import { BIRTHDAY_SIZES, BirthdayCard, type BirthdayFormat } from './BirthdayCard'
 
@@ -23,11 +23,11 @@ const FORMATS: [BirthdayFormat, string][] = [
   ['story', 'Vertical · estado'],
 ]
 
-const defaultMessage = (firstName: string) =>
+const defaultMessage = (firstName: string, isToday: boolean) =>
   [
     `🎉 Parabéns, ${firstName}! 🎂`,
     '',
-    'O Clube de Desbravadores de Abrantes deseja-te um dia muito feliz. Que Deus te abençoe em mais um ano de vida! 🙏',
+    `${isToday ? 'Hoje é o teu dia! ' : ''}O Clube de Desbravadores de Abrantes deseja-te um dia muito feliz. Que Deus te abençoe em mais um ano de vida! 🙏`,
     '',
     'Maranata! ⛺',
   ].join('\n')
@@ -71,10 +71,11 @@ function ShareBody({ member }: { member: BirthdayMember }) {
   const name = shortDisplayName(member.full_name, 'Desbravador')
   const birth = new Date(member.birth_date)
   const age = ageAtNextBirthday(member.birth_date)
+  const isToday = isBirthdayToday(member.birth_date)
 
   const [format, setFormat] = useState<BirthdayFormat>('square')
   const [showAge, setShowAge] = useState(false)
-  const [message, setMessage] = useState(() => defaultMessage(name.split(' ')[0]))
+  const [message, setMessage] = useState(() => defaultMessage(name.split(' ')[0], isToday))
   const [assets, setAssets] = useState<{ photo: string; logo: string; photoFailed: boolean } | null>(null)
   const [images, setImages] = useState<Record<string, { dataUrl: string; file: File }>>({})
   const [failedKey, setFailedKey] = useState<string | null>(null)
@@ -264,6 +265,7 @@ function ShareBody({ member }: { member: BirthdayMember }) {
             section={member.section}
             day={birth.getUTCDate()}
             month={birth.toLocaleDateString('pt-PT', { month: 'long', timeZone: 'UTC' })}
+            isToday={isToday}
             age={showAge ? age : null}
             photo={assets.photo}
             logo={assets.logo}
