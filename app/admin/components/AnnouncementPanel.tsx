@@ -12,10 +12,11 @@ import { toast } from 'sonner'
 import { useRouter } from 'next/navigation'
 import {
   Megaphone, Users, UserRound, ShieldCheck, BookOpen, Send, Clock, Globe, Trash2, Cake, Sparkles,
-  Search, Check, X, Eye, ChevronDown, ChevronUp,
+  Search, Check, X, Eye, ChevronDown, ChevronUp, Share2,
 } from 'lucide-react'
 import { SECTION_LABELS } from '@/utils/permissions'
 import { ROLE_LABELS, SECTION_DOT } from './member-constants'
+import { BirthdayShareDialog, type BirthdayMember } from '@/components/birthdays/BirthdayShareDialog'
 
 interface AnnouncementPanelProps {
   profile: any
@@ -85,6 +86,7 @@ export function AnnouncementPanel({ profile, members, sentAnnouncements, sentRec
   const [memberSectionFilter, setMemberSectionFilter] = useState('all')
   const [showPreviewList, setShowPreviewList] = useState(false)
   const [sending, setSending] = useState(false)
+  const [birthdayShare, setBirthdayShare] = useState<BirthdayMember | null>(null)
 
   const selectableMembers = members.filter((m) => m.id !== profile.id)
   const memberById = new Map(members.map((m) => [m.id, m]))
@@ -137,11 +139,13 @@ export function AnnouncementPanel({ profile, members, sentAnnouncements, sentRec
     const bDate = new Date(m.birth_date)
     const bMonthDay = `${String(bDate.getUTCMonth() + 1).padStart(2, '0')}-${String(bDate.getUTCDate()).padStart(2, '0')}`
     if (!isCoordenador && m.section !== mySection) return false
-    const alreadySent = sentAnnouncements.some(
-      (a) => a.title === `🎈 Parabéns, ${m.full_name}!` && new Date(a.created_at).toDateString() === today.toDateString()
-    )
-    return bMonthDay === todayMonthDay && !alreadySent
+    return bMonthDay === todayMonthDay
   })
+  // Depois do comunicado a pessoa continua na lista, para ainda se poder partilhar a imagem.
+  const birthdaySent = (m: any) => sentAnnouncements.some(
+    (a) => a.title === `🎈 Parabéns, ${m.full_name}!` && new Date(a.created_at).toDateString() === today.toDateString()
+  )
+  const birthdaysToSend = birthdayMembers.filter((m) => !birthdaySent(m))
 
   const handleSendBirthday = async (list: any[]) => {
     setSending(true)
@@ -200,12 +204,13 @@ export function AnnouncementPanel({ profile, members, sentAnnouncements, sentRec
               {isCoordenador
                 ? 'Os parabéns são enviados para todo o clube.'
                 : `Os parabéns são enviados para a classe ${SECTION_LABELS[mySection]}.`}
+              {' '}Em «Partilhar» tens uma imagem para o WhatsApp.
             </CardDescription>
           </CardHeader>
           <CardContent>
             <div className="flex flex-wrap gap-3">
               {birthdayMembers.map((m) => (
-                <div key={m.id} className="flex items-center gap-3 bg-white p-2 pr-3 rounded-full border border-pink-200 shadow-sm">
+                <div key={m.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 bg-white p-2 pr-3 rounded-3xl border border-pink-200 shadow-sm">
                   <Avatar className="w-8 h-8">
                     <AvatarImage src={m.avatar_url} className="object-cover" />
                     <AvatarFallback className="bg-pink-100 text-pink-600 font-bold text-xs">{(m.full_name ?? '').charAt(0).toUpperCase()}</AvatarFallback>
@@ -214,23 +219,39 @@ export function AnnouncementPanel({ profile, members, sentAnnouncements, sentRec
                     <span className="text-sm font-semibold text-gray-800 leading-tight">{m.full_name}</span>
                     <span className="text-[10px] text-pink-500 font-medium">{SECTION_LABELS[m.section]}</span>
                   </div>
+                  {birthdaySent(m) ? (
+                    <span className="flex items-center gap-1 text-[11px] font-bold text-emerald-700 ml-1">
+                      <Check className="w-3.5 h-3.5" />
+                      Enviado
+                    </span>
+                  ) : (
+                    <Button
+                      size="sm"
+                      className="h-8 px-3 bg-pink-500 hover:bg-pink-600 text-[11px] font-bold rounded-full ml-1"
+                      onClick={() => handleSendBirthday([m])}
+                      disabled={sending}
+                    >
+                      <Sparkles className="w-3 h-3 mr-1" />
+                      Parabéns
+                    </Button>
+                  )}
                   <Button
                     size="sm"
-                    className="h-7 px-3 bg-pink-500 hover:bg-pink-600 text-[11px] font-bold rounded-full ml-1"
-                    onClick={() => handleSendBirthday([m])}
-                    disabled={sending}
+                    variant="outline"
+                    className="h-8 px-3 border-pink-300 text-pink-600 hover:bg-pink-50 text-[11px] font-bold rounded-full"
+                    onClick={() => setBirthdayShare(m)}
                   >
-                    <Sparkles className="w-3 h-3 mr-1" />
-                    Parabéns
+                    <Share2 className="w-3 h-3 mr-1" />
+                    Partilhar
                   </Button>
                 </div>
               ))}
-              {birthdayMembers.length > 1 && (
+              {birthdaysToSend.length > 1 && (
                 <Button
                   size="sm"
                   variant="outline"
                   className="h-10 px-4 border-pink-300 text-pink-600 hover:bg-pink-50 rounded-xl font-bold ml-auto"
-                  onClick={() => handleSendBirthday(birthdayMembers)}
+                  onClick={() => handleSendBirthday(birthdaysToSend)}
                   disabled={sending}
                 >
                   <Cake className="w-4 h-4 mr-2" />
@@ -241,6 +262,8 @@ export function AnnouncementPanel({ profile, members, sentAnnouncements, sentRec
           </CardContent>
         </Card>
       )}
+
+      <BirthdayShareDialog member={birthdayShare} onClose={() => setBirthdayShare(null)} />
 
       {/* ── Novo comunicado ── */}
       <Card className="border-2 border-blue-100">

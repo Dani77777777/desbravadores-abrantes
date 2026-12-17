@@ -9,6 +9,7 @@ import { computeStoreEconomy, formatEur, type GoldRateInfo } from '@/lib/store-e
 import { displayFont } from '@/components/landing/fonts'
 import { isHiddenFromRanking, isTestAccountName } from '@/utils/ranking'
 import { PurchaseMoneyDialog, type MoneyAction } from './cofre/PurchaseMoneyDialog'
+import { BirthdayShareDialog, type BirthdayMember } from '@/components/birthdays/BirthdayShareDialog'
 import {
   SECTION_LABELS, SECTION_SOLID, TZ, attendanceByEvent, averageRate, daysUntil, fmtParts, relativeDayLabel,
   type AttendanceRow,
@@ -16,7 +17,7 @@ import {
 import {
   Users, ShieldCheck, Trophy, Coins, Cake, ChevronRight, CalendarDays, Package, Check, Tag, Wallet, Gauge,
   Layers, Clock, Banknote, AlertTriangle, MessageSquare, ListChecks, ArrowRightLeft, PartyPopper, Activity,
-  CalendarClock, Sparkles, UserPlus, Gift,
+  CalendarClock, Sparkles, UserPlus, Gift, Share2,
 } from 'lucide-react'
 
 const D = displayFont.className
@@ -51,6 +52,7 @@ export function OverviewPanel({
   const [loading, setLoading] = useState<string | null>(null)
   const [now] = useState(() => Date.now())
   const [moneyAction, setMoneyAction] = useState<MoneyAction | null>(null)
+  const [birthdayShare, setBirthdayShare] = useState<BirthdayMember | null>(null)
 
   // ── Membros ────────────────────────────────────────────────────────────────
   const totalMembers = members.length
@@ -401,7 +403,18 @@ export function OverviewPanel({
                         <p className="text-[11px] text-stone-400">{SECTION_LABELS[m.section]} · faz {m.age}</p>
                       </div>
                     </div>
-                    <span className="shrink-0 text-xs font-extrabold text-pink-600">{m.daysUntil === 0 ? 'Hoje! 🎂' : relativeDayLabel(m.daysUntil)}</span>
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <span className="text-xs font-extrabold text-pink-600">{m.daysUntil === 0 ? 'Hoje! 🎂' : relativeDayLabel(m.daysUntil)}</span>
+                      <button
+                        type="button"
+                        onClick={() => setBirthdayShare(m)}
+                        aria-label={`Partilhar os parabéns de ${m.full_name}`}
+                        title="Partilhar no WhatsApp ou redes sociais"
+                        className={`flex h-9 w-9 cursor-pointer items-center justify-center rounded-full transition-colors ${m.daysUntil === 0 ? 'bg-pink-500 text-white hover:bg-pink-600' : 'bg-pink-50 text-pink-600 hover:bg-pink-100'}`}
+                      >
+                        <Share2 className="h-4 w-4" />
+                      </button>
+                    </div>
                   </li>
                 ))}
               </ul>
@@ -630,6 +643,7 @@ export function OverviewPanel({
         </Panel>
       </div>
       )}
+      <BirthdayShareDialog member={birthdayShare} onClose={() => setBirthdayShare(null)} />
       {moneyAction && (
         <PurchaseMoneyDialog
           key={moneyAction.order.id}
