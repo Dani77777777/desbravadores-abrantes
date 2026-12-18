@@ -20,13 +20,15 @@ import { CofrePanel } from './components/cofre/CofrePanel'
 import { QuotasPanel, type QuotasData } from './components/quotas/QuotasPanel'
 import { SeasonsPanel } from './components/SeasonsPanel'
 import { RetrospectivePanel } from './components/RetrospectivePanel'
+import { VanaLocalPanel } from './components/VanaLocalPanel'
+import { listDevices, type DeviceListItem } from '@/lib/app-local/server'
 import { processRankingSeasonReset } from '@/lib/ranking-seasons-server'
 import { processRoleChanges } from '@/lib/role-changes-server'
 import { processQuotaSync } from '@/lib/quotas-server'
 import type { CashMovement, CofreTransfer, HolderBalance } from '@/lib/cofre'
 import type { GiftRecipient } from '@/lib/store-gifts'
 import type { ClubMandate, ClubRoleChange } from '@/lib/cofre-mandates'
-import { Users, ListChecks, Megaphone, MessageSquare, LayoutDashboard, CalendarDays, ShoppingBag, QrCode, Gamepad2, ClipboardList, ScrollText, Wrench, Vault, CalendarClock, Sparkles, Receipt } from 'lucide-react'
+import { Users, ListChecks, Megaphone, MessageSquare, LayoutDashboard, CalendarDays, ShoppingBag, QrCode, Gamepad2, ClipboardList, ScrollText, Wrench, Vault, CalendarClock, Sparkles, Receipt, MonitorSmartphone } from 'lucide-react'
 import { effectiveRole, effectiveLeadershipSection, isHelper, helperLabel } from '@/utils/permissions'
 import { fetchGameSettings, fetchPointCampaigns } from '@/utils/games'
 import { fetchEndlessSettings } from '@/utils/endless'
@@ -249,7 +251,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
   // Auditoria e Loja: só coordenadores REAIS (ajudantes de coordenação não se auditam
   // a si próprios nem mexem em pagamentos, preços e chaves).
   const isRealCoordenador = profile.role === 'coordenador'
-  if (['audit', 'store', 'cofre', 'quotas', 'epocas', 'retrospetiva'].includes(activeTab) && !isRealCoordenador) {
+  if (['audit', 'store', 'cofre', 'quotas', 'epocas', 'retrospetiva', 'vana-local'].includes(activeTab) && !isRealCoordenador) {
     redirect(`/admin?tab=${defaultTab}`)
   }
 
@@ -371,6 +373,9 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
   }
 
   // Disponibilidade dos jogos (aba "Jogos")
+  // App Vana Local: PCs ativados (null = migração supabase-migration-app-local.sql por correr).
+  const appLocalDevices: DeviceListItem[] | null = activeTab === 'vana-local' && isRealCoordenador ? await listDevices() : null
+
   const gameSettings = activeTab === 'games' ? await fetchGameSettings(supabase) : null
   const pointCampaigns = activeTab === 'games' ? await fetchPointCampaigns(supabase) : {}
   const endlessSettings = activeTab === 'games' ? await fetchEndlessSettings(supabase) : {}
@@ -503,6 +508,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
             { id: 'quotas', label: 'Quotas', icon: Receipt, coordOnly: true, realCoordOnly: true, count: quotasPending, countColor: 'orange' },
             { id: 'epocas', label: 'Épocas', icon: CalendarClock, coordOnly: true, realCoordOnly: true, count: 0, countColor: 'blue' },
             { id: 'retrospetiva', label: 'Retrospetiva', icon: Sparkles, coordOnly: true, realCoordOnly: true, count: 0, countColor: 'blue' },
+            { id: 'vana-local', label: 'Vana Local', icon: MonitorSmartphone, coordOnly: true, realCoordOnly: true, count: 0, countColor: 'blue' },
             { id: 'audit', label: 'Auditoria', icon: ScrollText, coordOnly: true, realCoordOnly: true, count: 0, countColor: 'blue' }
           ] as { id: string, label: string, icon: any, coordOnly: boolean, realCoordOnly?: boolean, count: number, countColor: string, href?: string }[])
             .filter(tab => (!tab.coordOnly || isCoordenador) && (!tab.realCoordOnly || isRealCoordenador))
@@ -634,6 +640,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
         {/* Épocas do ranking e retrospetiva (só coordenação real) */}
         {activeTab === 'epocas' && isRealCoordenador && <SeasonsPanel />}
         {activeTab === 'retrospetiva' && isRealCoordenador && <RetrospectivePanel />}
+        {activeTab === 'vana-local' && isRealCoordenador && <VanaLocalPanel devices={appLocalDevices} />}
 
         {/* Audit tab */}
         {activeTab === 'audit' && isRealCoordenador && (

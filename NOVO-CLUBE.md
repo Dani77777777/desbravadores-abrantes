@@ -50,6 +50,7 @@ Trocar "Desbravadores (de) Abrantes", "DBV Abrantes" e "Abrantes" pelo nome do c
 | Relatório e Excel do Cofre (título, autor e nome do ficheiro) | `app/admin/cofre/relatorio/page.tsx` (71), `app/admin/cofre/exportar/route.ts` (39, 45, 152) |
 | Imagens de partilha e projetores dos jogos | `components/vana-camp/VanaCampVictoryCard.tsx` (144), `components/vana-coro/WinnersShare.tsx` (421), `components/vana-quest/PodiumShareCard.tsx` (181), `components/vana-words/ProjectorView.tsx` (551), `components/vana-words/WinnersShareCard.tsx` (166) |
 | Emails dos convites (remetente e texto) | `lib/email.ts` (`CLUB_NAME`, linha 13) |
+| App Vana Local (nome, id e logo do clube no pacote oficial) | `lib/app-local/club.ts` e `public/app-local/clubes.json` (acrescentar o clube novo à lista do site de Abrantes, que é a que a app traz) |
 | Notificações push (título por omissão) | `public/sw.js` (2, 19) |
 | App instalável (PWA) | `public/manifest.json` (`name`, `short_name`, `description`) |
 | Modelos de email do Supabase | `supabase/templates/email-change.html` e `magic-link.html` (22, 28, 41/50) |
@@ -172,6 +173,7 @@ grep -rniE "abrantes|Europe/Lisbon" app components lib utils public supabase/fun
 | `GMAIL_USER`, `GMAIL_APP_PASSWORD` | Gmail do clube novo (palavra-passe de aplicação, com verificação em 2 passos) |
 | `VANACORO_AI_API_KEY` | opcional, chave do Groq (ou outra API compatível com OpenAI) para o VanaCoro |
 | `PERGUNTAS_IP_SALT` | opcional, texto aleatório |
+| `APP_LOCAL_SIGNING_KEY` | opcional, só para a app Vana Local: uma chave **nova** gerada com `node scripts/generate-app-local-key.mjs` |
 
 3. Se houver domínio próprio, ligá-lo na Vercel e atualizar `NEXT_PUBLIC_SITE_URL` e as URLs do Supabase (ponto 4.1).
 

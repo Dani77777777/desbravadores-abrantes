@@ -9,11 +9,11 @@
 -- Realtime e os dados iniciais dos jogos.
 --
 -- É o estado final de todas as migrações supabase-*.sql e supabase/migrations/*
--- do repositório (até 2026-12-17, incluindo as quotas, as contribuições, as inscrições, as campanhas de pontos em fila, os eventos ligados à Juventude Adventista e as compras para oferecer), aplicadas por ordem cronológica. Não inclui
+-- do repositório (até 2026-12-18, incluindo as quotas, as contribuições, as inscrições, as campanhas de pontos em fila, os eventos ligados à Juventude Adventista, as compras para oferecer e os PCs da app Vana Local), aplicadas por ordem cronológica. Não inclui
 -- os ficheiros supabase-teste-*.sql (dados de teste do VanaCoro).
 --
--- Conteúdo: 7 enums · 112 tabelas · 5 vistas · 209 funções · 35 triggers
---           76 índices · 186 políticas RLS (+ 9 no storage) · 2 triggers de perfil em auth.users
+-- Conteúdo: 7 enums · 114 tabelas · 5 vistas · 209 funções · 35 triggers
+--           76 índices · 188 políticas RLS (+ 9 no storage) · 2 triggers de perfil em auth.users
 --           459 linhas de dados iniciais (definições, packs, versículos, perguntas)
 --
 -- COMO CORRER
@@ -70,6 +70,8 @@
 --       club_screens, trip_plans
 --   Centro de Jogos:
 --       game_settings, game_point_campaigns, game_plays
+--   App Vana Local (PCs ativados para o modo Oficial, só coordenação real):
+--       app_local_devices, app_local_activation_codes
 --   Registo de erros do cliente (ecrãs de erro):
 --       client_error_logs
 --   VANTUR:
@@ -22853,6 +22855,66 @@ GRANT EXECUTE ON FUNCTION public.cofre_store_summary(date, date) TO authenticate
 GRANT EXECUTE ON FUNCTION public.process_purchase(uuid, numeric, text, integer, boolean, boolean) TO anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.cancel_my_purchase(uuid, uuid) TO anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.get_guest_purchases(uuid[]) TO anon, authenticated, service_role;
+
+
+--
+-- Vana Local: PCs ativados para o modo Oficial (supabase-migration-app-local.sql, 2026-12-18):
+-- um coordenador confirma o código curto da app; a app descarrega o pacote oficial
+-- assinado com pedidos assinados pela chave do PC. Só a coordenação real lê.
+--
+
+-- 1. PCs ativados ------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS public.app_local_devices (
+  id            uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  name          text NOT NULL CHECK (char_length(name) BETWEEN 1 AND 60),
+  public_key    text NOT NULL UNIQUE,                 -- Ed25519, 32 bytes em base64
+  activated_by  uuid REFERENCES public.profiles(id) ON DELETE SET NULL,
+  created_at    timestamptz NOT NULL DEFAULT now(),
+  last_sync_at  timestamptz,
+  expires_at    timestamptz NOT NULL,                 -- renovada a cada pacote (30 dias)
+  revoked_at    timestamptz,
+  revoked_by    uuid REFERENCES public.profiles(id) ON DELETE SET NULL,
+  app_version   text
+);
+
+COMMENT ON TABLE public.app_local_devices IS 'Vana Local: PCs ativados por um coordenador para o modo Oficial. Revogado = não renova nem envia.';
+
+-- 2. Códigos de ativação (como o login das smart TVs) -----------------------
+CREATE TABLE IF NOT EXISTS public.app_local_activation_codes (
+  code               text PRIMARY KEY CHECK (code ~ '^[A-Z0-9]{6}$'),  -- sem o hífen
+  device_public_key  text NOT NULL,
+  device_name        text NOT NULL CHECK (char_length(device_name) BETWEEN 1 AND 60),
+  app_version        text,
+  status             text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected', 'expired')),
+  device_id          uuid REFERENCES public.app_local_devices(id) ON DELETE CASCADE,
+  approved_by        uuid REFERENCES public.profiles(id) ON DELETE SET NULL,
+  created_at         timestamptz NOT NULL DEFAULT now(),
+  expires_at         timestamptz NOT NULL               -- 10 minutos
+);
+
+CREATE INDEX IF NOT EXISTS app_local_activation_codes_pending_idx
+  ON public.app_local_activation_codes(expires_at) WHERE status = 'pending';
+
+COMMENT ON TABLE public.app_local_activation_codes IS 'Vana Local: códigos curtos (10 min) que um coordenador confirma em /app-local/ativar.';
+
+-- 3. RLS: só leitura, só coordenação real. Escrita só pela service role -----
+ALTER TABLE public.app_local_devices ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.app_local_activation_codes ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Vana Local: coordenação real lê os PCs" ON public.app_local_devices;
+CREATE POLICY "Vana Local: coordenação real lê os PCs" ON public.app_local_devices
+  FOR SELECT USING (public.get_my_real_role() = 'coordenador');
+
+DROP POLICY IF EXISTS "Vana Local: coordenação real lê os códigos" ON public.app_local_activation_codes;
+CREATE POLICY "Vana Local: coordenação real lê os códigos" ON public.app_local_activation_codes
+  FOR SELECT USING (public.get_my_real_role() = 'coordenador');
+
+REVOKE ALL ON public.app_local_devices FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON public.app_local_activation_codes FROM PUBLIC, anon, authenticated;
+GRANT SELECT ON public.app_local_devices TO authenticated;
+GRANT SELECT ON public.app_local_activation_codes TO authenticated;
+GRANT ALL ON public.app_local_devices TO service_role;
+GRANT ALL ON public.app_local_activation_codes TO service_role;
 
 -- ===========================================================================
 -- 2. AUTH: perfil criado no registo

@@ -106,6 +106,10 @@ export async function updateSession(request: NextRequest) {
     !request.nextUrl.pathname.startsWith('/presenca') &&
     // Convite para uma família: a rota manda para o login com o regresso ao perfil
     !request.nextUrl.pathname.startsWith('/familia/') &&
+    // App Vana Local: a API valida a assinatura do PC (sem sessão), a página de
+    // ativação manda para o login com o regresso ao código, e clubes.json é público.
+    !request.nextUrl.pathname.startsWith('/api/app-local/') &&
+    !request.nextUrl.pathname.startsWith('/app-local/') &&
     !request.nextUrl.pathname.includes('/present') &&
     request.nextUrl.pathname !== '/jogos'
   ) {
