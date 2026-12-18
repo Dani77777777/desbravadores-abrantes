@@ -23,7 +23,8 @@ const tables: Record<string, Row[]> = {
   game_settings: [{ game_id: 'vana-camp', enabled: false, allowed_roles: [], hidden: false }],
   ranking_season_settings: [{ id: 1, current_year: 2026, season_started_at: '2026-01-01T00:00:00Z', next_reset_at: '2027-01-01T00:00:00Z' }],
 }
-const UNIQUE: Record<string, string[]> = { app_local_devices: ['id', 'public_key'], app_local_activation_codes: ['code'] }
+const UNIQUE: Record<string, string[]> = { app_local_devices: ['id', 'public_key'], app_local_activation_codes: ['code'], app_local_batches: ['id'] }
+tables.app_local_batches = []
 let seq = 0
 
 class Query {
@@ -71,7 +72,20 @@ class Query {
   }
 }
 
-mock.module('@/utils/supabase/service', () => ({ createServiceClient: () => ({ from: (t: string) => new Query(t) }) }))
+const rpcCalls: { fn: string; args: Record<string, unknown> }[] = []
+mock.module('@/utils/supabase/service', () => ({
+  createServiceClient: () => ({
+    from: (t: string) => new Query(t),
+    // A função SQL app_local_apply_vana_quest: aqui só regista o lote (o SQL é testado no PGlite).
+    rpc: async (fn: string, args: Record<string, unknown>) => {
+      rpcCalls.push({ fn, args })
+      const b = (args.p as { batch: { id: string } }).batch
+      if (tables.app_local_batches.some((x) => x.id === b.id)) return { data: 'already', error: null }
+      tables.app_local_batches.push({ id: b.id, status: 'applied' })
+      return { data: 'applied', error: null }
+    },
+  }),
+}))
 mock.module('@/lib/app-local/thumbnails', () => ({
   thumbnailDataUrl: async (url: string | null) => (url ? 'data:image/webp;base64,AAAA' : null),
   mapLimit: async <T, R>(items: T[], _n: number, fn: (x: T) => Promise<R>) => Promise.all(items.map(fn)),
@@ -167,5 +181,78 @@ describe('Vana Local: ativação e pacote', () => {
     const res = await s.requestActivationCode({ chavePublica: pcPub, nomeDispositivo: 'PC' }, 'https://site')
     if ('error' in res) throw new Error(res.error)
     expect(await s.approveActivation(res.codigo, 'PC', COORD)).toMatchObject({ status: 409 })
+  })
+})
+
+describe('Vana Local: resultados dos jogos sem internet (fase 3)', () => {
+  const QUEST = 'aaaaaaaa-0000-4000-8000-000000000001'
+  const Q1 = 'bbbbbbbb-0000-4000-8000-000000000001'
+  const ANA = 'd0000000-0000-0000-0000-000000000002'
+  const P1 = 'cccccccc-0000-4000-8000-000000000001'
+  let deviceId = ''
+
+  function lote(id: string, over: Record<string, unknown> = {}) {
+    return {
+      local_session_id: id, game_id: 'vana-quest', played_at: '2026-12-18T20:00:00Z', content_ids: [QUEST],
+      participants: [{ local_id: P1, user_id: ANA, guest_name: null, rewards_recipient_id: null, rewards_skipped: false, total_points: 99999 }],
+      actions: [{ participant_id: P1, question_id: Q1, chosen_option: 'A', elapsed_ms: 2000, created_at: '2026-12-18T20:00:02Z' }],
+      ...over,
+    }
+  }
+  function send(l: unknown, key = pc2.privateKey, appVersion = '0.2.0') {
+    const dados = JSON.stringify({ tipo: 'resultados', dispositivoId: deviceId, appVersion, lote: l })
+    return { dados, assinatura: sign(null, Buffer.from(dados), key).toString('base64') }
+  }
+  const pc2 = generateKeyPairSync('ed25519')
+
+  test('preparar: um PC novo ativado e uma quest no site', async () => {
+    const s = await import('./server')
+    const pub = Buffer.from((pc2.publicKey.export({ format: 'jwk' }) as { x: string }).x, 'base64url').toString('base64')
+    const res = await s.requestActivationCode({ chavePublica: pub, nomeDispositivo: 'PC 2' }, 'https://site')
+    if ('error' in res) throw new Error(res.error)
+    const ok = await s.approveActivation(res.codigo, 'PC 2', COORD)
+    if ('error' in ok) throw new Error(ok.error)
+    deviceId = ok.deviceId
+    tables.vana_quest_questions.push({ id: Q1, vana_quest_id: QUEST, correct_option: 'A', time_seconds: 20, points_multiplier: 1, question_order: 0 })
+  })
+
+  test('lote assinado: o servidor recalcula (ignora os totais da app) e aplica; repetir não duplica', async () => {
+    const { handleResultsRequest } = await import('./results')
+    const { calcPoints } = await import('@/utils/vana-quest')
+    const id = 'eeeeeeee-0000-4000-8000-000000000001'
+    expect(await handleResultsRequest(send(lote(id)))).toEqual({ estado: 'aplicado' })
+    const call = rpcCalls.at(-1)!
+    const p = call.args.p as { points: { target_user_id: string; amount_gold: number }[]; participants: { total_points: number }[]; session: { host_id: string } }
+    expect(call.fn).toBe('app_local_apply_vana_quest')
+    expect(p.participants[0].total_points).toBe(calcPoints(20, 2000, 1, 1).finalPoints) // não os 99999 da app
+    expect(p.points[0].target_user_id).toBe(ANA)
+    expect(p.session.host_id).toBe(COORD)
+    expect(await handleResultsRequest(send(lote(id)))).toEqual({ estado: 'ja-aplicado' })
+    expect(await handleResultsRequest(send(lote(id)))).toEqual({ estado: 'ja-aplicado' })
+  })
+
+  test('lote alterado ou de outro PC é recusado; app antiga tem de atualizar', async () => {
+    const { handleResultsRequest } = await import('./results')
+    const req = send(lote('eeeeeeee-0000-4000-8000-000000000002'))
+    expect(await handleResultsRequest({ ...req, dados: req.dados.replace('"A"', '"B"') })).toMatchObject({ status: 401 })
+    expect(await handleResultsRequest(send(lote('eeeeeeee-0000-4000-8000-000000000002'), generateKeyPairSync('ed25519').privateKey))).toMatchObject({ status: 401 })
+    expect(await handleResultsRequest(send(lote('eeeeeeee-0000-4000-8000-000000000002'), pc2.privateKey, '0.1.0'))).toMatchObject({ status: 426 })
+  })
+
+  test('lote que não bate certo fica rejeitado com o motivo (e repetir dá o mesmo motivo)', async () => {
+    const { handleResultsRequest } = await import('./results')
+    const id = 'eeeeeeee-0000-4000-8000-000000000003'
+    const bad = lote(id, { participants: [{ local_id: P1, user_id: 'd0000000-0000-0000-0000-000000000099', guest_name: null, rewards_recipient_id: null, rewards_skipped: false }] })
+    const r1 = await handleResultsRequest(send(bad))
+    expect(r1).toMatchObject({ status: 422, estado: 'rejeitado', error: 'Há um jogador que não é membro do clube.' })
+    expect(tables.app_local_batches.find((b) => b.id === id)).toMatchObject({ status: 'rejected', reason: 'Há um jogador que não é membro do clube.' })
+    expect(await handleResultsRequest(send(bad))).toMatchObject({ status: 422, error: 'Há um jogador que não é membro do clube.' })
+  })
+
+  test('PC revogado não envia pontos', async () => {
+    const s = await import('./server')
+    const { handleResultsRequest } = await import('./results')
+    await s.revokeDevice(deviceId, COORD)
+    expect(await handleResultsRequest(send(lote('eeeeeeee-0000-4000-8000-000000000004')))).toMatchObject({ status: 403 })
   })
 })

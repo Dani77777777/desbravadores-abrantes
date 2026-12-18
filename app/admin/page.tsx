@@ -22,6 +22,7 @@ import { SeasonsPanel } from './components/SeasonsPanel'
 import { RetrospectivePanel } from './components/RetrospectivePanel'
 import { VanaLocalPanel } from './components/VanaLocalPanel'
 import { listDevices, type DeviceListItem } from '@/lib/app-local/server'
+import { listAssignableMembers, listRejectedBatches, listUnassigned } from '@/lib/app-local/results'
 import { processRankingSeasonReset } from '@/lib/ranking-seasons-server'
 import { processRoleChanges } from '@/lib/role-changes-server'
 import { processQuotaSync } from '@/lib/quotas-server'
@@ -375,6 +376,9 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
   // Disponibilidade dos jogos (aba "Jogos")
   // App Vana Local: PCs ativados (null = migração supabase-migration-app-local.sql por correr).
   const appLocalDevices: DeviceListItem[] | null = activeTab === 'vana-local' && isRealCoordenador ? await listDevices() : null
+  const [appLocalUnassigned, appLocalRejected, appLocalMembers] = activeTab === 'vana-local' && isRealCoordenador
+    ? await Promise.all([listUnassigned(), listRejectedBatches(), listAssignableMembers()])
+    : [null, null, []]
 
   const gameSettings = activeTab === 'games' ? await fetchGameSettings(supabase) : null
   const pointCampaigns = activeTab === 'games' ? await fetchPointCampaigns(supabase) : {}
@@ -640,7 +644,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
         {/* Épocas do ranking e retrospetiva (só coordenação real) */}
         {activeTab === 'epocas' && isRealCoordenador && <SeasonsPanel />}
         {activeTab === 'retrospetiva' && isRealCoordenador && <RetrospectivePanel />}
-        {activeTab === 'vana-local' && isRealCoordenador && <VanaLocalPanel devices={appLocalDevices} />}
+        {activeTab === 'vana-local' && isRealCoordenador && <VanaLocalPanel devices={appLocalDevices} unassigned={appLocalUnassigned} rejected={appLocalRejected} members={appLocalMembers} />}
 
         {/* Audit tab */}
         {activeTab === 'audit' && isRealCoordenador && (

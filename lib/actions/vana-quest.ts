@@ -4,7 +4,8 @@ import { createClient } from '@/utils/supabase/server'
 import { createServiceClient } from '@/utils/supabase/service'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { revalidatePath } from 'next/cache'
-import { calcPoints, calcSessionRewards, introDurationMs, QUEST_INTRO_MS } from '@/utils/vana-quest'
+import { calcPoints, introDurationMs, QUEST_INTRO_MS } from '@/utils/vana-quest'
+import { vanaQuestAwards } from '@/utils/vana-quest-awards'
 import { gameUnavailableError } from '@/utils/game-access'
 import { generatePin } from '@/utils/pin'
 import { normalizeVanaQuestThemeId } from '@/components/vana-quest/themes'
@@ -764,28 +765,10 @@ export async function awardSessionPoints(sessionId: string): Promise<{ ok: boole
 
   if (!participants) return { ok: true }
 
-  // O melhor jogador define a escala: se ultrapassar o limite, todos os
-  // prémios são reduzidos na mesma proporção (fica com exatamente o máximo).
-  const topPoints = Math.max(0, ...participants.map((p) => Number(p.total_points) || 0))
-
-  for (const p of participants) {
-    const totalPoints = Number(p.total_points) || 0
-    if (totalPoints <= 0) continue
-
-    const targetUserId = p.is_guest ? p.rewards_recipient_id : p.user_id
-    if (!targetUserId) continue
-
-    const { gold, xp } = calcSessionRewards(totalPoints, topPoints)
-
-    if (gold > 0 || xp > 0) {
-      await service.from('points_log').insert({
-        target_user_id: targetUserId,
-        awarded_by_user_id: user.id,
-        amount_xp: xp,
-        amount_gold: gold,
-        description: `VanaQuest — ${totalPoints.toFixed(3)} pts${p.is_guest ? ` (doado por ${p.display_name})` : ''}`,
-      })
-    }
+  // Quem recebe quanto (com o teto por sessão) — a mesma função serve a app Vana Local.
+  // Os convidados que não decidiram não recebem nada (como sempre).
+  for (const row of vanaQuestAwards(participants).rows) {
+    await service.from('points_log').insert({ ...row, awarded_by_user_id: user.id })
   }
 
   // Marcar sessão como já atribuída

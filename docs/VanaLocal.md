@@ -5,10 +5,9 @@ dos jogos ao vivo na rede local, sem internet. Esta página descreve a parte do 
 (a "Parte A" da especificação). A app em si está documentada no repositório dela.
 
 > ## Estado
-> **Fase 2 (modo Oficial, sem pontos):** feita na branch `feature/VanaLocal`.
-> **Fase 3 (pontos offline):** por fazer — lotes de resultados assinados, recálculo no
-> servidor, "Por atribuir" e "Lotes rejeitados". **Fase 5:** versículos, packs e banco de
-> palavras no pacote. **Fase 6:** revisão do conteúdo da comunidade.
+> **Fase 2 (modo Oficial)** e **Fase 3 (pontos offline, VanaQuest)**: feitas na branch
+> `feature/VanaLocal`. **Fases 4–5:** os outros jogos (pacote e recálculo de cada um).
+> **Fase 6:** revisão do conteúdo da comunidade.
 
 ## Regras
 - A app **nunca** pede nem guarda a palavra-passe da conta do coordenador.
@@ -45,8 +44,30 @@ dos jogos ao vivo na rede local, sem internet. Esta página descreve a parte do 
 | `epoca` | `ranking_season_settings` |
 | `ativacao` | o PC, quem o ativou e a nova data de expiração |
 
+## Pontos dos jogos sem internet (fase 3)
+- `POST /api/app-local/resultados` com `{ dados, assinatura }`, em que `dados` =
+  `{ tipo: 'resultados', dispositivoId, appVersion, lote }` assinado pela chave do PC.
+  Sem verificação de hora (o lote pode ter dias); repetir não faz mal.
+- Respostas: `{ estado: 'aplicado' }`, `{ estado: 'ja-aplicado' }` (a app limpa a fila),
+  422 `{ estado: 'rejeitado', erro }`, 401/403 (PC desconhecido, revogado ou expirado), 426 (app antiga).
+- O lote traz quem jogou (membro `user_id` ou convidado `guest_name` + destinatário/recusa) e
+  as respostas (opção, tempo). **O site recalcula tudo** (`utils/app-local-vana-quest.ts`, com
+  as regras do jogo ao vivo e o teto por sessão); os totais da app não contam.
+- Validações: membros do clube, sem repetidos, respostas só a perguntas da quest e uma por
+  pergunta, data não futura. Se falhar, fica em **Lotes rejeitados** com o motivo.
+- `app_local_apply_vana_quest()` faz tudo numa transação: lote, sessão (`source = 'local'`,
+  hora do jogo), participantes, respostas, `points_log` e "por atribuir".
+- **Data e época:** o `points_log` fica com a hora do jogo; se a época dessa data já fechou
+  (antes de `ranking_season_start()`), fica com a hora atual e a descrição diz
+  "jogado a dd/mm/aaaa". Nunca se mexe numa época fechada.
+- Prémios: `utils/vana-quest-awards.ts`, a mesma função que o botão "Atribuir XP e Gold" do site usa.
+- **Por atribuir:** convidados que não decidiram; a Gestão sugere o membro de nome mais
+  parecido e permite **Atribuir a…** ou **Descartar** (`app_local_assign_unassigned()`).
+
 ## Ficheiros
 - `supabase-migration-app-local.sql` — `app_local_devices`, `app_local_activation_codes`
+- `supabase-migration-app-local-resultados.sql` — lotes, por atribuir, `source` nas sessões, funções SQL
+- `utils/app-local-vana-quest.ts`, `utils/vana-quest-awards.ts` (com testes) · `lib/app-local/results.ts`
 - `utils/app-local.ts` (regras puras, com testes) · `types/app-local.ts`
 - `lib/app-local/` — `signing.ts`, `server.ts`, `thumbnails.ts`, `club.ts` (com testes)
 - `app/api/app-local/*` · `app/app-local/ativar/page.tsx` · `components/app-local/ActivateDeviceForm.tsx`
@@ -54,7 +75,7 @@ dos jogos ao vivo na rede local, sem internet. Esta página descreve a parte do 
 - `scripts/generate-app-local-key.mjs` · `public/app-local/clubes.json`
 
 ## Para pôr a funcionar
-1. Correr `supabase-migration-app-local.sql` no SQL Editor do Supabase.
+1. Correr `supabase-migration-app-local.sql` e depois `supabase-migration-app-local-resultados.sql` no SQL Editor do Supabase.
 2. `node scripts/generate-app-local-key.mjs` e pôr `APP_LOCAL_SIGNING_KEY` no `.env.local` e na Vercel.
    **Não trocar a chave depois**: os PCs ativados exigem sempre a mesma.
 3. Deploy.

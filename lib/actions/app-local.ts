@@ -5,6 +5,7 @@
 import { revalidatePath } from 'next/cache'
 import { createClient } from '@/utils/supabase/server'
 import { approveActivation, rejectActivation, revokeDevice } from '@/lib/app-local/server'
+import { assignUnassigned, discardUnassigned } from '@/lib/app-local/results'
 
 async function requireRealCoordinator(): Promise<string> {
   const supabase = await createClient()
@@ -32,6 +33,22 @@ export async function rejectAppLocalActivation(code: string): Promise<{ ok: bool
 export async function revokeAppLocalDevice(deviceId: string): Promise<{ ok: boolean; error?: string }> {
   const coordinatorId = await requireRealCoordinator()
   const res = await revokeDevice(deviceId, coordinatorId)
+  if ('error' in res) return { ok: false, error: res.error }
+  revalidatePath('/admin')
+  return { ok: true }
+}
+
+export async function assignAppLocalPoints(id: string, userId: string): Promise<{ ok: boolean; error?: string }> {
+  const coordinatorId = await requireRealCoordinator()
+  const res = await assignUnassigned(id, userId, coordinatorId)
+  if ('error' in res) return { ok: false, error: res.error }
+  revalidatePath('/admin')
+  return { ok: true }
+}
+
+export async function discardAppLocalPoints(id: string): Promise<{ ok: boolean; error?: string }> {
+  const coordinatorId = await requireRealCoordinator()
+  const res = await discardUnassigned(id, coordinatorId)
   if ('error' in res) return { ok: false, error: res.error }
   revalidatePath('/admin')
   return { ok: true }

@@ -115,7 +115,7 @@ Plataforma *mobile-first* de gamificação e gestão do **Clube de Desbravadores
 | Cofre | coordenador real | quem tem dinheiro do clube, despesas, entradas (outra, donativo, juros), mudar tipo, estornos, relatório e Excel |
 | Quotas | coordenador real | separadores **Quotas** (mensais ou anuais), **Contribuições** (por evento) e **Inscrições** (eventos pagos): confirmar "Já paguei", registar pagamentos, perdoar e isentar |
 | Auditoria | coordenador real | auditoria de pontos, corrigir ou apagar movimentos e reset de fim de época |
-| Vana Local | coordenador real | PCs com a app Vana Local ativada para o modo Oficial: versão, último contacto, expiração e **Revogar** |
+| Vana Local | coordenador real | PCs com a app Vana Local ativada (versão, último contacto, expiração, **Revogar**); pontos de convidados **por atribuir** (com sugestão de membro); **lotes rejeitados** e o motivo |
 
 Cada jogo tem também uma página de gestão (`/admin/<jogo>`) para bancos de perguntas, versículos, palavras, packs e relatórios por sessão.
 
@@ -169,7 +169,7 @@ Todas abrem uma **janela de projetor** controlada pelo PC (sem base de dados, po
 Se um ecrã de jogo falhar, aparece um **ecrã de recuperação** (`GameErrorScreen`, com `app/global-error.tsx` como última rede) em vez de uma página em branco, e o erro fica em `client_error_logs` (enviado por `POST /api/client-error`; só a coordenação real o lê, no Table Editor do Supabase).
 
 ### App Vana Local (jogos ao vivo sem internet)
-A app [vana-local](https://github.com/Dani77777777/vana-local) (Windows) transforma um PC no anfitrião dos jogos ao vivo na rede local, sem internet. No modo **Oficial**, um coordenador ativa o PC uma vez: a app mostra um código curto, o coordenador confirma-o em `/app-local/ativar` e a app descarrega o **pacote oficial assinado** (membros com miniaturas, quests do VanaQuest, definições dos jogos e época) por `POST /api/app-local/pacote`. Os pedidos da app vão assinados pela chave do PC; a ativação dura 30 dias sem net e renova-se a cada descarga. A app nunca recebe a palavra-passe da conta. Ver `docs/VanaLocal.md`.
+A app [vana-local](https://github.com/Dani77777777/vana-local) (Windows) transforma um PC no anfitrião dos jogos ao vivo na rede local, sem internet. No modo **Oficial**, um coordenador ativa o PC uma vez: a app mostra um código curto, o coordenador confirma-o em `/app-local/ativar` e a app descarrega o **pacote oficial assinado** (membros com miniaturas, quests do VanaQuest, definições dos jogos e época) por `POST /api/app-local/pacote`. Os jogos oficiais feitos sem net chegam por `POST /api/app-local/resultados`: o site recalcula tudo a partir das respostas, recria a sessão (`source = 'local'`) e dá os pontos com a data do jogo, uma só vez por lote. Os pedidos da app vão assinados pela chave do PC; a ativação dura 30 dias sem net e renova-se a cada descarga. A app nunca recebe a palavra-passe da conta. Ver `docs/VanaLocal.md`.
 
 ### Ao vivo (projetor + telemóveis)
 Todos têm controlo do anfitrião, ecrã de projetor e ecrã de jogador; entra-se por PIN ou código/QR. Os pontos são atribuídos no fim pelo anfitrião; os convidados escolhem um desbravador para receber os seus pontos.
@@ -414,6 +414,7 @@ Não há ferramenta de migrações: cada `supabase-*.sql` na raiz é corrido à 
 56. `-modo-infinito`
 57. `-store-gifts`
 58. `-app-local`
+59. `-app-local-resultados`
 
 (`-x` = `supabase-migration-x.sql`.)
 </details>
