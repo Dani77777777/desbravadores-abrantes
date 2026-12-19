@@ -107,6 +107,21 @@ function musicTargetVolume(): number {
 }
 
 /**
+ * O play() só resolve quando a faixa começa mesmo a tocar. Se entretanto a fase
+ * mudou (ou o ecrã montou outra vez), esta faixa já não é a atual: pára-a em vez de lhe subir
+ * o volume — antes o fadeTo cancelava o fade-out do stopMusic e a faixa ficava a tocar em loop.
+ */
+function fadeInIfCurrent(audio: HTMLAudioElement, ms: number) {
+  if (currentMusic?.audio === audio) {
+    fadeTo(audio, musicTargetVolume(), ms)
+    return
+  }
+  clearFade(audio)
+  audio.pause()
+  audio.src = ''
+}
+
+/**
  * Primeiro gesto do utilizador: ecrã inteiro + música da fase atual.
  * Tem de correr dentro do handler do clique/tecla/toque.
  */
@@ -118,7 +133,7 @@ function unlockAudio() {
   const m = currentMusic
   if (m && m.audio.paused) {
     m.audio.play()
-      .then(() => fadeTo(m.audio, musicTargetVolume(), 800))
+      .then(() => fadeInIfCurrent(m.audio, 800))
       .catch(() => {})
   }
 }
@@ -147,7 +162,7 @@ function playMusic(key: MusicKey | null) {
   // Antes do primeiro clique fica só preparada; o unlockAudio() põe-na a tocar.
   if (!audioUnlocked) return
   audio.play()
-    .then(() => fadeTo(audio, musicTargetVolume(), 1200))
+    .then(() => fadeInIfCurrent(audio, 1200))
     .catch(() => {})
 }
 
