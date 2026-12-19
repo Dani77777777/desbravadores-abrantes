@@ -81,7 +81,7 @@ Substituir em `public/images/` mantendo **os mesmos nomes de ficheiro** (assim n
 | :--- | :--- |
 | `Logo Desbravadores.png` | logo do site, Navbar, login, Ecrã do Clube, QR impressos, carregamento (só se o clube usar outro logo) |
 | `desbravadores todos 2.jpg` | foto do grupo na landing e no login |
-| `perfil.jpg` | ícone da app instalada (`public/manifest.json`) e outros sítios |
+| `perfil.jpg` | ícone da app instalada (`public/manifest.json`), logo do clube nos jogos oficiais da app Vana Local (`lib/app-local/club.ts`) e outros sítios |
 | `desbravadores todos.jpeg`, `desbravadores.png`, `public/icon.png` | não são usados pelo código; podem ser apagados ou trocados |
 | `vanatrilha-anuncio*.png` | anúncios do VanaTrilha para as redes (opcional) |
 
