@@ -8,6 +8,7 @@
 import { createServiceClient } from '@/utils/supabase/service'
 import { APP_LOCAL_MIN_APP_VERSION, compareVersions, isPackMember, sanitizeAppVersion } from '@/utils/app-local'
 import { recomputeVanaQuestBatch, suggestMember, type Member, type VanaQuestBatch } from '@/utils/app-local-vana-quest'
+import { recomputeVanaCampBatch, type VanaCampBatch } from '@/utils/app-local-vana-camp'
 import { verifyDeviceSignature } from './signing'
 
 type Fail = { error: string; status: number; estado?: 'rejeitado' }
@@ -57,9 +58,40 @@ export async function handleResultsRequest(body: unknown, nowMs = Date.now()): P
     return { error: reason, status: 422, estado: 'rejeitado' }
   }
 
-  if (lote.game_id !== 'vana-quest') return reject('Este jogo ainda não envia pontos para o site.')
+  if (lote.game_id !== 'vana-quest' && lote.game_id !== 'vana-camp') return reject('Este jogo ainda não envia pontos para o site.')
   // A sessão fica em nome de quem ativou o PC (o "anfitrião" no histórico e no points_log).
   if (!device.activated_by) return reject('O coordenador que ativou este PC já não existe. Ativa o PC outra vez.')
+
+  type P = { id: string; full_name: string | null; role: string | null }
+  const toMembers = (rows: P[] | null) => new Map(((rows ?? []) as P[]).filter(isPackMember).map((p) => [p.id, { id: p.id, full_name: p.full_name ?? '' } as Member]))
+
+  if (lote.game_id === 'vana-camp') {
+    // VanaCamp: só membros. O site volta a jogar o jogo antes de dar pontos.
+    const camp = lote as unknown as VanaCampBatch
+    const campIds = [...new Set(
+      (camp.actions?.[0]?.players ?? []).map((p) => p.user_id).filter((x): x is string => typeof x === 'string' && UUID.test(x)),
+    )]
+    const { data: campProfiles } = campIds.length ? await db.from('profiles').select('id, full_name, role').in('id', campIds) : { data: [] }
+    const rc = recomputeVanaCampBatch(camp, toMembers(campProfiles as P[] | null), nowMs)
+    if (!rc.ok) return reject(rc.reason)
+    const { data: appliedCamp, error: campError } = await db.rpc('app_local_apply_vana_camp', {
+      p: {
+        batch: { id: lote.local_session_id, device_id: device.id, played_at: lote.played_at, payload: lote, signature: b.assinatura },
+        session: { ...rc.data.session, host_id: device.activated_by },
+        players: rc.data.players,
+        night_actions: rc.data.night_actions,
+        votes: rc.data.votes,
+        events: rc.data.events,
+        points: rc.data.points,
+      },
+    })
+    if (campError) {
+      console.error('Vana Local: erro a aplicar lote do VanaCamp', campError)
+      return { error: 'Não foi possível guardar os pontos. Tenta mais tarde.', status: 500 }
+    }
+    return { estado: appliedCamp === 'already' ? 'ja-aplicado' : 'aplicado' }
+  }
+
   const questId = Array.isArray(lote.content_ids) ? lote.content_ids[0] : null
   if (typeof questId !== 'string' || !UUID.test(questId)) return reject('Quest inválida.')
 
@@ -73,8 +105,6 @@ export async function handleResultsRequest(body: unknown, nowMs = Date.now()): P
     // Para sugerir membros aos convidados sem destinatário
     db.from('profiles').select('id, full_name, role').in('role', ['desbravador', 'dirigente', 'coordenador']),
   ])
-  type P = { id: string; full_name: string | null; role: string | null }
-  const toMembers = (rows: P[] | null) => new Map(((rows ?? []) as P[]).filter(isPackMember).map((p) => [p.id, { id: p.id, full_name: p.full_name ?? '' } as Member]))
   const players = toMembers(profiles as P[] | null)
   const allMembers = toMembers(packProfiles as P[] | null)
 

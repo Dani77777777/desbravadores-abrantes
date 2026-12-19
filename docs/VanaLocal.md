@@ -5,8 +5,8 @@ dos jogos ao vivo na rede local, sem internet. Esta página descreve a parte do 
 (a "Parte A" da especificação). A app em si está documentada no repositório dela.
 
 > ## Estado
-> **Fase 2 (modo Oficial)** e **Fase 3 (pontos offline, VanaQuest)**: feitas na branch
-> `feature/VanaLocal`. **Fases 4–5:** os outros jogos (pacote e recálculo de cada um).
+> **Fase 2 (modo Oficial)**, **Fase 3 (pontos offline, VanaQuest)** e **Fase 4 (VanaCamp)**:
+> feitas na branch `feature/VanaLocal`. **Fase 5:** VanaEspada, VanaSketch e VanaWords.
 > **Fase 6:** revisão do conteúdo da comunidade.
 
 ## Regras
@@ -64,10 +64,26 @@ dos jogos ao vivo na rede local, sem internet. Esta página descreve a parte do 
 - **Por atribuir:** convidados que não decidiram; a Gestão sugere o membro de nome mais
   parecido e permite **Atribuir a…** ou **Descartar** (`app_local_assign_unassigned()`).
 
+### VanaCamp (fase 4)
+- Só membros (como no site): o lote traz os jogadores com o papel, as ações de cada noite e
+  os votos. Sessões de teste e bots são rejeitados (não dão XP/Gold).
+- **O site volta a jogar o jogo** (`utils/app-local-vana-camp.ts`): noite a noite
+  (`resolveNight`) e voto a voto (`tallyVotes` com o desempate do Diretor), com as regras do
+  jogo ao vivo — papéis válidos, só age quem está em jogo e tem o papel certo, profecias com o
+  resultado verdadeiro, o Conselheiro não protege a mesma pessoa duas noites, eleição do
+  Diretor a bater com os votos. Tem de chegar ao **mesmo vencedor**, no mesmo dia e com as
+  mesmas pessoas em jogo; senão o lote é rejeitado.
+- Os eventos (morte, salvamento, contagem, vitória) são refeitos pelo site, não os da app.
+- Prémios: `utils/vana-camp-awards.ts`, a mesma função do botão "Atribuir XP e Gold".
+- `app_local_apply_vana_camp()` grava tudo numa transação: lote, sessão (`source = 'local'`,
+  código `local-<id>`, prémios dados), jogadores, noites, votos, eventos e `points_log`.
+
 ## Ficheiros
 - `supabase-migration-app-local.sql` — `app_local_devices`, `app_local_activation_codes`
 - `supabase-migration-app-local-resultados.sql` — lotes, por atribuir, `source` nas sessões, funções SQL
+- `supabase-migration-app-local-vana-camp.sql` — `app_local_apply_vana_camp()`
 - `utils/app-local-vana-quest.ts`, `utils/vana-quest-awards.ts` (com testes) · `lib/app-local/results.ts`
+- `utils/app-local-vana-camp.ts`, `utils/vana-camp-awards.ts` (com testes)
 - `utils/app-local.ts` (regras puras, com testes) · `types/app-local.ts`
 - `lib/app-local/` — `signing.ts`, `server.ts`, `thumbnails.ts`, `club.ts` (com testes)
 - `app/api/app-local/*` · `app/app-local/ativar/page.tsx` · `components/app-local/ActivateDeviceForm.tsx`
@@ -75,7 +91,8 @@ dos jogos ao vivo na rede local, sem internet. Esta página descreve a parte do 
 - `scripts/generate-app-local-key.mjs` · `public/app-local/clubes.json`
 
 ## Para pôr a funcionar
-1. Correr `supabase-migration-app-local.sql` e depois `supabase-migration-app-local-resultados.sql` no SQL Editor do Supabase.
+1. Correr `supabase-migration-app-local.sql`, depois `supabase-migration-app-local-resultados.sql` e depois
+   `supabase-migration-app-local-vana-camp.sql` no SQL Editor do Supabase.
 2. `node scripts/generate-app-local-key.mjs` e pôr `APP_LOCAL_SIGNING_KEY` no `.env.local` e na Vercel.
    **Não trocar a chave depois**: os PCs ativados exigem sempre a mesma.
 3. Deploy.
