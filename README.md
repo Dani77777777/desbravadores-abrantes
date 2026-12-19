@@ -418,6 +418,7 @@ Não há ferramenta de migrações: cada `supabase-*.sql` na raiz é corrido à 
 60. `-app-local-vana-camp`
 61. `-app-local-vana-espada`
 62. `-app-local-vana-words`
+63. `-app-local-contas`
 
 (`-x` = `supabase-migration-x.sql`.)
 </details>

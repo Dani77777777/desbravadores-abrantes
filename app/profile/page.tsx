@@ -2,6 +2,7 @@ import { createClient } from '@/utils/supabase/server'
 import { redirect } from 'next/navigation'
 import ProfileSettings from './ProfileSettings'
 import { getMyClubFamily } from '@/lib/actions/club-families'
+import { listMyAppLocalPcs } from '@/lib/app-local/accounts'
 
 export default async function ProfilePage({ searchParams }: { searchParams: Promise<{ familia?: string }> }) {
   const supabase = await createClient()
@@ -59,11 +60,13 @@ export default async function ProfilePage({ searchParams }: { searchParams: Prom
     .select('station')
     .eq('user_id', user.id)
 
-  const [clubFamily, params, { data: receivedGifts }] = await Promise.all([
+  const [clubFamily, params, { data: receivedGifts }, appLocalPcs] = await Promise.all([
     getMyClubFamily(),
     searchParams,
     // Ofertas da Loja já entregues a este membro (supabase-migration-store-gifts.sql).
     supabase.rpc('get_my_received_gifts'),
+    // PCs com a app Vana Local ligados à conta (supabase-migration-app-local-contas.sql).
+    listMyAppLocalPcs(user.id, profile.role === 'coordenador'),
   ])
 
   return <ProfileSettings 
@@ -72,6 +75,7 @@ export default async function ProfilePage({ searchParams }: { searchParams: Prom
     userEmail={user.email || ''} 
     purchases={purchases || []}
     receivedGifts={receivedGifts || []}
+    appLocalPcs={appLocalPcs || []}
     vanaTrilhaStations={new Set((trilhaProgress || []).map((r) => r.station)).size}
     clubFamily={clubFamily}
     familyCode={params?.familia || ''}

@@ -106,12 +106,30 @@ dos jogos ao vivo na rede local, sem internet. Esta página descreve a parte do 
   `local-<id>`, prémios dados), jogadores, grelha, turnos e `points_log`. A app não manda a hora de cada
   palavra: o site reparte-as entre o início e o fim do jogo.
 
+## Contas ligadas a um PC
+Qualquer membro pode ligar a conta à app num PC (Comunidade ou Oficial), para a app saber quem é.
+Não dá acesso ao modo Oficial nem a pontos.
+1. A app gera um par de chaves Ed25519 só para isto e chama `POST /api/app-local/conta/pedir`
+   (`{ chavePublica, nomeDispositivo, appVersion }` → `{ codigo, expiraEm, urlLigacao }`).
+2. O membro abre `/app-local/ligar?codigo=`, inicia sessão e carrega em **Ligar a minha conta**.
+   Só **coordenadores, dirigentes e desbravadores investidos** (sem contas fantasma); os outros
+   veem a frase de `appLocalLinkRefusal()`.
+3. A app pergunta `GET /api/app-local/conta/estado?codigo=` até `{ estado: 'approved', ligacaoId }`.
+4. Depois, pedidos assinados com `dispositivoId = ligacaoId`: `POST /api/app-local/conta/quem`
+   (tipo `conta` → `{ nome, cargo }`; 403 se foi desligada ou a conta perdeu a investidura) e
+   `POST /api/app-local/conta/desligar` (tipo `conta-desligar`).
+5. No **perfil** aparecem os PCs ligados (com **Desligar**) e, para a coordenação, os PCs que ativou
+   no modo Oficial (com **Revogar**).
+
 ## Ficheiros
 - `supabase-migration-app-local.sql` — `app_local_devices`, `app_local_activation_codes`
 - `supabase-migration-app-local-resultados.sql` — lotes, por atribuir, `source` nas sessões, funções SQL
 - `supabase-migration-app-local-vana-camp.sql` — `app_local_apply_vana_camp()`
 - `supabase-migration-app-local-vana-espada.sql` — `app_local_apply_vana_espada()`
 - `supabase-migration-app-local-vana-words.sql` — `app_local_apply_vana_words()`
+- `supabase-migration-app-local-contas.sql` — `app_local_account_links`, `app_local_link_codes`
+- `lib/app-local/accounts.ts` · `lib/actions/app-local-account.ts` · `app/app-local/ligar/page.tsx` ·
+  `components/app-local/LinkAccountForm.tsx` · `app/profile/AppLocalPcs.tsx`
 - `utils/app-local-vana-quest.ts`, `utils/vana-quest-awards.ts` (com testes) · `lib/app-local/results.ts`
 - `utils/app-local-vana-camp.ts`, `utils/vana-camp-awards.ts` (com testes)
 - `utils/app-local-vana-espada.ts`, `utils/vana-espada-awards.ts` (com testes)
@@ -125,7 +143,7 @@ dos jogos ao vivo na rede local, sem internet. Esta página descreve a parte do 
 ## Para pôr a funcionar
 1. Correr `supabase-migration-app-local.sql`, depois `supabase-migration-app-local-resultados.sql` e depois
    `supabase-migration-app-local-vana-camp.sql`, `supabase-migration-app-local-vana-espada.sql` e
-   `supabase-migration-app-local-vana-words.sql` no SQL Editor do Supabase.
+   `supabase-migration-app-local-vana-words.sql` e `supabase-migration-app-local-contas.sql` no SQL Editor do Supabase.
 2. `node scripts/generate-app-local-key.mjs` e pôr `APP_LOCAL_SIGNING_KEY` no `.env.local` e na Vercel.
    **Não trocar a chave depois**: os PCs ativados exigem sempre a mesma.
 3. Deploy.

@@ -110,6 +110,20 @@ export function activationExpiry(nowMs: number): string {
   return new Date(nowMs + APP_LOCAL_ACTIVATION_DAYS * 24 * 60 * 60 * 1000).toISOString()
 }
 
+// ── Contas ligadas a um PC ───────────────────────────────────────────
+
+/**
+ * Quem pode ligar a conta a um PC com a app Vana Local: coordenadores e dirigentes,
+ * e desbravadores já investidos (para não haver contas fantasma ligadas à app).
+ * Devolve null se pode, ou a frase a mostrar se não pode.
+ */
+export function appLocalLinkRefusal(p: { role: string | null; is_invested: boolean | null } | null): string | null {
+  if (!p) return 'Completa primeiro o teu perfil no site.'
+  if (p.role === 'coordenador' || p.role === 'dirigente') return null
+  if (p.role === 'desbravador') return p.is_invested ? null : 'Para ligares a tua conta à app Vana Local tens de ser um desbravador investido.'
+  return 'Esta conta não pode ser ligada à app Vana Local.'
+}
+
 // ── Pacote oficial ───────────────────────────────────────────────────
 
 /**

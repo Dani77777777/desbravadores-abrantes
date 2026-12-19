@@ -72,7 +72,8 @@
 --       game_settings, game_point_campaigns, game_plays
 --   App Vana Local (modo Oficial e pontos sem internet, só coordenação real):
 --       app_local_devices, app_local_activation_codes, app_local_batches,
---       app_local_unassigned; colunas source / local_device_id nas sessões dos jogos ao vivo
+--       app_local_unassigned; colunas source / local_device_id nas sessões dos jogos ao vivo;
+--       app_local_account_links, app_local_link_codes (contas ligadas a um PC: cada membro lê as suas)
 --   Registo de erros do cliente (ecrãs de erro):
 --       client_error_logs
 --   VANTUR:
@@ -22916,6 +22917,62 @@ GRANT SELECT ON public.app_local_devices TO authenticated;
 GRANT SELECT ON public.app_local_activation_codes TO authenticated;
 GRANT ALL ON public.app_local_devices TO service_role;
 GRANT ALL ON public.app_local_activation_codes TO service_role;
+
+
+--
+-- Vana Local: contas ligadas a um PC (supabase-migration-app-local-contas.sql, 2026-12-19):
+-- o próprio membro confirma o código curto da app em /app-local/ligar. Só coordenação,
+-- dirigentes e desbravadores investidos. Não dá modo Oficial nem pontos.
+--
+
+-- 1. PCs ligados a uma conta -------------------------------------------------
+CREATE TABLE IF NOT EXISTS public.app_local_account_links (
+  id            uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id       uuid NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+  device_name   text NOT NULL CHECK (char_length(device_name) BETWEEN 1 AND 60),
+  public_key    text NOT NULL UNIQUE,                 -- Ed25519, 32 bytes em base64
+  app_version   text,
+  created_at    timestamptz NOT NULL DEFAULT now(),
+  last_seen_at  timestamptz,
+  revoked_at    timestamptz
+);
+
+CREATE INDEX IF NOT EXISTS app_local_account_links_user_idx
+  ON public.app_local_account_links(user_id) WHERE revoked_at IS NULL;
+
+COMMENT ON TABLE public.app_local_account_links IS 'Vana Local: PCs onde um membro ligou a conta (só identifica; não dá modo Oficial nem pontos).';
+
+-- 2. Códigos de ligação (10 minutos) -----------------------------------------
+CREATE TABLE IF NOT EXISTS public.app_local_link_codes (
+  code               text PRIMARY KEY CHECK (code ~ '^[A-Z0-9]{6}$'),  -- sem o hífen
+  device_public_key  text NOT NULL,
+  device_name        text NOT NULL CHECK (char_length(device_name) BETWEEN 1 AND 60),
+  app_version        text,
+  status             text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected', 'expired')),
+  link_id            uuid REFERENCES public.app_local_account_links(id) ON DELETE CASCADE,
+  user_id            uuid REFERENCES public.profiles(id) ON DELETE CASCADE,
+  created_at         timestamptz NOT NULL DEFAULT now(),
+  expires_at         timestamptz NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS app_local_link_codes_pending_idx
+  ON public.app_local_link_codes(expires_at) WHERE status = 'pending';
+
+COMMENT ON TABLE public.app_local_link_codes IS 'Vana Local: códigos curtos (10 min) que o membro confirma em /app-local/ligar.';
+
+-- 3. RLS ----------------------------------------------------------------------
+ALTER TABLE public.app_local_account_links ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.app_local_link_codes ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Vana Local: cada membro lê as suas ligações" ON public.app_local_account_links;
+CREATE POLICY "Vana Local: cada membro lê as suas ligações" ON public.app_local_account_links
+  FOR SELECT USING (user_id = auth.uid());
+
+REVOKE ALL ON public.app_local_account_links FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON public.app_local_link_codes FROM PUBLIC, anon, authenticated;
+GRANT SELECT ON public.app_local_account_links TO authenticated;
+GRANT ALL ON public.app_local_account_links TO service_role;
+GRANT ALL ON public.app_local_link_codes TO service_role;
 
 
 --

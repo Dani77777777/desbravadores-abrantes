@@ -29,7 +29,7 @@ const tables: Record<string, Row[]> = {
   game_settings: [{ game_id: 'vana-camp', enabled: false, allowed_roles: [], hidden: false }],
   ranking_season_settings: [{ id: 1, current_year: 2026, season_started_at: '2026-01-01T00:00:00Z', next_reset_at: '2027-01-01T00:00:00Z' }],
 }
-const UNIQUE: Record<string, string[]> = { app_local_devices: ['id', 'public_key'], app_local_activation_codes: ['code'], app_local_batches: ['id'] }
+const UNIQUE: Record<string, string[]> = { app_local_devices: ['id', 'public_key'], app_local_activation_codes: ['code'], app_local_batches: ['id'], app_local_account_links: ['id', 'public_key'], app_local_link_codes: ['code'] }
 tables.app_local_batches = []
 let seq = 0
 
@@ -337,5 +337,89 @@ describe('Vana Local: resultados dos jogos sem internet (fase 3)', () => {
     const { handleResultsRequest } = await import('./results')
     await s.revokeDevice(deviceId, COORD)
     expect(await handleResultsRequest(send(lote('eeeeeeee-0000-4000-8000-000000000004')))).toMatchObject({ status: 403 })
+  })
+})
+
+describe('Vana Local: contas ligadas a um PC', () => {
+  const ANA = 'd0000000-0000-0000-0000-000000000002' // desbravadora NÃO investida
+  const TIAGO = 'd0000000-0000-0000-0000-000000000009'
+  const RUI = 'd0000000-0000-0000-0000-000000000004' // dirigente
+  const k = generateKeyPairSync('ed25519')
+  const kPub = Buffer.from((k.publicKey.export({ format: 'jwk' }) as { x: string }).x, 'base64url').toString('base64')
+  const req = (tipo: string, linkId: string, key = k.privateKey) => {
+    const dados = JSON.stringify({ tipo, dispositivoId: linkId, emitidoEm: new Date().toISOString() })
+    return { dados, assinatura: sign(null, Buffer.from(dados), key).toString('base64') }
+  }
+  let codigo = ''
+  let linkId = ''
+
+  test('pedir código; desbravador não investido não pode ligar', async () => {
+    tables.profiles.push({ id: TIAGO, full_name: 'Tiago Investido', avatar_url: null, role: 'desbravador', is_invested: true })
+    const a = await import('./accounts')
+    expect('error' in (await a.requestLinkCode({ chavePublica: 'x', nomeDispositivo: 'PC' }, 'https://site'))).toBe(true)
+    const r = await a.requestLinkCode({ chavePublica: kPub, nomeDispositivo: 'PC da sala', appVersion: '0.5.0' }, 'https://site')
+    if ('error' in r) throw new Error(r.error)
+    codigo = r.codigo
+    expect(r.urlLigacao).toBe(`https://site/app-local/ligar?codigo=${codigo}`)
+    expect(await a.getLinkState(codigo)).toMatchObject({ estado: 'pending' })
+    const refused = await a.approveLink(codigo, ANA)
+    expect(refused).toMatchObject({ status: 403 })
+    expect('error' in refused && refused.error).toContain('investido')
+    expect(await a.getLinkState(codigo)).toMatchObject({ estado: 'pending' })
+  })
+
+  test('desbravador investido liga; a app recebe o id e identifica-se assinada', async () => {
+    const a = await import('./accounts')
+    const ok = await a.approveLink(codigo, TIAGO)
+    if ('error' in ok) throw new Error(ok.error)
+    linkId = ok.linkId
+    expect(await a.getLinkState(codigo)).toEqual({ estado: 'approved', ligacaoId: linkId })
+    expect(await a.approveLink(codigo, TIAGO)).toMatchObject({ status: 409 })
+    expect(await a.handleWhoAmI(req('conta', linkId))).toEqual({ nome: 'Tiago Investido', cargo: 'desbravador' })
+    // Outra chave, ou o tipo errado, não serve.
+    expect(await a.handleWhoAmI(req('conta', linkId, generateKeyPairSync('ed25519').privateKey))).toMatchObject({ status: 401 })
+    expect(await a.handleWhoAmI(req('pacote', linkId))).toMatchObject({ status: 400 })
+  })
+
+  test('o perfil lista o PC (e, ao coordenador, os PCs do modo Oficial que ativou)', async () => {
+    const a = await import('./accounts')
+    const mine = await a.listMyAppLocalPcs(TIAGO, false)
+    expect(mine).toHaveLength(1)
+    expect(mine?.[0]).toMatchObject({ id: linkId, kind: 'conta', name: 'PC da sala' })
+    expect(await a.listMyAppLocalPcs(RUI, false)).toEqual([])
+    // Os PCs dos testes de cima já foram revogados: um ativo e um revogado (que não aparece).
+    tables.app_local_devices.push({ id: 'aaaaaaaa-0000-4000-8000-000000000001', name: 'PC do salão', activated_by: COORD, created_at: '2026-12-01T00:00:00Z', last_sync_at: null, revoked_at: null, app_version: '0.5.0' })
+    const coord = await a.listMyAppLocalPcs(COORD, true)
+    expect(coord?.map((p) => p.name)).toEqual(['PC do salão'])
+    expect(coord?.every((p) => p.kind === 'oficial')).toBe(true)
+  })
+
+  test('só o dono desliga; desligado = a app recebe 403', async () => {
+    const a = await import('./accounts')
+    expect(await a.unlinkMyPc(linkId, RUI)).toMatchObject({ status: 404 })
+    expect(await a.unlinkMyPc(linkId, TIAGO)).toEqual({ ok: true })
+    expect(await a.handleWhoAmI(req('conta', linkId))).toMatchObject({ status: 403 })
+    expect(await a.listMyAppLocalPcs(TIAGO, false)).toEqual([])
+  })
+
+  test('a app desliga-se sozinha; quem perde a investidura deixa de estar ligado', async () => {
+    const a = await import('./accounts')
+    const r = await a.requestLinkCode({ chavePublica: Buffer.alloc(32, 7).toString('base64'), nomeDispositivo: 'Portátil' }, 'https://site')
+    if ('error' in r) throw new Error(r.error)
+    // A mesma chave pública outra vez é recusada (a app gera uma nova em cada ligação).
+    const again = await a.requestLinkCode({ chavePublica: kPub, nomeDispositivo: 'PC' }, 'https://site')
+    if ('error' in again) throw new Error(again.error)
+    expect(await a.approveLink(again.codigo, TIAGO)).toMatchObject({ status: 409 })
+
+    const k2 = generateKeyPairSync('ed25519')
+    const k2Pub = Buffer.from((k2.publicKey.export({ format: 'jwk' }) as { x: string }).x, 'base64url').toString('base64')
+    const r2 = await a.requestLinkCode({ chavePublica: k2Pub, nomeDispositivo: 'Portátil' }, 'https://site')
+    if ('error' in r2) throw new Error(r2.error)
+    const ok = await a.approveLink(r2.codigo, TIAGO)
+    if ('error' in ok) throw new Error(ok.error)
+    tables.profiles.find((p) => p.id === TIAGO)!.is_invested = false
+    expect(await a.handleWhoAmI(req('conta', ok.linkId, k2.privateKey))).toMatchObject({ status: 403 })
+    expect(await a.handleUnlinkFromApp(req('conta-desligar', ok.linkId, k2.privateKey))).toEqual({ ok: true })
+    expect(tables.app_local_account_links.find((l) => l.id === ok.linkId)?.revoked_at).toBeTruthy()
   })
 })
