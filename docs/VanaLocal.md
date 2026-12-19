@@ -5,8 +5,8 @@ dos jogos ao vivo na rede local, sem internet. Esta página descreve a parte do 
 (a "Parte A" da especificação). A app em si está documentada no repositório dela.
 
 > ## Estado
-> **Fase 2 (modo Oficial)**, **Fase 3 (pontos offline, VanaQuest)** e **Fase 4 (VanaCamp)**:
-> feitas na branch `feature/VanaLocal`. **Fase 5:** VanaEspada, VanaSketch e VanaWords.
+> **Fase 2 (modo Oficial)**, **Fase 3 (pontos offline, VanaQuest)**, **Fase 4 (VanaCamp)** e o
+> **VanaEspada** da fase 5: feitos na branch `feature/VanaLocal`. A seguir: VanaSketch e VanaWords.
 > **Fase 6:** revisão do conteúdo da comunidade.
 
 ## Regras
@@ -78,12 +78,26 @@ dos jogos ao vivo na rede local, sem internet. Esta página descreve a parte do 
 - `app_local_apply_vana_camp()` grava tudo numa transação: lote, sessão (`source = 'local'`,
   código `local-<id>`, prémios dados), jogadores, noites, votos, eventos e `points_log`.
 
+### VanaEspada (fase 5)
+- O pacote leva os versículos **ativos com excerto** (`conteudo['vana-espada']`).
+- O lote traz as rondas (versículo + tempo) e cada palpite com o tempo, nunca pontos nem a
+  referência certa. O site recalcula (`utils/app-local-vana-espada.ts`) com o `scoreLocate` do
+  jogo ao vivo e os versículos da BD; valida membros, convidados e destinatários (como o
+  VanaQuest), rondas 0..n-1 com tempo de 20 s a 2 min, um palpite por jogador e ronda, e
+  palpites que existem na Bíblia. Versículo apagado no site → lote rejeitado.
+- Prémios: `utils/vana-espada-awards.ts`, a mesma função do botão "Atribuir XP e Gold" (teto
+  individual). Convidados sem decisão → "Por atribuir".
+- `app_local_apply_vana_espada()` grava tudo numa transação: lote, sessão (`source = 'local'`,
+  PIN `local`, prémios dados), rondas, jogadores, palpites, `points_log` e por atribuir.
+
 ## Ficheiros
 - `supabase-migration-app-local.sql` — `app_local_devices`, `app_local_activation_codes`
 - `supabase-migration-app-local-resultados.sql` — lotes, por atribuir, `source` nas sessões, funções SQL
 - `supabase-migration-app-local-vana-camp.sql` — `app_local_apply_vana_camp()`
+- `supabase-migration-app-local-vana-espada.sql` — `app_local_apply_vana_espada()`
 - `utils/app-local-vana-quest.ts`, `utils/vana-quest-awards.ts` (com testes) · `lib/app-local/results.ts`
 - `utils/app-local-vana-camp.ts`, `utils/vana-camp-awards.ts` (com testes)
+- `utils/app-local-vana-espada.ts`, `utils/vana-espada-awards.ts` (com testes)
 - `utils/app-local.ts` (regras puras, com testes) · `types/app-local.ts`
 - `lib/app-local/` — `signing.ts`, `server.ts`, `thumbnails.ts`, `club.ts` (com testes)
 - `app/api/app-local/*` · `app/app-local/ativar/page.tsx` · `components/app-local/ActivateDeviceForm.tsx`
@@ -92,7 +106,7 @@ dos jogos ao vivo na rede local, sem internet. Esta página descreve a parte do 
 
 ## Para pôr a funcionar
 1. Correr `supabase-migration-app-local.sql`, depois `supabase-migration-app-local-resultados.sql` e depois
-   `supabase-migration-app-local-vana-camp.sql` no SQL Editor do Supabase.
+   `supabase-migration-app-local-vana-camp.sql` e `supabase-migration-app-local-vana-espada.sql` no SQL Editor do Supabase.
 2. `node scripts/generate-app-local-key.mjs` e pôr `APP_LOCAL_SIGNING_KEY` no `.env.local` e na Vercel.
    **Não trocar a chave depois**: os PCs ativados exigem sempre a mesma.
 3. Deploy.

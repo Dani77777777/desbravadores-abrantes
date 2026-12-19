@@ -25,7 +25,7 @@ import {
 import { parseSignedRequest, signedEnvelope, verifyDeviceSignature } from './signing'
 import { mapLimit, thumbnailDataUrl } from './thumbnails'
 import { APP_LOCAL_CLUB } from './club'
-import type { AppLocalActivationCode, AppLocalActivationState, PacoteOficial, PacoteQuest, PedidoPacote } from '@/types/app-local'
+import type { AppLocalActivationCode, AppLocalActivationState, PacoteOficial, PacoteQuest, PacoteVerse, PedidoPacote } from '@/types/app-local'
 
 type Fail = { error: string; status: number }
 
@@ -254,7 +254,7 @@ export async function handlePackageRequest(body: unknown, siteUrl: string): Prom
 async function buildPackage(device: AppLocalDeviceRow, siteUrl: string, nowMs: number): Promise<PacoteOficial> {
   const db = createServiceClient()
 
-  const [profilesRes, questsRes, settings, season, coordinatorRes, logoDataUrl] = await Promise.all([
+  const [profilesRes, questsRes, settings, season, coordinatorRes, logoDataUrl, versesRes] = await Promise.all([
     db.from('profiles').select('id, full_name, avatar_url, role').in('role', ['desbravador', 'dirigente', 'coordenador']).order('full_name'),
     db
       .from('vana_quests')
@@ -266,6 +266,8 @@ async function buildPackage(device: AppLocalDeviceRow, siteUrl: string, nowMs: n
       ? db.from('profiles').select('full_name').eq('id', device.activated_by).maybeSingle()
       : Promise.resolve({ data: null }),
     thumbnailDataUrl(`${siteUrl}${encodeURI(APP_LOCAL_CLUB.logoPath)}`, 256, 'contain'),
+    // VanaEspada: o banco de versículos (Gestão → VanaEspada)
+    db.from('vanaespada_verses').select('id, book_id, chapter, verse_start, verse_end, excerpt, translation, difficulty').eq('active', true),
   ])
 
   type ProfileRow = { id: string; full_name: string | null; avatar_url: string | null; role: string | null }
@@ -281,6 +283,14 @@ async function buildPackage(device: AppLocalDeviceRow, siteUrl: string, nowMs: n
     }))
     .filter((q) => q.questions.length > 0)
 
+  // Só os versículos com excerto servem no "Onde Está?" (como no createQuickSession do site).
+  const verses: PacoteVerse[] = ((versesRes.data ?? []) as (Omit<PacoteVerse, 'excerpt'> & { excerpt: string | null })[])
+    .filter((v) => (v.excerpt ?? '').trim().length > 0)
+    .map((v) => ({
+      id: v.id, book_id: v.book_id, chapter: v.chapter, verse_start: v.verse_start, verse_end: v.verse_end,
+      excerpt: v.excerpt as string, translation: v.translation ?? null, difficulty: v.difficulty,
+    }))
+
   const jogosAtivos = APP_LOCAL_GAMES.filter((g) => settings[g]?.enabled !== false) as AppLocalGame[]
   const definicoes = Object.fromEntries(APP_LOCAL_GAMES.map((g) => [g, settings[g] ?? null]))
 
@@ -291,7 +301,7 @@ async function buildPackage(device: AppLocalDeviceRow, siteUrl: string, nowMs: n
     membros: members.map((m, i) => ({ id: m.id, nome: m.full_name ?? '', avatarDataUrl: avatars[i] })),
     jogosAtivos,
     definicoes,
-    conteudo: { 'vana-quest': quests, 'vana-espada': [], 'vana-sketch': [], 'vana-words': [] },
+    conteudo: { 'vana-quest': quests, 'vana-espada': verses, 'vana-sketch': [], 'vana-words': [] },
     epoca: { inicio: season?.season_started_at ?? null, proximoReset: season?.next_reset_at ?? null },
     ativacao: {
       dispositivoId: device.id,

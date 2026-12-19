@@ -20,6 +20,11 @@ const tables: Record<string, Row[]> = {
     { id: 'p2', vana_quest_id: 'q1', question_text: 'B?', option_a: 'a', option_b: 'b', option_c: 'c', option_d: 'd', correct_option: 'B', explanation: null, time_seconds: 20, points_multiplier: 1, question_order: 1 },
     { id: 'p1', vana_quest_id: 'q1', question_text: 'A?', option_a: 'a', option_b: 'b', option_c: 'c', option_d: 'd', correct_option: 'A', explanation: null, time_seconds: 20, points_multiplier: 2, question_order: 0 },
   ],
+  vanaespada_verses: [
+    { id: 'v1', book_id: 43, chapter: 3, verse_start: 16, verse_end: 16, excerpt: 'Porque Deus amou o mundo…', translation: 'Almeida', difficulty: 'easy', active: true },
+    { id: 'v2', book_id: 1, chapter: 1, verse_start: 1, verse_end: 1, excerpt: '  ', translation: null, difficulty: 'easy', active: true },
+    { id: 'v3', book_id: 19, chapter: 23, verse_start: 1, verse_end: 1, excerpt: 'O Senhor é o meu pastor', translation: 'Almeida', difficulty: 'medium', active: false },
+  ],
   game_settings: [{ game_id: 'vana-camp', enabled: false, allowed_roles: [], hidden: false }],
   ranking_season_settings: [{ id: 1, current_year: 2026, season_started_at: '2026-01-01T00:00:00Z', next_reset_at: '2027-01-01T00:00:00Z' }],
 }
@@ -144,6 +149,8 @@ describe('Vana Local: ativação e pacote', () => {
     expect(p.membros.find((m: { nome: string }) => m.nome === 'Ana Costa').avatarDataUrl).toContain('data:image/webp')
     expect(p.conteudo['vana-quest']).toHaveLength(1) // a quest vazia não vai
     expect(p.conteudo['vana-quest'][0].questions.map((q: { id: string }) => q.id)).toEqual(['p1', 'p2'])
+    // VanaEspada: só versículos ativos e com excerto
+    expect(p.conteudo['vana-espada']).toEqual([{ id: 'v1', book_id: 43, chapter: 3, verse_start: 16, verse_end: 16, excerpt: 'Porque Deus amou o mundo…', translation: 'Almeida', difficulty: 'easy' }])
     expect(p.jogosAtivos).not.toContain('vana-camp') // desligado em Gestão → Jogos
     expect(p.jogosAtivos).toContain('vana-quest')
     expect(p.epoca).toEqual({ inicio: '2026-01-01T00:00:00Z', proximoReset: '2027-01-01T00:00:00Z' })
@@ -247,6 +254,43 @@ describe('Vana Local: resultados dos jogos sem internet (fase 3)', () => {
     expect(r1).toMatchObject({ status: 422, estado: 'rejeitado', error: 'Há um jogador que não é membro do clube.' })
     expect(tables.app_local_batches.find((b) => b.id === id)).toMatchObject({ status: 'rejected', reason: 'Há um jogador que não é membro do clube.' })
     expect(await handleResultsRequest(send(bad))).toMatchObject({ status: 422, error: 'Há um jogador que não é membro do clube.' })
+  })
+
+  test('VanaEspada: o servidor recalcula com os versículos da BD; o convidado doa a um membro', async () => {
+    const { handleResultsRequest } = await import('./results')
+    const { scoreLocate } = await import('@/utils/vana-espada')
+    const VERSE = 'aaaaaaaa-0000-4000-8000-0000000000e1'
+    tables.vanaespada_verses.push({ id: VERSE, book_id: 43, chapter: 3, verse_start: 16, verse_end: 16, excerpt: 'Porque Deus amou o mundo…', translation: 'Almeida', difficulty: 'easy', active: true })
+    const RUI = 'd0000000-0000-0000-0000-000000000004'
+    const GUEST = 'cccccccc-0000-4000-8000-0000000000e2'
+    const id = 'eeeeeeee-0000-4000-8000-0000000000e1'
+    const esp = {
+      local_session_id: id, game_id: 'vana-espada', played_at: '2026-12-19T10:00:00Z', content_ids: [VERSE],
+      participants: [
+        { local_id: P1, user_id: ANA, guest_name: null, rewards_recipient_id: null, rewards_skipped: false },
+        { local_id: GUEST, user_id: null, guest_name: 'Visita', rewards_recipient_id: RUI, rewards_skipped: false },
+      ],
+      actions: [{
+        rounds: [{ round_index: 0, verse_id: VERSE, time_seconds: 30 }],
+        answers: [
+          // a app podia mentir na referência: aqui só vai o palpite, a resposta certa vem da BD
+          { participant_id: P1, round_index: 0, guess_book: 43, guess_chapter: 3, guess_verse: 16, elapsed_ms: 4000, created_at: '2026-12-19T10:00:06Z', points: 99999 },
+          { participant_id: GUEST, round_index: 0, guess_book: 43, guess_chapter: null, guess_verse: null, elapsed_ms: 8000, created_at: '2026-12-19T10:00:10Z' },
+        ],
+      }],
+    }
+    expect(await handleResultsRequest(send(esp))).toEqual({ estado: 'aplicado' })
+    const call = rpcCalls.at(-1)!
+    expect(call.fn).toBe('app_local_apply_vana_espada')
+    const p = call.args.p as { players: { id: string; total_points: number }[]; points: { target_user_id: string; description: string }[]; rounds: { book_id: number }[] }
+    const ref = { bookId: 43, chapter: 3, verseStart: 16, verseEnd: 16 }
+    expect(p.players.find((x) => x.id === P1)!.total_points).toBe(scoreLocate({ bookId: 43, chapter: 3, verse: 16 }, ref, 4000, 30000).points)
+    expect(p.rounds[0].book_id).toBe(43)
+    expect(p.points.map((x) => x.target_user_id).sort()).toEqual([ANA, RUI].sort())
+    expect(p.points.find((x) => x.target_user_id === RUI)!.description).toContain('(doado por Visita)')
+    // versículo que não existe no site → rejeitado
+    const bad = { ...esp, local_session_id: 'eeeeeeee-0000-4000-8000-0000000000e2', actions: [{ ...esp.actions[0], rounds: [{ round_index: 0, verse_id: 'aaaaaaaa-0000-4000-8000-0000000000ff', time_seconds: 30 }] }] }
+    expect(await handleResultsRequest(send(bad))).toMatchObject({ status: 422, error: 'Um versículo do jogo já não existe no site.' })
   })
 
   test('PC revogado não envia pontos', async () => {

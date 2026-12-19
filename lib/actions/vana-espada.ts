@@ -9,11 +9,11 @@ import { generatePin } from '@/utils/pin'
 import { getBook, isValidChapter } from '@/utils/bible-books'
 import {
   DEFAULT_LOCATE_SECONDS,
-  calcEspadaRewards,
   isValidVerse,
   pickRounds,
   scoreLocate,
 } from '@/utils/vana-espada'
+import { vanaEspadaAwards } from '@/utils/vana-espada-awards'
 import type { EspadaDifficulty, EspadaGuess, LocateBreakdown } from '@/types/vana-espada'
 
 // ── Guardas ────────────────────────────────────────────────────────
@@ -634,28 +634,14 @@ export async function awardSessionPoints(
 
   const { data: players } = await service
     .from('vanaespada_players')
-    .select('id, user_id, is_guest, display_name, total_points, rewards_recipient_id')
+    .select('id, user_id, is_guest, display_name, total_points, rewards_recipient_id, rewards_skipped')
     .eq('session_id', sessionId)
 
   if (!players?.length) return { ok: true }
 
-  for (const player of players) {
-    const totalPoints = Number(player.total_points) || 0
-    if (totalPoints <= 0) continue
-
-    const targetUserId = player.is_guest ? player.rewards_recipient_id : player.user_id
-    if (!targetUserId) continue
-
-    const { gold, xp } = calcEspadaRewards(totalPoints)
-    if (gold <= 0 && xp <= 0) continue
-
-    await service.from('points_log').insert({
-      target_user_id: targetUserId,
-      awarded_by_user_id: me.user.id,
-      amount_xp: xp,
-      amount_gold: gold,
-      description: `VanaEspada — ${totalPoints} pts${player.is_guest ? ` (doado por ${player.display_name})` : ''}`,
-    })
+  // Regras em utils/vana-espada-awards.ts (as mesmas para a app Vana Local).
+  for (const row of vanaEspadaAwards(players).rows) {
+    await service.from('points_log').insert({ ...row, awarded_by_user_id: me.user.id })
   }
 
   return { ok: true }

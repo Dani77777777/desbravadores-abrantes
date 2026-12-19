@@ -9,6 +9,7 @@ import { createServiceClient } from '@/utils/supabase/service'
 import { APP_LOCAL_MIN_APP_VERSION, compareVersions, isPackMember, sanitizeAppVersion } from '@/utils/app-local'
 import { recomputeVanaQuestBatch, suggestMember, type Member, type VanaQuestBatch } from '@/utils/app-local-vana-quest'
 import { recomputeVanaCampBatch, type VanaCampBatch } from '@/utils/app-local-vana-camp'
+import { recomputeVanaEspadaBatch, type DbVerse, type VanaEspadaBatch } from '@/utils/app-local-vana-espada'
 import { verifyDeviceSignature } from './signing'
 
 type Fail = { error: string; status: number; estado?: 'rejeitado' }
@@ -58,12 +59,48 @@ export async function handleResultsRequest(body: unknown, nowMs = Date.now()): P
     return { error: reason, status: 422, estado: 'rejeitado' }
   }
 
-  if (lote.game_id !== 'vana-quest' && lote.game_id !== 'vana-camp') return reject('Este jogo ainda não envia pontos para o site.')
+  if (!['vana-quest', 'vana-camp', 'vana-espada'].includes(String(lote.game_id))) return reject('Este jogo ainda não envia pontos para o site.')
   // A sessão fica em nome de quem ativou o PC (o "anfitrião" no histórico e no points_log).
   if (!device.activated_by) return reject('O coordenador que ativou este PC já não existe. Ativa o PC outra vez.')
 
   type P = { id: string; full_name: string | null; role: string | null }
   const toMembers = (rows: P[] | null) => new Map(((rows ?? []) as P[]).filter(isPackMember).map((p) => [p.id, { id: p.id, full_name: p.full_name ?? '' } as Member]))
+
+  if (lote.game_id === 'vana-espada') {
+    // VanaEspada: membros e convidados (como o VanaQuest); referências certas da BD.
+    const esp = lote as unknown as VanaEspadaBatch
+    const verseIds = [...new Set((esp.actions?.[0]?.rounds ?? []).map((r) => r.verse_id).filter((x): x is string => typeof x === 'string' && UUID.test(x)))]
+    const espIds = [...new Set(
+      (esp.participants ?? []).flatMap((p) => [p.user_id, p.rewards_recipient_id]).filter((x): x is string => typeof x === 'string' && UUID.test(x)),
+    )]
+    const [{ data: verseRows }, { data: espProfiles }, { data: allProfiles }] = await Promise.all([
+      verseIds.length ? db.from('vanaespada_verses').select('id, book_id, chapter, verse_start, verse_end, excerpt, translation').in('id', verseIds) : Promise.resolve({ data: [] }),
+      espIds.length ? db.from('profiles').select('id, full_name, role').in('id', espIds) : Promise.resolve({ data: [] }),
+      // Para sugerir membros aos convidados sem destinatário
+      db.from('profiles').select('id, full_name, role').in('role', ['desbravador', 'dirigente', 'coordenador']),
+    ])
+    const verses = new Map(((verseRows ?? []) as DbVerse[]).map((v) => [v.id, v]))
+    const re = recomputeVanaEspadaBatch(esp, verses, toMembers(espProfiles as P[] | null), nowMs)
+    if (!re.ok) return reject(re.reason)
+    const allMembers = [...toMembers(allProfiles as P[] | null).values()]
+    const { data: appliedEsp, error: espError } = await db.rpc('app_local_apply_vana_espada', {
+      p: {
+        batch: { id: lote.local_session_id, device_id: device.id, played_at: lote.played_at, payload: lote, signature: b.assinatura },
+        session: { ...re.data.session, host_id: device.activated_by },
+        rounds: re.data.rounds,
+        players: re.data.players,
+        answers: re.data.answers,
+        points: re.data.points,
+        // Sugestões entre todos os membros, não só os que jogaram.
+        unassigned: re.data.unassigned.map((x) => ({ ...x, suggested_user_id: suggestMember(x.guest_name, allMembers) })),
+      },
+    })
+    if (espError) {
+      console.error('Vana Local: erro a aplicar lote do VanaEspada', espError)
+      return { error: 'Não foi possível guardar os pontos. Tenta mais tarde.', status: 500 }
+    }
+    return { estado: appliedEsp === 'already' ? 'ja-aplicado' : 'aplicado' }
+  }
 
   if (lote.game_id === 'vana-camp') {
     // VanaCamp: só membros. O site volta a jogar o jogo antes de dar pontos.

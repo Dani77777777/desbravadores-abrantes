@@ -53,6 +53,18 @@ export interface PacoteQuest {
   }[]
 }
 
+/** Um versículo do VanaEspada no pacote (as colunas de vanaespada_verses que o jogo usa). */
+export interface PacoteVerse {
+  id: string
+  book_id: number
+  chapter: number
+  verse_start: number
+  verse_end: number
+  excerpt: string
+  translation: string | null
+  difficulty: 'easy' | 'medium' | 'hard'
+}
+
 /** Pacote oficial: só o que os jogos precisam. Vai assinado (`{ dados, assinatura }`). */
 export interface PacoteOficial {
   versao: 1
@@ -66,8 +78,9 @@ export interface PacoteOficial {
   definicoes: Record<string, unknown>
   conteudo: {
     'vana-quest': PacoteQuest[]
-    // Fase 5: versículos do VanaEspada, packs do VanaSketch e banco do VanaWords.
-    'vana-espada': unknown[]
+    /** Versículos ativos com excerto (os únicos que servem no "Onde Está?"). */
+    'vana-espada': PacoteVerse[]
+    // Fase 5: packs do VanaSketch e banco do VanaWords.
     'vana-sketch': unknown[]
     'vana-words': string[]
   }
