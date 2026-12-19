@@ -82,7 +82,8 @@ export const GAMES: GameDefinition[] = [
     adminHref: "/admin/vana-quest",
     color: "from-blue-700 via-blue-900 to-yellow-500",
     requiresAuth: false,
-    adminCoordOnly: true,
+    // Os dirigentes também gerem as quests e revêem as sugestões dos membros (a visibilidade do jogo continua só da coordenação).
+    adminCoordOnly: false,
     singlePlayer: false,
   },
   {
