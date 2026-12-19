@@ -3,6 +3,7 @@
 // mostra a inicial do nome) — o pacote nunca falha por causa de uma imagem.
 
 type Sharp = (input: Buffer) => {
+  rotate: () => ReturnType<Sharp>
   resize: (w: number, h: number, o?: { fit?: string }) => { webp: (o?: { quality?: number }) => { toBuffer: () => Promise<Buffer> } }
 }
 
@@ -30,7 +31,9 @@ export async function thumbnailDataUrl(url: string | null | undefined, size: num
     if (!res.ok) return null
     const buf = Buffer.from(await res.arrayBuffer())
     if (buf.length === 0 || buf.length > MAX_SOURCE_BYTES) return null
-    const out = await sharp(buf).resize(size, size, { fit }).webp({ quality: 72 }).toBuffer()
+    // rotate() sem argumentos endireita a foto pela etiqueta EXIF (fotos de telemóvel "deitadas"):
+    // o browser fá-lo sozinho no site, mas o webp da miniatura perde a etiqueta.
+    const out = await sharp(buf).rotate().resize(size, size, { fit }).webp({ quality: 72 }).toBuffer()
     return `data:image/webp;base64,${out.toString('base64')}`
   } catch {
     return null
