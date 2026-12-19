@@ -25,6 +25,7 @@ const tables: Record<string, Row[]> = {
     { id: 'v2', book_id: 1, chapter: 1, verse_start: 1, verse_end: 1, excerpt: '  ', translation: null, difficulty: 'easy', active: true },
     { id: 'v3', book_id: 19, chapter: 23, verse_start: 1, verse_end: 1, excerpt: 'O Senhor é o meu pastor', translation: 'Almeida', difficulty: 'medium', active: false },
   ],
+  vanawords_word_bank: [{ id: 'w2', word: 'Tenda ' }, { id: 'w1', word: 'Bússola' }, { id: 'w3', word: '  ' }],
   game_settings: [{ game_id: 'vana-camp', enabled: false, allowed_roles: [], hidden: false }],
   ranking_season_settings: [{ id: 1, current_year: 2026, season_started_at: '2026-01-01T00:00:00Z', next_reset_at: '2027-01-01T00:00:00Z' }],
 }
@@ -151,6 +152,8 @@ describe('Vana Local: ativação e pacote', () => {
     expect(p.conteudo['vana-quest'][0].questions.map((q: { id: string }) => q.id)).toEqual(['p1', 'p2'])
     // VanaEspada: só versículos ativos e com excerto
     expect(p.conteudo['vana-espada']).toEqual([{ id: 'v1', book_id: 43, chapter: 3, verse_start: 16, verse_end: 16, excerpt: 'Porque Deus amou o mundo…', translation: 'Almeida', difficulty: 'easy' }])
+    // VanaWords: o banco de palavras, sem espaços a mais nem palavras vazias
+    expect([...p.conteudo['vana-words']].sort()).toEqual(['Bússola', 'Tenda'])
     expect(p.jogosAtivos).not.toContain('vana-camp') // desligado em Gestão → Jogos
     expect(p.jogosAtivos).toContain('vana-quest')
     expect(p.epoca).toEqual({ inicio: '2026-01-01T00:00:00Z', proximoReset: '2027-01-01T00:00:00Z' })
@@ -291,6 +294,42 @@ describe('Vana Local: resultados dos jogos sem internet (fase 3)', () => {
     // versículo que não existe no site → rejeitado
     const bad = { ...esp, local_session_id: 'eeeeeeee-0000-4000-8000-0000000000e2', actions: [{ ...esp.actions[0], rounds: [{ round_index: 0, verse_id: 'aaaaaaaa-0000-4000-8000-0000000000ff', time_seconds: 30 }] }] }
     expect(await handleResultsRequest(send(bad))).toMatchObject({ status: 422, error: 'Um versículo do jogo já não existe no site.' })
+  })
+
+  test('VanaWords: o site volta a jogar os turnos e dá os prémios do botão do site', async () => {
+    const { handleResultsRequest } = await import('./results')
+    const RUI = 'd0000000-0000-0000-0000-000000000004'
+    const BIA = 'd0000000-0000-0000-0000-000000000005'
+    tables.profiles.push({ id: BIA, full_name: 'Bia Sousa', avatar_url: null, role: 'desbravador' })
+    const ids = ['cccccccc-0000-4000-8000-0000000000a1', 'cccccccc-0000-4000-8000-0000000000a2', 'cccccccc-0000-4000-8000-0000000000a3', 'cccccccc-0000-4000-8000-0000000000a4']
+    const users = [ANA, RUI, COORD, BIA]
+    const words = Array.from({ length: 25 }, (_, i) => ({ word: `P${i}`, team: i < 5 ? 'a' : i < 10 ? 'b' : i === 10 ? 'black' : 'neutral', grid_pos: i }))
+    const vw = {
+      local_session_id: 'eeeeeeee-0000-4000-8000-0000000000f1', game_id: 'vana-words', played_at: '2026-12-19T10:00:00Z', content_ids: [],
+      participants: ids.map((id, i) => ({ local_id: id, user_id: users[i], guest_name: null, rewards_recipient_id: null, rewards_skipped: false })),
+      actions: [{
+        // a B revelou a palavra preta → ganha a A
+        session: { winner_team: 'a', win_reason: 'black_hit', is_test_session: false, started_at: '2026-12-19T10:01:00Z', ended_at: '2026-12-19T10:20:00Z' },
+        players: ids.map((id, i) => ({ id, user_id: users[i], team: i < 2 ? 'a' : 'b', is_arauto: i % 2 === 0, is_bot: false })),
+        words,
+        turns: [
+          { turn_order: 1, team: 'a', hint_word: 'RIO', hint_number: 2, end_reason: 'neutral', revealed: [0, 11] },
+          { turn_order: 2, team: 'b', hint_word: 'MAR', hint_number: 1, end_reason: 'black', revealed: [10] },
+        ],
+      }],
+    }
+    expect(await handleResultsRequest(send(vw))).toEqual({ estado: 'aplicado' })
+    const call = rpcCalls.at(-1)!
+    expect(call.fn).toBe('app_local_apply_vana_words')
+    const p = call.args.p as { session: { winner_team: string; host_id: string }; players: { display_name: string }[]; points: { target_user_id: string; amount_xp: number }[]; turns: unknown[]; words: unknown[] }
+    expect(p.session).toMatchObject({ winner_team: 'a', host_id: COORD })
+    expect(p.players.map((x) => x.display_name)).toEqual(['Ana Costa', 'Rui Dirigente', 'Daniel Coordenador', 'Bia Sousa'])
+    expect(p.points.map((x) => [x.target_user_id, x.amount_xp])).toEqual([[ANA, 100], [RUI, 100], [COORD, 40], [BIA, 40]])
+    expect(p.turns).toHaveLength(2)
+    expect(p.words).toHaveLength(25)
+    // resultado que não bate certo com os turnos → rejeitado
+    const bad = { ...vw, local_session_id: 'eeeeeeee-0000-4000-8000-0000000000f2', actions: [{ ...vw.actions[0], session: { ...vw.actions[0].session, winner_team: 'b' } }] }
+    expect(await handleResultsRequest(send(bad))).toMatchObject({ status: 422, error: 'O vencedor não bate certo com os turnos.' })
   })
 
   test('PC revogado não envia pontos', async () => {

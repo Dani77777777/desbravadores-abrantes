@@ -12,6 +12,7 @@ import {
 } from '@/utils/vana-words'
 import type { TeamId } from '@/types/vana-words'
 import { gameUnavailableError } from '@/utils/game-access'
+import { vanaWordsAwards } from '@/utils/vana-words-awards'
 
 // ── Criar sessão (admin/host) ─────────────────────────────────
 export async function createVanaWordsSession(isTest = false): Promise<string> {
@@ -897,8 +898,7 @@ export async function awardVanaWordsPoints(sessionId: string): Promise<{ error?:
     .select('id')
   if (!claimed?.length) return { error: 'Pontos já atribuídos.' }
 
-  // Bots e jogadores sem conta (user_id null) não recebem nada, nem quem
-  // ficou sem equipa. Vencedores: 100 XP + 50 Gold; quem perde: 40 XP + 20 Gold.
+  // Regras em utils/vana-words-awards.ts (as mesmas para a app Vana Local).
   const { data: players } = await service
     .from('vanawords_players')
     .select('user_id, team')
@@ -906,18 +906,8 @@ export async function awardVanaWordsPoints(sessionId: string): Promise<{ error?:
     .not('user_id', 'is', null)
     .not('team', 'is', null)
 
-  const rewards = (players ?? [])
-    .filter((p): p is typeof p & { user_id: string } => !!p.user_id)
-    .map((p) => {
-      const won = p.team === session.winner_team
-      return {
-        target_user_id: p.user_id,
-        awarded_by_user_id: user.id,
-        amount_xp: won ? 100 : 40,
-        amount_gold: won ? 50 : 20,
-        description: won ? 'Vitória no VanaWords' : 'Participação no VanaWords',
-      }
-    })
+  const rewards = vanaWordsAwards(players ?? [], session.winner_team)
+    .map((row) => ({ ...row, awarded_by_user_id: user.id }))
 
   if (rewards.length > 0) {
     const { error: logError } = await service.from('points_log').insert(rewards)

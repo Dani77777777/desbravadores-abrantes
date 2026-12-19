@@ -10,6 +10,7 @@ import { APP_LOCAL_MIN_APP_VERSION, compareVersions, isPackMember, sanitizeAppVe
 import { recomputeVanaQuestBatch, suggestMember, type Member, type VanaQuestBatch } from '@/utils/app-local-vana-quest'
 import { recomputeVanaCampBatch, type VanaCampBatch } from '@/utils/app-local-vana-camp'
 import { recomputeVanaEspadaBatch, type DbVerse, type VanaEspadaBatch } from '@/utils/app-local-vana-espada'
+import { recomputeVanaWordsBatch, type VanaWordsBatch } from '@/utils/app-local-vana-words'
 import { verifyDeviceSignature } from './signing'
 
 type Fail = { error: string; status: number; estado?: 'rejeitado' }
@@ -59,7 +60,7 @@ export async function handleResultsRequest(body: unknown, nowMs = Date.now()): P
     return { error: reason, status: 422, estado: 'rejeitado' }
   }
 
-  if (!['vana-quest', 'vana-camp', 'vana-espada'].includes(String(lote.game_id))) return reject('Este jogo ainda não envia pontos para o site.')
+  if (!['vana-quest', 'vana-camp', 'vana-espada', 'vana-words'].includes(String(lote.game_id))) return reject('Este jogo ainda não envia pontos para o site.')
   // A sessão fica em nome de quem ativou o PC (o "anfitrião" no histórico e no points_log).
   if (!device.activated_by) return reject('O coordenador que ativou este PC já não existe. Ativa o PC outra vez.')
 
@@ -100,6 +101,32 @@ export async function handleResultsRequest(body: unknown, nowMs = Date.now()): P
       return { error: 'Não foi possível guardar os pontos. Tenta mais tarde.', status: 500 }
     }
     return { estado: appliedEsp === 'already' ? 'ja-aplicado' : 'aplicado' }
+  }
+
+  if (lote.game_id === 'vana-words') {
+    // VanaWords: só membros. O site volta a jogar o jogo turno a turno antes de dar pontos.
+    const vw = lote as unknown as VanaWordsBatch
+    const vwIds = [...new Set(
+      (vw.actions?.[0]?.players ?? []).map((p) => p.user_id).filter((x): x is string => typeof x === 'string' && UUID.test(x)),
+    )]
+    const { data: vwProfiles } = vwIds.length ? await db.from('profiles').select('id, full_name, role').in('id', vwIds) : { data: [] }
+    const rw = recomputeVanaWordsBatch(vw, toMembers(vwProfiles as P[] | null), nowMs)
+    if (!rw.ok) return reject(rw.reason)
+    const { data: appliedWords, error: wordsError } = await db.rpc('app_local_apply_vana_words', {
+      p: {
+        batch: { id: lote.local_session_id, device_id: device.id, played_at: lote.played_at, payload: lote, signature: b.assinatura },
+        session: { ...rw.data.session, host_id: device.activated_by },
+        players: rw.data.players,
+        words: rw.data.words,
+        turns: rw.data.turns,
+        points: rw.data.points,
+      },
+    })
+    if (wordsError) {
+      console.error('Vana Local: erro a aplicar lote do VanaWords', wordsError)
+      return { error: 'Não foi possível guardar os pontos. Tenta mais tarde.', status: 500 }
+    }
+    return { estado: appliedWords === 'already' ? 'ja-aplicado' : 'aplicado' }
   }
 
   if (lote.game_id === 'vana-camp') {

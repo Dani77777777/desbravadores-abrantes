@@ -80,8 +80,9 @@ export interface PacoteOficial {
     'vana-quest': PacoteQuest[]
     /** Versículos ativos com excerto (os únicos que servem no "Onde Está?"). */
     'vana-espada': PacoteVerse[]
-    // Fase 5: packs do VanaSketch e banco do VanaWords.
+    // Fase 5: packs do VanaSketch (adiado).
     'vana-sketch': unknown[]
+    /** O banco de palavras do VanaWords (com menos de 25, a app usa a lista que vem com o jogo). */
     'vana-words': string[]
   }
   epoca: { inicio: string | null; proximoReset: string | null }

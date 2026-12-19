@@ -254,7 +254,7 @@ export async function handlePackageRequest(body: unknown, siteUrl: string): Prom
 async function buildPackage(device: AppLocalDeviceRow, siteUrl: string, nowMs: number): Promise<PacoteOficial> {
   const db = createServiceClient()
 
-  const [profilesRes, questsRes, settings, season, coordinatorRes, logoDataUrl, versesRes] = await Promise.all([
+  const [profilesRes, questsRes, settings, season, coordinatorRes, logoDataUrl, versesRes, wordBankRes] = await Promise.all([
     db.from('profiles').select('id, full_name, avatar_url, role').in('role', ['desbravador', 'dirigente', 'coordenador']).order('full_name'),
     db
       .from('vana_quests')
@@ -268,6 +268,8 @@ async function buildPackage(device: AppLocalDeviceRow, siteUrl: string, nowMs: n
     thumbnailDataUrl(`${siteUrl}${encodeURI(APP_LOCAL_CLUB.logoPath)}`, 256, 'contain'),
     // VanaEspada: o banco de versículos (Gestão → VanaEspada)
     db.from('vanaespada_verses').select('id, book_id, chapter, verse_start, verse_end, excerpt, translation, difficulty').eq('active', true),
+    // VanaWords: o banco de palavras (Gestão → VanaWords). Com menos de 25, a app usa a lista do jogo, como o site.
+    db.from('vanawords_word_bank').select('word').order('word'),
   ])
 
   type ProfileRow = { id: string; full_name: string | null; avatar_url: string | null; role: string | null }
@@ -291,6 +293,8 @@ async function buildPackage(device: AppLocalDeviceRow, siteUrl: string, nowMs: n
       excerpt: v.excerpt as string, translation: v.translation ?? null, difficulty: v.difficulty,
     }))
 
+  const words = [...new Set(((wordBankRes.data ?? []) as { word: string | null }[]).map((w) => (w.word ?? '').trim()).filter(Boolean))]
+
   const jogosAtivos = APP_LOCAL_GAMES.filter((g) => settings[g]?.enabled !== false) as AppLocalGame[]
   const definicoes = Object.fromEntries(APP_LOCAL_GAMES.map((g) => [g, settings[g] ?? null]))
 
@@ -301,7 +305,7 @@ async function buildPackage(device: AppLocalDeviceRow, siteUrl: string, nowMs: n
     membros: members.map((m, i) => ({ id: m.id, nome: m.full_name ?? '', avatarDataUrl: avatars[i] })),
     jogosAtivos,
     definicoes,
-    conteudo: { 'vana-quest': quests, 'vana-espada': verses, 'vana-sketch': [], 'vana-words': [] },
+    conteudo: { 'vana-quest': quests, 'vana-espada': verses, 'vana-sketch': [], 'vana-words': words },
     epoca: { inicio: season?.season_started_at ?? null, proximoReset: season?.next_reset_at ?? null },
     ativacao: {
       dispositivoId: device.id,
