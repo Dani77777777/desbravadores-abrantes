@@ -85,6 +85,13 @@ mock.module('@/utils/supabase/service', () => ({
     // A função SQL app_local_apply_vana_quest: aqui só regista o lote (o SQL é testado no PGlite).
     rpc: async (fn: string, args: Record<string, unknown>) => {
       rpcCalls.push({ fn, args })
+      // Fase 6: aprovar uma sugestão (o SQL é testado no PGlite); aqui só muda o estado.
+      if (fn === 'approve_vana_quest_suggestion') {
+        const s = (tables.vana_quest_suggestions ??= []).find((x) => x.id === args.p_id && x.status === 'pending')
+        if (!s) return { data: null, error: null }
+        Object.assign(s, { status: 'approved', xp_awarded: args.p_xp })
+        return { data: 'qqqqqqqq-0000-4000-8000-000000000001', error: null }
+      }
       const b = (args.p as { batch: { id: string } }).batch
       if (tables.app_local_batches.some((x) => x.id === b.id)) return { data: 'already', error: null }
       tables.app_local_batches.push({ id: b.id, status: 'applied' })
@@ -421,5 +428,72 @@ describe('Vana Local: contas ligadas a um PC', () => {
     expect(await a.handleWhoAmI(req('conta', ok.linkId, k2.privateKey))).toMatchObject({ status: 403 })
     expect(await a.handleUnlinkFromApp(req('conta-desligar', ok.linkId, k2.privateKey))).toEqual({ ok: true })
     expect(tables.app_local_account_links.find((l) => l.id === ok.linkId)?.revoked_at).toBeTruthy()
+  })
+})
+
+describe('Fase 6: sugestões de VanaQuests e quests do clube', () => {
+  const TIAGO = 'd0000000-0000-0000-0000-000000000009' // investido (criado acima e depois "desinvestido")
+  const RUI = 'd0000000-0000-0000-0000-000000000004' // dirigente
+  const k = generateKeyPairSync('ed25519')
+  const kPub = Buffer.from((k.publicKey.export({ format: 'jwk' }) as { x: string }).x, 'base64url').toString('base64')
+  const signed = (tipo: string, linkId: string, extra: Record<string, unknown> = {}) => {
+    const dados = JSON.stringify({ tipo, dispositivoId: linkId, emitidoEm: new Date().toISOString(), ...extra })
+    return { dados, assinatura: sign(null, Buffer.from(dados), k.privateKey).toString('base64') }
+  }
+  const pergunta = { question_text: 'Quem construiu a arca?', option_a: 'Noé', option_b: 'Moisés', option_c: 'David', option_d: 'Paulo', correct_option: 'A' }
+  let linkId = ''
+
+  test('preparar: o dirigente liga a conta a um PC', async () => {
+    tables.vana_quest_suggestions = []
+    const a = await import('./accounts')
+    const r = await a.requestLinkCode({ chavePublica: kPub, nomeDispositivo: 'PC do Rui' }, 'https://site')
+    if ('error' in r) throw new Error(r.error)
+    const ok = await a.approveLink(r.codigo, RUI)
+    if ('error' in ok) throw new Error(ok.error)
+    linkId = ok.linkId
+  })
+
+  test('"Enviar ao clube" na app guarda a sugestão em nome da conta ligada', async () => {
+    const a = await import('./accounts')
+    const res = await a.handleSuggestFromApp(signed('sugestao', linkId, { quest: { title: ' A Arca ', questions: [pergunta] } }))
+    expect(res).toEqual({ ok: true, titulo: 'A Arca' })
+    expect(tables.vana_quest_suggestions[0]).toMatchObject({ author_id: RUI, source: 'app', link_id: linkId, title: 'A Arca' })
+    expect(await a.handleSuggestFromApp(signed('sugestao', linkId, { quest: { title: 'X', questions: [] } }))).toMatchObject({ status: 400 })
+    // Tipo errado não serve.
+    expect(await a.handleSuggestFromApp(signed('conta', linkId, { quest: { title: 'X', questions: [pergunta] } }))).toMatchObject({ status: 400 })
+  })
+
+  test('limite de sugestões por rever e regra da investidura', async () => {
+    const s = await import('../vana-quest-suggestions-server')
+    for (let i = 0; i < 4; i++) expect('id' in (await s.createSuggestion(RUI, { title: `Q${i}`, questions: [pergunta] }, 'site'))).toBe(true)
+    expect(await s.createSuggestion(RUI, { title: 'Q6', questions: [pergunta] }, 'site')).toMatchObject({ status: 429 })
+    // O Tiago perdeu a investidura no teste das contas.
+    expect(await s.createSuggestion(TIAGO, { title: 'T', questions: [pergunta] }, 'site')).toMatchObject({ status: 403 })
+  })
+
+  test('aprovar uma só vez; recusar avisa o autor', async () => {
+    const s = await import('../vana-quest-suggestions-server')
+    const [first, second] = tables.vana_quest_suggestions
+    expect(await s.approveSuggestion(String(first.id), COORD, 9999)).toEqual({ questId: 'qqqqqqqq-0000-4000-8000-000000000001' })
+    expect(rpcCalls.at(-1)?.args).toMatchObject({ p_xp: 500 })
+    expect(await s.approveSuggestion(String(first.id), COORD, 50)).toMatchObject({ status: 409 })
+    expect(await s.rejectSuggestion(String(second.id), COORD, '  Faltam   explicações ')).toEqual({ ok: true })
+    expect(second).toMatchObject({ status: 'rejected', review_note: 'Faltam explicações' })
+    expect(tables.announcements?.at(-1)).toMatchObject({ target_user_id: RUI })
+    expect(await s.rejectSuggestion(String(second.id), COORD, '')).toMatchObject({ status: 409 })
+  })
+
+  test('quests do clube: só as partilhadas e só com a conta ligada', async () => {
+    const a = await import('./accounts')
+    const s = await import('../vana-quest-suggestions-server')
+    expect(await s.setQuestShared('q1', true)).toEqual({ ok: true })
+    expect(await s.setQuestShared('nao-existe', true)).toMatchObject({ status: 404 })
+    const res = await a.handleClubQuests(signed('quests-clube', linkId))
+    if ('error' in res) throw new Error(res.error)
+    expect(res.clube.id).toBe('abrantes')
+    expect(res.quests.map((q) => q.id)).toEqual(['q1'])
+    expect(res.quests[0].questions.map((q) => q.question_order)).toEqual([0, 1])
+    await a.unlinkMyPc(linkId, RUI)
+    expect(await a.handleClubQuests(signed('quests-clube', linkId))).toMatchObject({ status: 403 })
   })
 })

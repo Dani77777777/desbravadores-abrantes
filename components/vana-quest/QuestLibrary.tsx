@@ -4,7 +4,7 @@ import { useMemo, useState, useTransition } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
-import { BookOpen, Copy, ListChecks, Pencil, Play, Plus, Search, Trash2, Type, X } from 'lucide-react'
+import { BookOpen, Copy, ListChecks, Pencil, Play, Plus, Search, Share2, Trash2, Type, X } from 'lucide-react'
 import {
   createVanaQuest,
   deleteVanaQuest,
@@ -12,6 +12,7 @@ import {
   startSession,
   updateVanaQuest,
 } from '@/lib/actions/vana-quest'
+import { setVanaQuestShared } from '@/lib/actions/vana-quest-suggestions'
 import { QuestDetailsForm } from './QuestDetailsForm'
 import { getVanaQuestTheme } from './themes'
 
@@ -23,6 +24,8 @@ export interface LibraryQuest {
   createdLabel: string
   questionCount: number
   sessionCount: number
+  /** Partilhada com a comunidade (secção "Do clube" da app Vana Local). */
+  shared?: boolean
 }
 
 function normalize(text: string) {
@@ -85,6 +88,17 @@ export function QuestLibrary({ quests }: { quests: LibraryQuest[] }) {
       router.refresh()
       toast.success(`"${quest.title}" duplicado.`)
     }, 'Não foi possível duplicar.')
+  }
+
+  function handleShare(quest: LibraryQuest) {
+    const next = !quest.shared
+    if (next && !confirm(`Partilhar "${quest.title}" com a comunidade?\n\nOs membros com a conta ligada à app Vana Local passam a poder jogá-la (com as respostas) no modo Comunidade, sem pontos. Se a usares depois num jogo oficial, quem já a jogou parte com vantagem.`)) return
+    run(quest.id, async () => {
+      const res = await setVanaQuestShared(quest.id, next)
+      if (!res.ok) throw new Error(res.error)
+      router.refresh()
+      toast.success(next ? 'Partilhada com a comunidade.' : 'Deixou de estar partilhada.')
+    }, 'Não foi possível mudar a partilha.')
   }
 
   function handleDelete(quest: LibraryQuest) {
@@ -215,6 +229,11 @@ export function QuestLibrary({ quests }: { quests: LibraryQuest[] }) {
                     <ListChecks className="w-3 h-3" />
                     {empty ? 'Sem perguntas' : `${quest.questionCount} pergunta${quest.questionCount !== 1 ? 's' : ''}`}
                   </span>
+                  {quest.shared && (
+                    <span className="inline-flex items-center gap-1 text-xs font-medium rounded-full px-2.5 py-0.5 text-emerald-700 bg-emerald-50">
+                      <Share2 className="w-3 h-3" /> Partilhada com a comunidade
+                    </span>
+                  )}
                   <span className="text-xs text-gray-400">Criado a {quest.createdLabel}</span>
                 </div>
               </div>
@@ -242,6 +261,11 @@ export function QuestLibrary({ quests }: { quests: LibraryQuest[] }) {
                   <button type="button" onClick={() => setRenamingId(quest.id)} disabled={busy} className={secondaryBtn}>
                     <Type className="w-4 h-4" /> Editar
                   </button>
+                  {quest.shared !== undefined && (
+                    <button type="button" onClick={() => handleShare(quest)} disabled={busy || empty} className={secondaryBtn} title="Secção «Do clube» da app Vana Local">
+                      <Share2 className="w-4 h-4" /> {quest.shared ? 'Deixar de partilhar' : 'Partilhar'}
+                    </button>
+                  )}
                   <button type="button" onClick={() => handleDuplicate(quest)} disabled={busy} className={secondaryBtn}>
                     <Copy className="w-4 h-4" /> Duplicar
                   </button>

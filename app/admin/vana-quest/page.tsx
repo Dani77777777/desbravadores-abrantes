@@ -7,6 +7,8 @@ import { QuestLibrary, type LibraryQuest } from '@/components/vana-quest/QuestLi
 import { DeleteSessionButton } from '@/components/vana-quest/DeleteSessionButton'
 import { isAdminRole } from '@/utils/permissions'
 import { GameAvailabilityBanner } from '../components/GameAvailabilityBanner'
+import { SuggestionsReview } from '@/components/vana-quest/SuggestionsReview'
+import { listPendingSuggestions } from '@/lib/vana-quest-suggestions-server'
 
 export default async function VanaQuestAdminPage() {
   const supabase = await createClient()
@@ -36,7 +38,12 @@ export default async function VanaQuestAdminPage() {
     createdLabel: new Date(quest.created_at).toLocaleDateString('pt-PT', { timeZone: 'Europe/Lisbon' }),
     questionCount: (quest.vana_quest_questions as any)?.[0]?.count ?? 0,
     sessionCount: (quest.vana_quest_sessions as any)?.[0]?.count ?? 0,
+    // undefined = migração das sugestões por correr (o botão Partilhar não aparece)
+    shared: typeof quest.shared_with_community === 'boolean' ? quest.shared_with_community : undefined,
   }))
+
+  // Fase 6 do Vana Local: sugestões dos membros por rever
+  const suggestions = await listPendingSuggestions()
 
   return (
     <div className="min-h-screen bg-stone-50">
@@ -58,6 +65,8 @@ export default async function VanaQuestAdminPage() {
         </div>
 
         <GameAvailabilityBanner gameId="vana-quest" />
+
+        <SuggestionsReview suggestions={suggestions} />
 
         <QuestLibrary quests={libraryQuests} />
 

@@ -1,6 +1,8 @@
 import { createClient } from '@/utils/supabase/server'
 import { Navbar } from '@/components/layout/Navbar'
 import { JoinForm } from '@/components/vana-quest/JoinForm'
+import Link from 'next/link'
+import { suggestionRefusal } from '@/utils/vana-quest-suggestions'
 
 export default async function VanaQuestJoinPage({
   searchParams,
@@ -46,6 +48,14 @@ export default async function VanaQuestJoinPage({
         initialPin={pin || ''}
         activeSessions={activeSessions}
       />
+      {/* Fase 6 do Vana Local: membros investidos sugerem VanaQuests */}
+      {user && !suggestionRefusal(profile) && (
+        <p className="text-center pb-10">
+          <Link href="/jogos/vana-quest/sugerir" className="inline-block rounded-full bg-white/10 px-5 py-2.5 text-sm font-semibold text-white ring-1 ring-white/20 hover:bg-white/20">
+            💡 Sugerir uma VanaQuest
+          </Link>
+        </p>
+      )}
     </div>
   )
 }

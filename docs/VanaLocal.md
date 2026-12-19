@@ -7,7 +7,7 @@ dos jogos ao vivo na rede local, sem internet. Esta página descreve a parte do 
 > ## Estado
 > **Fase 2 (modo Oficial)**, **Fase 3 (pontos offline, VanaQuest)**, **Fase 4 (VanaCamp)** e o
 > **VanaEspada** e o **VanaWords** da fase 5: feitos. O VanaSketch ficou adiado.
-> **Fase 6:** revisão do conteúdo da comunidade.
+> **Fase 6:** sugestões de VanaQuests dos membros e quests do clube partilhadas com a comunidade.
 
 ## Regras
 - A app **nunca** pede nem guarda a palavra-passe da conta do coordenador.
@@ -121,6 +121,17 @@ Não dá acesso ao modo Oficial nem a pontos.
 5. No **perfil** aparecem os PCs ligados (com **Desligar**) e, para a coordenação, os PCs que ativou
    no modo Oficial (com **Revogar**).
 
+## Fase 6: sugestões de VanaQuests e quests do clube
+- **Sugerir:** coordenação, dirigentes e desbravadores investidos (`suggestionRefusal()`), em
+  `/jogos/vana-quest/sugerir` (escrever ou carregar o `.vana` da app) ou na app com **Enviar ao clube**
+  (`POST /api/app-local/conta/sugerir`, assinado, tipo `sugestao`, `{ quest }`). No máximo 5 por rever por membro.
+- **Rever:** Gestão → VanaQuest → **Sugestões dos membros** (coordenação e dirigentes, cargo real). Aprovar corre
+  `approve_vana_quest_suggestion()`: quest do clube + XP escolhido (0–500, proposto 50) + aviso ao autor, uma só vez.
+  Recusar guarda a nota e avisa o autor.
+- **Partilhar:** na lista de quests da Gestão, **Partilhar** marca `shared_with_community`. A app pede
+  `POST /api/app-local/conta/quests-do-clube` (assinado, tipo `quests-clube`) e mostra-as em **Do clube**, só com a
+  conta ligada a este clube. Na app são jogos da Comunidade: nunca XP nem Gold.
+
 ## Ficheiros
 - `supabase-migration-app-local.sql` — `app_local_devices`, `app_local_activation_codes`
 - `supabase-migration-app-local-resultados.sql` — lotes, por atribuir, `source` nas sessões, funções SQL
@@ -128,6 +139,9 @@ Não dá acesso ao modo Oficial nem a pontos.
 - `supabase-migration-app-local-vana-espada.sql` — `app_local_apply_vana_espada()`
 - `supabase-migration-app-local-vana-words.sql` — `app_local_apply_vana_words()`
 - `supabase-migration-app-local-contas.sql` — `app_local_account_links`, `app_local_link_codes`
+- `supabase-migration-vana-quest-sugestoes.sql` — `vana_quest_suggestions`, partilha em `vana_quests`, `approve_vana_quest_suggestion()`
+- `utils/vana-quest-suggestions.ts` (com testes) · `lib/vana-quest-suggestions-server.ts` · `lib/actions/vana-quest-suggestions.ts` ·
+  `app/jogos/vana-quest/sugerir/page.tsx` · `components/vana-quest/{SuggestQuestForm,MySuggestions,SuggestionsReview}.tsx`
 - `lib/app-local/accounts.ts` · `lib/actions/app-local-account.ts` · `app/app-local/ligar/page.tsx` ·
   `components/app-local/LinkAccountForm.tsx` · `app/profile/AppLocalPcs.tsx`
 - `utils/app-local-vana-quest.ts`, `utils/vana-quest-awards.ts` (com testes) · `lib/app-local/results.ts`
@@ -143,7 +157,8 @@ Não dá acesso ao modo Oficial nem a pontos.
 ## Para pôr a funcionar
 1. Correr `supabase-migration-app-local.sql`, depois `supabase-migration-app-local-resultados.sql` e depois
    `supabase-migration-app-local-vana-camp.sql`, `supabase-migration-app-local-vana-espada.sql` e
-   `supabase-migration-app-local-vana-words.sql` e `supabase-migration-app-local-contas.sql` no SQL Editor do Supabase.
+   `supabase-migration-app-local-vana-words.sql`, `supabase-migration-app-local-contas.sql` e
+   `supabase-migration-vana-quest-sugestoes.sql` (depois da das contas) no SQL Editor do Supabase.
 2. `node scripts/generate-app-local-key.mjs` e pôr `APP_LOCAL_SIGNING_KEY` no `.env.local` e na Vercel.
    **Não trocar a chave depois**: os PCs ativados exigem sempre a mesma.
 3. Deploy.

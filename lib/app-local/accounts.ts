@@ -24,6 +24,8 @@ import {
   sanitizeDeviceName,
 } from '@/utils/app-local'
 import { parseSignedRequest, verifyDeviceSignature } from './signing'
+import { createSuggestion, listSharedQuests, type SharedQuest } from '@/lib/vana-quest-suggestions-server'
+import { APP_LOCAL_CLUB } from './club'
 
 type Fail = { error: string; status: number }
 
@@ -191,7 +193,7 @@ export async function rejectLink(codeInput: unknown, userId: string): Promise<{ 
 
 type LinkRow = { id: string; user_id: string; public_key: string; revoked_at: string | null }
 
-async function verifiedLink(body: unknown, tipo: string): Promise<{ link: LinkRow } | Fail> {
+async function verifiedLink(body: unknown, tipo: string): Promise<{ link: LinkRow; data: Record<string, unknown> } | Fail> {
   const req = parseSignedRequest<Record<string, unknown>>(body, tipo, Date.now())
   if (!req) return { error: 'Pedido inválido ou com a hora errada (confirma o relógio do PC).', status: 400 }
   const { data: link } = await createServiceClient()
@@ -202,7 +204,17 @@ async function verifiedLink(body: unknown, tipo: string): Promise<{ link: LinkRo
   if (!link || !verifyDeviceSignature(link.public_key, req.raw, req.assinatura)) {
     return { error: 'Esta ligação não existe. Liga a conta outra vez.', status: 401 }
   }
-  return { link: link as LinkRow }
+  return { link: link as LinkRow, data: req.data }
+}
+
+/** Ligação válida e a conta ainda cumpre a regra (para pedidos que mexem em conteúdo). */
+async function activeLink(body: unknown, tipo: string): Promise<{ link: LinkRow; data: Record<string, unknown> } | Fail> {
+  const v = await verifiedLink(body, tipo)
+  if ('error' in v) return v
+  if (v.link.revoked_at) return { error: 'Esta conta foi desligada deste PC.', status: 403 }
+  const { data: profile } = await createServiceClient().from('profiles').select('role, is_invested').eq('id', v.link.user_id).maybeSingle()
+  if (appLocalLinkRefusal(profile)) return { error: 'Esta conta já não pode estar ligada à app.', status: 403 }
+  return v
 }
 
 /** A app confirma a ligação e recebe o nome a mostrar. Desligada no perfil = 403. */
@@ -230,7 +242,25 @@ export async function handleUnlinkFromApp(body: unknown): Promise<{ ok: true } |
   return { ok: true }
 }
 
-// ── 5. Perfil ────────────────────────────────────────────────────────
+// ── 5. VanaQuests (Fase 6) ─────────────────────────────────────────
+
+/** "Enviar ao clube" na app: a quest fica nas sugestões, em nome da conta ligada. */
+export async function handleSuggestFromApp(body: unknown): Promise<{ ok: true; titulo: string } | Fail> {
+  const v = await activeLink(body, 'sugestao')
+  if ('error' in v) return v
+  const res = await createSuggestion(v.link.user_id, v.data.quest, 'app', v.link.id)
+  if ('error' in res) return res
+  return { ok: true, titulo: res.title }
+}
+
+/** Secção "Do clube" na app: as quests partilhadas com a comunidade, só para a conta ligada. */
+export async function handleClubQuests(body: unknown): Promise<{ clube: { id: string; nome: string }; quests: SharedQuest[] } | Fail> {
+  const v = await activeLink(body, 'quests-clube')
+  if ('error' in v) return v
+  return { clube: { id: APP_LOCAL_CLUB.id, nome: APP_LOCAL_CLUB.nome }, quests: await listSharedQuests() }
+}
+
+// ── 6. Perfil ────────────────────────────────────────────────────────
 
 /** PCs ligados à conta e, para a coordenação, os PCs que ativou no modo Oficial. */
 export async function listMyAppLocalPcs(userId: string, isCoordinator: boolean): Promise<MyAppLocalPc[] | null> {
