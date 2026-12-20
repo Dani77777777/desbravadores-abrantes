@@ -21,6 +21,7 @@ import { QuotasPanel, type QuotasData } from './components/quotas/QuotasPanel'
 import { SeasonsPanel } from './components/SeasonsPanel'
 import { RetrospectivePanel } from './components/RetrospectivePanel'
 import { VanaLocalPanel } from './components/VanaLocalPanel'
+import { HubPanel, type HubEstado } from './components/HubPanel'
 import { listDevices, type DeviceListItem } from '@/lib/app-local/server'
 import { listAssignableMembers, listRejectedBatches, listUnassigned } from '@/lib/app-local/results'
 import { processRankingSeasonReset } from '@/lib/ranking-seasons-server'
@@ -29,7 +30,7 @@ import { processQuotaSync } from '@/lib/quotas-server'
 import type { CashMovement, CofreTransfer, HolderBalance } from '@/lib/cofre'
 import type { GiftRecipient } from '@/lib/store-gifts'
 import type { ClubMandate, ClubRoleChange } from '@/lib/cofre-mandates'
-import { Users, ListChecks, Megaphone, MessageSquare, LayoutDashboard, CalendarDays, ShoppingBag, QrCode, Gamepad2, ClipboardList, ScrollText, Wrench, Vault, CalendarClock, Sparkles, Receipt, MonitorSmartphone } from 'lucide-react'
+import { Users, ListChecks, Megaphone, MessageSquare, LayoutDashboard, CalendarDays, ShoppingBag, QrCode, Gamepad2, ClipboardList, ScrollText, Wrench, Vault, CalendarClock, Sparkles, Receipt, MonitorSmartphone, Globe2 } from 'lucide-react'
 import { effectiveRole, effectiveLeadershipSection, isHelper, helperLabel } from '@/utils/permissions'
 import { fetchGameSettings, fetchPointCampaigns } from '@/utils/games'
 import { fetchEndlessSettings } from '@/utils/endless'
@@ -252,7 +253,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
   // Auditoria e Loja: só coordenadores REAIS (ajudantes de coordenação não se auditam
   // a si próprios nem mexem em pagamentos, preços e chaves).
   const isRealCoordenador = profile.role === 'coordenador'
-  if (['audit', 'store', 'cofre', 'quotas', 'epocas', 'retrospetiva', 'vana-local'].includes(activeTab) && !isRealCoordenador) {
+  if (['audit', 'store', 'cofre', 'quotas', 'epocas', 'retrospetiva', 'vana-local', 'hub'].includes(activeTab) && !isRealCoordenador) {
     redirect(`/admin?tab=${defaultTab}`)
   }
 
@@ -371,6 +372,13 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
     mandates = mdError ? null : ((md as ClubMandate[]) || [])
     const { data: rc, error: rcError } = await supabase.from('club_role_changes').select('*').in('status', ['pendente', 'falhou']).order('effective_on')
     roleChanges = rcError ? null : ((rc as ClubRoleChange[]) || [])
+  }
+
+  // Hub Nacional (null = migração supabase-migration-hub-nacional.sql por correr).
+  let hubEstado: HubEstado | null = null
+  if (activeTab === 'hub' && isRealCoordenador) {
+    const { data: hubData } = await supabase.rpc('hub_estado')
+    hubEstado = (hubData as HubEstado | null) ?? null
   }
 
   // Disponibilidade dos jogos (aba "Jogos")
@@ -513,6 +521,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
             { id: 'epocas', label: 'Épocas', icon: CalendarClock, coordOnly: true, realCoordOnly: true, count: 0, countColor: 'blue' },
             { id: 'retrospetiva', label: 'Retrospetiva', icon: Sparkles, coordOnly: true, realCoordOnly: true, count: 0, countColor: 'blue' },
             { id: 'vana-local', label: 'Vana Local', icon: MonitorSmartphone, coordOnly: true, realCoordOnly: true, count: 0, countColor: 'blue' },
+            { id: 'hub', label: 'Hub Nacional', icon: Globe2, coordOnly: true, realCoordOnly: true, count: 0, countColor: 'blue' },
             { id: 'audit', label: 'Auditoria', icon: ScrollText, coordOnly: true, realCoordOnly: true, count: 0, countColor: 'blue' }
           ] as { id: string, label: string, icon: any, coordOnly: boolean, realCoordOnly?: boolean, count: number, countColor: string, href?: string }[])
             .filter(tab => (!tab.coordOnly || isCoordenador) && (!tab.realCoordOnly || isRealCoordenador))
@@ -647,6 +656,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
         {activeTab === 'vana-local' && isRealCoordenador && <VanaLocalPanel devices={appLocalDevices} unassigned={appLocalUnassigned} rejected={appLocalRejected} members={appLocalMembers} />}
 
         {/* Audit tab */}
+        {activeTab === 'hub' && isRealCoordenador && <HubPanel estado={hubEstado} />}
         {activeTab === 'audit' && isRealCoordenador && (
           <AuditPanel members={members || []} />
         )}

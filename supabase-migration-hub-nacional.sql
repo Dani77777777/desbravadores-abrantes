@@ -1,0 +1,305 @@
+-- ============================================
+-- MIGRAÇÃO: HUB NACIONAL DOS DESBRAVADORES DE PORTUGAL
+-- ============================================
+-- Prepara este clube para se ligar ao hub nacional:
+--   • hub_tokens     — o "token do hub" (só o hash fica guardado; o token vê-se uma vez).
+--   • hub_settings   — nome do clube que o hub mostra.
+--   • hub_optout     — membros que não querem aparecer no ranking nacional.
+--   • ranking_nacional(p_token) — devolve ATIVIDADE (contagens por tipo), nunca pontos:
+--     multiplicadores, campanhas, pontos manuais, transferências, loja e prémios de
+--     sorteio do clube não influenciam o ranking nacional.
+--
+-- Quem entra: desbravadores e dirigentes (cargo REAL), visíveis no ranking do clube
+-- (sem contas de teste nem só com email), com pelo menos um movimento de pontos nos
+-- últimos 90 dias (mesmo critério da taxa do Gold da loja) e que não pediram para sair.
+-- Coordenadores NÃO entram no ranking; aparecem só em `lideres` (sub + papel) para o
+-- hub saber quem pode pedir acesso de líder.
+--
+-- Tipos de atividade (época = ano civil desde 1 de janeiro, hora de Lisboa):
+--   vantur, vana_codigo      partidas terminadas (por modo e dia)      game_plays
+--   vana_sentinela           dias com ronda (por pack)                 game_plays
+--   vana_trilha              corridas terminadas (ganhas ou perdidas)  vanatrilha_daily_runs
+--   vana_arca                partidas terminadas, no máximo 5 por dia  vanaarca_runs
+--   pergunta_semana          perguntas distintas respondidas           vanacoro_answers
+--   vana_quest, vana_espada, vana_words, vana_sketch, vana_camp, vana_coro
+--                            sessões terminadas em que jogou (sem testes, bots nem convidados)
+-- Fora de propósito: Modo Infinito, prémios semanais do VanaArca, prémios de sorteios,
+-- presenças, tarefas, inquéritos, loja, quotas e tudo o que a coordenação dá à mão.
+--
+-- Corre este ficheiro inteiro no SQL Editor do Supabase. É idempotente.
+-- ============================================
+
+-- 1. TOKEN DO HUB -----------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS public.hub_tokens (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  token_hash text NOT NULL UNIQUE,            -- SHA-256 (hex) do token; o token em si nunca fica
+  created_at timestamptz NOT NULL DEFAULT now(),
+  created_by uuid REFERENCES public.profiles(id) ON DELETE SET NULL,
+  last_used_at timestamptz,
+  revoked_at timestamptz
+);
+ALTER TABLE public.hub_tokens ENABLE ROW LEVEL SECURITY;
+-- Sem políticas: só as funções abaixo (SECURITY DEFINER) lhe tocam.
+
+CREATE TABLE IF NOT EXISTS public.hub_settings (
+  id boolean PRIMARY KEY DEFAULT true CHECK (id),
+  club_name text NOT NULL DEFAULT 'Desbravadores de Abrantes',
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+ALTER TABLE public.hub_settings ENABLE ROW LEVEL SECURITY;
+INSERT INTO public.hub_settings (id) VALUES (true) ON CONFLICT (id) DO NOTHING;
+
+-- 2. OPT-OUT DOS MEMBROS ------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS public.hub_optout (
+  user_id uuid PRIMARY KEY REFERENCES public.profiles(id) ON DELETE CASCADE,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+ALTER TABLE public.hub_optout ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "hub_optout_select_own" ON public.hub_optout;
+CREATE POLICY "hub_optout_select_own" ON public.hub_optout FOR SELECT USING (auth.uid() = user_id);
+DROP POLICY IF EXISTS "hub_optout_insert_own" ON public.hub_optout;
+CREATE POLICY "hub_optout_insert_own" ON public.hub_optout FOR INSERT WITH CHECK (auth.uid() = user_id);
+DROP POLICY IF EXISTS "hub_optout_delete_own" ON public.hub_optout;
+CREATE POLICY "hub_optout_delete_own" ON public.hub_optout FOR DELETE USING (auth.uid() = user_id);
+
+-- 3. GESTÃO DO TOKEN (só coordenação REAL) --------------------------------------------
+CREATE OR REPLACE FUNCTION public.hub_is_real_coordinator()
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+  SELECT EXISTS (SELECT 1 FROM public.profiles WHERE id = auth.uid() AND role = 'coordenador');
+$$;
+
+-- Gera um token novo (revoga o anterior) e devolve-o UMA vez.
+CREATE OR REPLACE FUNCTION public.hub_gerar_token()
+RETURNS text LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE
+  v_token text;
+BEGIN
+  IF NOT public.hub_is_real_coordinator() THEN
+    RAISE EXCEPTION 'Só a coordenação pode gerar o token do hub.' USING ERRCODE = '42501';
+  END IF;
+  v_token := 'hub_' || replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', '');
+  UPDATE public.hub_tokens SET revoked_at = now() WHERE revoked_at IS NULL;
+  INSERT INTO public.hub_tokens (token_hash, created_by)
+  VALUES (encode(sha256(convert_to(v_token, 'UTF8')), 'hex'), auth.uid());
+  RETURN v_token;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.hub_revogar_token()
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+BEGIN
+  IF NOT public.hub_is_real_coordinator() THEN
+    RAISE EXCEPTION 'Só a coordenação pode revogar o token do hub.' USING ERRCODE = '42501';
+  END IF;
+  UPDATE public.hub_tokens SET revoked_at = now() WHERE revoked_at IS NULL;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.hub_estado()
+RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public AS $$
+DECLARE
+  v_tok public.hub_tokens;
+BEGIN
+  IF NOT public.hub_is_real_coordinator() THEN
+    RAISE EXCEPTION 'Só a coordenação vê o estado do hub.' USING ERRCODE = '42501';
+  END IF;
+  SELECT * INTO v_tok FROM public.hub_tokens WHERE revoked_at IS NULL ORDER BY created_at DESC LIMIT 1;
+  RETURN jsonb_build_object(
+    'club_name', (SELECT club_name FROM public.hub_settings WHERE id),
+    'token_ativo', v_tok.id IS NOT NULL,
+    'token_criado_em', v_tok.created_at,
+    'token_ultimo_uso', v_tok.last_used_at,
+    'optout', (SELECT count(*) FROM public.hub_optout)
+  );
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.hub_definir_nome(p_nome text)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+BEGIN
+  IF NOT public.hub_is_real_coordinator() THEN
+    RAISE EXCEPTION 'Só a coordenação pode mudar o nome do clube no hub.' USING ERRCODE = '42501';
+  END IF;
+  IF p_nome IS NULL OR char_length(btrim(p_nome)) NOT BETWEEN 3 AND 80 THEN
+    RAISE EXCEPTION 'O nome tem de ter entre 3 e 80 letras.';
+  END IF;
+  UPDATE public.hub_settings SET club_name = btrim(p_nome), updated_at = now() WHERE id;
+END;
+$$;
+
+-- 4. RANKING NACIONAL ---------------------------------------------------------------
+-- Nome curto: primeiro nome + inicial do apelido ("Ana Costa" → "Ana C.").
+CREATE OR REPLACE FUNCTION public.hub_nome_curto(p_nome text)
+RETURNS text LANGUAGE sql IMMUTABLE AS $$
+  SELECT CASE
+    WHEN array_length(a, 1) > 1 THEN a[1] || ' ' || upper(left(a[array_length(a, 1)], 1)) || '.'
+    ELSE a[1]
+  END
+  FROM (SELECT regexp_split_to_array(btrim(p_nome), '\s+') AS a) x;
+$$;
+
+CREATE OR REPLACE FUNCTION public.ranking_nacional(p_token text)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  c_arca_max_dia constant int := 5;
+  v_hash text;
+  v_tok_id uuid;
+  v_year int := EXTRACT(year FROM now() AT TIME ZONE 'Europe/Lisbon')::int;
+  v_start_date date := make_date(EXTRACT(year FROM now() AT TIME ZONE 'Europe/Lisbon')::int, 1, 1);
+  v_start timestamptz := make_date(EXTRACT(year FROM now() AT TIME ZONE 'Europe/Lisbon')::int, 1, 1)::timestamp AT TIME ZONE 'Europe/Lisbon';
+  v_players jsonb;
+  v_leaders jsonb;
+BEGIN
+  IF p_token IS NULL OR p_token = '' THEN
+    RAISE EXCEPTION 'token_invalido' USING ERRCODE = '28000';
+  END IF;
+  v_hash := encode(sha256(convert_to(p_token, 'UTF8')), 'hex');
+  SELECT id INTO v_tok_id FROM public.hub_tokens WHERE token_hash = v_hash AND revoked_at IS NULL;
+  IF v_tok_id IS NULL THEN
+    RAISE EXCEPTION 'token_invalido' USING ERRCODE = '28000';
+  END IF;
+  UPDATE public.hub_tokens SET last_used_at = now() WHERE id = v_tok_id;
+
+  WITH elegiveis AS (
+    SELECT p.id, p.full_name, p.role::text AS papel,
+           (CASE WHEN p.role = 'dirigente' THEN COALESCE(p.leadership_section, p.section) ELSE p.section END)::text AS classe
+      FROM public.profiles p
+     WHERE p.role IN ('desbravador', 'dirigente')
+       AND NOT public.is_hidden_from_ranking(p.full_name)
+       AND NOT EXISTS (SELECT 1 FROM public.hub_optout o WHERE o.user_id = p.id)
+       AND EXISTS (
+         SELECT 1 FROM public.points_log pl
+          WHERE pl.target_user_id = p.id AND pl.created_at >= now() - interval '90 days'
+       )
+  ),
+  ev AS (
+    -- Jogos a solo registados em game_plays (uma linha por jogo, membro, modo e dia).
+    SELECT gp.user_id AS uid,
+           replace(gp.game_id, '-', '_') AS tipo,
+           1 AS n, gp.play_date AS dia
+      FROM public.game_plays gp
+     WHERE gp.game_id IN ('vantur', 'vana-codigo', 'vana-sentinela')
+       AND gp.is_finished AND gp.play_date >= v_start_date
+    UNION ALL
+    SELECT r.user_id, 'vana_trilha', 1, r.run_date
+      FROM public.vanatrilha_daily_runs r
+     WHERE r.status IN ('completed', 'failed') AND r.run_date >= v_start_date
+    UNION ALL
+    SELECT a.user_id, 'vana_arca', LEAST(a.n, c_arca_max_dia)::int, a.run_date
+      FROM (
+        SELECT user_id, run_date, count(*) AS n
+          FROM public.vanaarca_runs
+         WHERE status = 'finished' AND run_date >= v_start_date
+         GROUP BY user_id, run_date
+      ) a
+    UNION ALL
+    SELECT q.profile_id, 'pergunta_semana', 1, (min(q.created_at) AT TIME ZONE 'Europe/Lisbon')::date
+      FROM public.vanacoro_answers q
+     WHERE q.profile_id IS NOT NULL AND q.created_at >= v_start
+     GROUP BY q.profile_id, q.question_id
+    -- Jogos ao vivo: 1 por sessão terminada (sem testes, bots nem convidados).
+    UNION ALL
+    SELECT qp.user_id, 'vana_quest', 1, (min(qs.created_at) AT TIME ZONE 'Europe/Lisbon')::date
+      FROM public.vana_quest_participants qp
+      JOIN public.vana_quest_sessions qs ON qs.id = qp.session_id
+     WHERE qs.status = 'finished' AND qp.user_id IS NOT NULL AND NOT COALESCE(qp.is_guest, false)
+       AND qs.created_at >= v_start
+     GROUP BY qp.user_id, qs.id
+    UNION ALL
+    SELECT pl.user_id, 'vana_espada', 1, (min(se.created_at) AT TIME ZONE 'Europe/Lisbon')::date
+      FROM public.vanaespada_players pl
+      JOIN public.vanaespada_sessions se ON se.id = pl.session_id
+     WHERE se.status = 'finished' AND pl.user_id IS NOT NULL AND NOT COALESCE(pl.is_guest, false)
+       AND se.created_at >= v_start
+     GROUP BY pl.user_id, se.id
+    UNION ALL
+    SELECT pl.user_id, 'vana_words', 1, (min(se.created_at) AT TIME ZONE 'Europe/Lisbon')::date
+      FROM public.vanawords_players pl
+      JOIN public.vanawords_sessions se ON se.id = pl.session_id
+     WHERE se.status = 'finished' AND NOT se.is_test_session
+       AND pl.user_id IS NOT NULL AND NOT COALESCE(pl.is_bot, false)
+       AND se.created_at >= v_start
+     GROUP BY pl.user_id, se.id
+    UNION ALL
+    SELECT pl.user_id, 'vana_sketch', 1, (min(se.created_at) AT TIME ZONE 'Europe/Lisbon')::date
+      FROM public.vanasketch_players pl
+      JOIN public.vanasketch_sessions se ON se.id = pl.session_id
+     WHERE se.status = 'finished' AND NOT se.is_test_session
+       AND pl.user_id IS NOT NULL AND NOT COALESCE(pl.is_bot, false)
+       AND se.created_at >= v_start
+     GROUP BY pl.user_id, se.id
+    UNION ALL
+    SELECT pl.user_id, 'vana_camp', 1, (min(se.created_at) AT TIME ZONE 'Europe/Lisbon')::date
+      FROM public.vanacamp_players pl
+      JOIN public.vanacamp_sessions se ON se.id = pl.session_id
+     WHERE se.status = 'finished' AND NOT se.is_test_session
+       AND pl.user_id IS NOT NULL AND NOT COALESCE(pl.is_bot, false)
+       AND se.created_at >= v_start
+     GROUP BY pl.user_id, se.id
+    UNION ALL
+    SELECT pl.profile_id, 'vana_coro', 1, (min(se.created_at) AT TIME ZONE 'Europe/Lisbon')::date
+      FROM public.vanacoro_players pl
+      JOIN public.vanacoro_sessions se ON se.id = pl.session_id
+     WHERE se.status = 'finished' AND NOT se.is_test_session
+       AND pl.profile_id IS NOT NULL AND NOT COALESCE(pl.is_bot, false)
+       AND se.created_at >= v_start
+     GROUP BY pl.profile_id, se.id
+  ),
+  por_tipo AS (
+    SELECT e.uid, e.tipo, SUM(e.n)::int AS n, max(e.dia) AS ultimo
+      FROM ev e JOIN elegiveis el ON el.id = e.uid
+     GROUP BY e.uid, e.tipo
+  ),
+  agg AS (
+    SELECT t.uid,
+           jsonb_object_agg(t.tipo, t.n) AS atividade,
+           max(t.ultimo) AS ultima
+      FROM por_tipo t GROUP BY t.uid
+  )
+  SELECT COALESCE(jsonb_agg(jsonb_build_object(
+           'id', el.id,
+           'nome', public.hub_nome_curto(el.full_name),
+           'classe', el.classe,
+           'papel', el.papel,
+           'ultima_atividade', a.ultima,
+           'atividade', COALESCE(a.atividade, '{}'::jsonb)
+         ) ORDER BY el.id), '[]'::jsonb)
+    INTO v_players
+    FROM elegiveis el LEFT JOIN agg a ON a.uid = el.id;
+
+  -- Líderes (cargo real): só sub e papel, sem atividade nem nome.
+  SELECT COALESCE(jsonb_agg(jsonb_build_object('id', p.id, 'papel', p.role::text) ORDER BY p.id), '[]'::jsonb)
+    INTO v_leaders
+    FROM public.profiles p
+   WHERE p.role IN ('dirigente', 'coordenador')
+     AND NOT public.is_hidden_from_ranking(p.full_name);
+
+  RETURN jsonb_build_object(
+    'versao_api', 1,
+    'nome_clube', (SELECT club_name FROM public.hub_settings WHERE id),
+    'epoca', v_year,
+    'gerado_em', now(),
+    'jogadores', v_players,
+    'lideres', v_leaders
+  );
+END;
+$$;
+
+-- 5. PERMISSÕES ---------------------------------------------------------------------
+REVOKE ALL ON FUNCTION public.hub_is_real_coordinator() FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.hub_gerar_token() FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.hub_revogar_token() FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.hub_estado() FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.hub_definir_nome(text) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.ranking_nacional(text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.hub_is_real_coordinator() TO authenticated;
+GRANT EXECUTE ON FUNCTION public.hub_gerar_token() TO authenticated;
+GRANT EXECUTE ON FUNCTION public.hub_revogar_token() TO authenticated;
+GRANT EXECUTE ON FUNCTION public.hub_estado() TO authenticated;
+GRANT EXECUTE ON FUNCTION public.hub_definir_nome(text) TO authenticated;
+-- O hub chama-a com a chave publishable do clube; é o token que a protege.
+GRANT EXECUTE ON FUNCTION public.ranking_nacional(text) TO anon, authenticated;

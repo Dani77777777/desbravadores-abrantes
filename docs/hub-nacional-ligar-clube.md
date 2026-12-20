@@ -1,0 +1,39 @@
+# Ligar um clube ao Hub Nacional (passos manuais no clube)
+
+O hub nunca recebe XP, Gold, email nem fotos: só a atividade (contagens por jogo), o nome curto e a classe.
+Cada clube mantém os seus dados no seu Supabase.
+
+## 1. Supabase do clube
+
+1. **SQL Editor** → corre `supabase-migration-hub-nacional.sql` (idempotente).
+2. **Project Settings → JWT Keys** → passa para **chaves assimétricas** (ES256 ou RS256).
+   Com a chave HS256 por omissão o OAuth Server não consegue emitir o `id_token`.
+3. **Authentication → URL Configuration** → o *Site URL* tem de ser o domínio do site do clube
+   (ex.: `https://desbravadoresabrantes.pt`). O caminho de autorização é relativo a ele.
+4. **Authentication → OAuth Server** → ativar **OAuth 2.1 server capabilities**.
+   - *Authorization Path*: `/oauth/consent`
+   - *Allow dynamic OAuth apps*: **desligado**.
+5. **Authentication → OAuth Apps → Add a new client**:
+   - Nome: `Hub Nacional dos Desbravadores`
+   - Redirect URIs: `https://<dominio-do-hub>/api/auth/callback/<slug-do-clube>` (exato, sem wildcards)
+   - Client type: **Confidential**; método de autenticação: `client_secret_post`
+   - Guarda o **client_id** e o **client_secret** (o secret só aparece uma vez).
+6. **Settings → API Keys** → copia a chave **publishable** (é pública; o hub precisa dela para chamar o RPC).
+
+## 2. Site do clube (admin)
+
+1. Gestão → **Hub Nacional** (só coordenação real).
+2. Confirma o *Nome do clube no hub*.
+3. **Gerar token** e copia-o (só aparece uma vez). Gerar outro revoga o anterior; também se pode revogar.
+
+## 3. No hub
+
+Depois de o super-admin aprovar o pedido de adesão, o guia do clube pede:
+`client_id`, `client_secret`, URL do Supabase, chave publishable e o token do hub.
+
+## Scopes e privacidade
+
+- O hub deve pedir só `openid` (o identificador `sub` = id do utilizador). `profile` enviaria nome e foto.
+- Cada membro pode sair do ranking nacional em **Perfil → Ranking nacional**.
+- Entram desbravadores e dirigentes (cargo real) com movimento nos últimos 90 dias, sem contas de teste.
+  Coordenadores só aparecem em `lideres` (id + papel) para poderem pedir acesso de líder.

@@ -19,6 +19,7 @@ import { PurchaseHistory } from './PurchaseHistory'
 import { ReceivedGifts, type ReceivedGift } from './ReceivedGifts'
 import { DeleteAccountCard } from './DeleteAccountCard'
 import { AppLocalPcs } from './AppLocalPcs'
+import { HubParticipation } from './HubParticipation'
 import type { MyAppLocalPc } from '@/lib/app-local/accounts'
 import { GenderChoice } from '@/components/profile/GenderChoice'
 import type { Gender } from '@/utils/name-gender'
@@ -45,6 +46,8 @@ interface ProfileSettingsProps {
   purchases: any[]
   receivedGifts?: ReceivedGift[]
   appLocalPcs?: MyAppLocalPc[]
+  /** null = migração do hub por correr (cartão escondido). */
+  hubParticipa?: boolean | null
   vanaTrilhaStations?: number
   clubFamily: MyClubFamily
   familyCode?: string
@@ -86,7 +89,7 @@ function Panel({ icon: Icon, iconClass, title, description, children, className 
   )
 }
 
-export default function ProfileSettings({ profile, user, userEmail, purchases, receivedGifts = [], appLocalPcs = [], vanaTrilhaStations = 0, clubFamily, familyCode }: ProfileSettingsProps) {
+export default function ProfileSettings({ profile, user, userEmail, purchases, receivedGifts = [], appLocalPcs = [], hubParticipa = null, vanaTrilhaStations = 0, clubFamily, familyCode }: ProfileSettingsProps) {
   const [fullName, setFullName] = useState(profile.full_name)
   const [avatar, setAvatar] = useState<AvatarChoice>({ file: null, url: profile.avatar_url || '' })
   const savedGender: Gender | null = profile.gender === 'm' || profile.gender === 'f' ? profile.gender : null
@@ -400,6 +403,8 @@ export default function ProfileSettings({ profile, user, userEmail, purchases, r
           <PurchaseHistory purchases={purchases} />
 
           <AppLocalPcs pcs={appLocalPcs} />
+
+          {hubParticipa !== null && profile.role !== 'coordenador' && <HubParticipation participa={hubParticipa} />}
 
           <ClubFamilyPanel data={clubFamily} userId={user.id} fullName={profile.full_name} initialCode={familyCode} />
 

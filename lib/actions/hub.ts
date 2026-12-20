@@ -1,0 +1,54 @@
+'use server'
+
+// Hub Nacional: token do hub (só coordenação real) e opt-out de cada membro.
+// A segurança vive na BD (supabase-migration-hub-nacional.sql): as funções recusam
+// quem não for coordenador. O token em claro só passa por aqui uma vez, ao ser gerado.
+import { revalidatePath } from 'next/cache'
+import { createClient } from '@/utils/supabase/server'
+
+type Result<T = object> = ({ ok: true } & T) | { ok: false; error: string }
+
+async function currentUser() {
+  const supabase = await createClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  return { supabase, user }
+}
+
+export async function gerarTokenHub(): Promise<Result<{ token: string }>> {
+  const { supabase, user } = await currentUser()
+  if (!user) return { ok: false, error: 'Inicia sessão primeiro.' }
+  const { data, error } = await supabase.rpc('hub_gerar_token')
+  if (error || typeof data !== 'string') return { ok: false, error: error?.message ?? 'Não foi possível gerar o token.' }
+  revalidatePath('/admin')
+  return { ok: true, token: data }
+}
+
+export async function revogarTokenHub(): Promise<Result> {
+  const { supabase, user } = await currentUser()
+  if (!user) return { ok: false, error: 'Inicia sessão primeiro.' }
+  const { error } = await supabase.rpc('hub_revogar_token')
+  if (error) return { ok: false, error: error.message }
+  revalidatePath('/admin')
+  return { ok: true }
+}
+
+export async function definirNomeClubeHub(nome: string): Promise<Result> {
+  const { supabase, user } = await currentUser()
+  if (!user) return { ok: false, error: 'Inicia sessão primeiro.' }
+  const { error } = await supabase.rpc('hub_definir_nome', { p_nome: nome })
+  if (error) return { ok: false, error: error.message }
+  revalidatePath('/admin')
+  return { ok: true }
+}
+
+/** O membro escolhe se aparece (ou não) no ranking nacional. */
+export async function definirParticipacaoHub(participar: boolean): Promise<Result> {
+  const { supabase, user } = await currentUser()
+  if (!user) return { ok: false, error: 'Inicia sessão primeiro.' }
+  const { error } = participar
+    ? await supabase.from('hub_optout').delete().eq('user_id', user.id)
+    : await supabase.from('hub_optout').upsert({ user_id: user.id }, { onConflict: 'user_id' })
+  if (error) return { ok: false, error: error.message }
+  revalidatePath('/profile')
+  return { ok: true }
+}
