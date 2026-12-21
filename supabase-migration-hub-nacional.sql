@@ -5,26 +5,21 @@
 --   • hub_tokens     — o "token do hub" (só o hash fica guardado; o token vê-se uma vez).
 --   • hub_settings   — nome do clube que o hub mostra.
 --   • hub_optout     — membros que não querem aparecer no ranking nacional.
---   • ranking_nacional(p_token) — devolve ATIVIDADE (contagens por tipo), nunca pontos:
---     multiplicadores, campanhas, pontos manuais, transferências, loja e prémios de
---     sorteio do clube não influenciam o ranking nacional.
+--   • ranking_nacional(p_token) — devolve, por membro, o XP DA ÉPOCA (atividade.xp), o mesmo
+--     do Ranking XP do site, por isso a ordem dentro do clube é igual à do site. Entra tudo
+--     o que o site conta (presenças, tarefas, jogos, pontos à mão, multiplicadores...); o
+--     hub corrige diferenças entre clubes com o coeficiente e os alertas.
+--     Decisão de 2026-12-21: substitui a versão que só contava atividade nos jogos.
 --
--- Quem entra: desbravadores e dirigentes (cargo REAL), visíveis no ranking do clube
--- (sem contas de teste nem só com email), com pelo menos um movimento de pontos nos
--- últimos 90 dias (mesmo critério da taxa do Gold da loja) e que não pediram para sair.
--- Coordenadores NÃO entram no ranking; aparecem só em `lideres` (sub + papel) para o
--- hub saber quem pode pedir acesso de líder.
+-- Quem entra: os mesmos do Ranking XP do site (desbravadores e dirigentes de cargo REAL,
+-- sem contas de teste nem só com email), menos quem pediu para sair. Coordenadores NÃO
+-- entram; aparecem só em `lideres` (sub + papel) para o hub saber quem pode pedir acesso
+-- de líder.
 --
--- Tipos de atividade (época = ano civil desde 1 de janeiro, hora de Lisboa):
---   vantur, vana_codigo      partidas terminadas (por modo e dia)      game_plays
---   vana_sentinela           dias com ronda (por pack)                 game_plays
---   vana_trilha              corridas terminadas (ganhas ou perdidas)  vanatrilha_daily_runs
---   vana_arca                partidas terminadas, no máximo 5 por dia  vanaarca_runs
---   pergunta_semana          perguntas distintas respondidas           vanacoro_answers
---   vana_quest, vana_espada, vana_words, vana_sketch, vana_camp, vana_coro
---                            sessões terminadas em que jogou (sem testes, bots nem convidados)
--- Fora de propósito: Modo Infinito, prémios semanais do VanaArca, prémios de sorteios,
--- presenças, tarefas, inquéritos, loja, quotas e tudo o que a coordenação dá à mão.
+-- Também seguem, só como informação, as contagens dos jogos desde 1 de janeiro:
+--   vantur, vana_codigo, vana_sentinela (game_plays), vana_trilha, vana_arca (máx. 5/dia),
+--   pergunta_semana, vana_quest, vana_espada, vana_words, vana_sketch, vana_camp, vana_coro.
+-- ultima_atividade = último dia com XP ganho ou com um jogo (ativo = últimos 30 dias no hub).
 --
 -- Corre este ficheiro inteiro no SQL Editor do Supabase. É idempotente.
 -- ============================================
@@ -165,16 +160,20 @@ BEGIN
   UPDATE public.hub_tokens SET last_used_at = now() WHERE id = v_tok_id;
 
   WITH elegiveis AS (
-    SELECT p.id, p.full_name, p.role::text AS papel,
+    SELECT p.id, p.full_name, p.role::text AS papel, p.season_xp,
            (CASE WHEN p.role = 'dirigente' THEN COALESCE(p.leadership_section, p.section) ELSE p.section END)::text AS classe
       FROM public.profiles p
      WHERE p.role IN ('desbravador', 'dirigente')
        AND NOT public.is_hidden_from_ranking(p.full_name)
        AND NOT EXISTS (SELECT 1 FROM public.hub_optout o WHERE o.user_id = p.id)
-       AND EXISTS (
-         SELECT 1 FROM public.points_log pl
-          WHERE pl.target_user_id = p.id AND pl.created_at >= now() - interval '90 days'
-       )
+       -- Os mesmos que o Ranking XP do site (vista leaderboard), menos quem saiu do hub.
+  ),
+  ultimo_xp AS (
+    -- Último dia com XP ganho: conta para "ativo nos últimos 30 dias" no hub.
+    SELECT pl.target_user_id AS uid, (max(pl.created_at) AT TIME ZONE 'Europe/Lisbon')::date AS dia
+      FROM public.points_log pl
+     WHERE pl.amount_xp > 0 AND pl.created_at >= v_start
+     GROUP BY pl.target_user_id
   ),
   ev AS (
     -- Jogos a solo registados em game_plays (uma linha por jogo, membro, modo e dia).
@@ -260,16 +259,20 @@ BEGIN
            max(t.ultimo) AS ultima
       FROM por_tipo t GROUP BY t.uid
   )
+  -- 'xp' = XP da época, igual ao Ranking XP do site (decide a posição no hub);
+  -- as contagens dos jogos seguem só como informação.
   SELECT COALESCE(jsonb_agg(jsonb_build_object(
            'id', el.id,
            'nome', public.hub_nome_curto(el.full_name),
            'classe', el.classe,
            'papel', el.papel,
-           'ultima_atividade', a.ultima,
-           'atividade', COALESCE(a.atividade, '{}'::jsonb)
+           'ultima_atividade', NULLIF(GREATEST(COALESCE(a.ultima, '-infinity'::date), COALESCE(u.dia, '-infinity'::date)), '-infinity'::date),
+           'atividade', COALESCE(a.atividade, '{}'::jsonb) || jsonb_build_object('xp', GREATEST(el.season_xp, 0))
          ) ORDER BY el.id), '[]'::jsonb)
     INTO v_players
-    FROM elegiveis el LEFT JOIN agg a ON a.uid = el.id;
+    FROM elegiveis el
+    LEFT JOIN agg a ON a.uid = el.id
+    LEFT JOIN ultimo_xp u ON u.uid = el.id;
 
   -- Líderes (cargo real): só sub e papel, sem atividade nem nome.
   SELECT COALESCE(jsonb_agg(jsonb_build_object('id', p.id, 'papel', p.role::text) ORDER BY p.id), '[]'::jsonb)
