@@ -7,7 +7,7 @@ import { Card, CardContent } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { toast } from 'sonner'
 import { useRouter } from 'next/navigation'
-import { CheckCircle2, RotateCcw, Clock, Check, Banknote, Key, UserX, Coins, CalendarClock, Trash2, HandCoins, Pencil, Truck, PackageCheck, Undo2, Gift } from 'lucide-react'
+import { CheckCircle2, RotateCcw, Clock, Check, Banknote, Key, UserX, Coins, CalendarClock, Trash2, HandCoins, Pencil, Truck, PackageCheck, Undo2, Gift, Globe2, X } from 'lucide-react'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { formatEur, formatDeadline } from '@/lib/store-economy'
 import { METHOD_LABELS, formatCents, supplierHoldings, type CashMovement, type PaymentMethod } from '@/lib/cofre'
@@ -112,7 +112,22 @@ export function OrderManagement({ initialPurchases, profile, products, coordinat
     )
   }
 
-  const awaitingPayment = initialPurchases.filter(p => p.status === 'pending' && !p.paid_at)
+  // Reservas do Hub Nacional (supabase-migration-hub-loja.sql): a direção aceita ou recusa primeiro.
+  const hubToDecide = initialPurchases.filter(p => p.status === 'pending' && p.hub_estado === 'por_aceitar')
+  const handleHubDecision = (order: any, accept: boolean) => {
+    let reason: string | null = null
+    if (!accept) {
+      reason = prompt(`Recusar a reserva de ${order.buyer_name} (${order.hub_clube})? ${order.store_products?.is_preorder ? '' : 'As unidades voltam ao stock. '}Podes escrever o motivo (aparece a quem reservou):`)
+      if (reason === null) return
+    }
+    runAction(
+      order.id,
+      () => supabase.rpc('hub_loja_decidir', { p_purchase_id: order.id, p_aceitar: accept, p_motivo: reason?.trim() || null }),
+      accept ? 'Reserva aceite. Fica por pagar até ao encontro.' : 'Reserva recusada.'
+    )
+  }
+
+  const awaitingPayment = initialPurchases.filter(p => p.status === 'pending' && !p.paid_at && p.hub_estado !== 'por_aceitar')
   const awaitingDelivery = initialPurchases.filter(p => p.status === 'pending' && p.paid_at && !p.is_gift)
   const openGifts = initialPurchases.filter(p => p.status === 'pending' && p.paid_at && p.is_gift)
   const giftTotals = openGifts.reduce((acc, o) => {
@@ -217,6 +232,7 @@ export function OrderManagement({ initialPurchases, profile, products, coordinat
     const isDigital = order.store_products?.type === 'digital'
     const isPreorder = !!order.store_products?.is_preorder
     const busy = loading === order.id
+    const hubPending = order.hub_estado === 'por_aceitar'
 
     return (
       <Card className={tone === 'orange' ? 'border-orange-100 bg-orange-50/10' : 'border-blue-100 bg-blue-50/10'}>
@@ -232,7 +248,11 @@ export function OrderManagement({ initialPurchases, profile, products, coordinat
               <div className="min-w-0">
                 <div className="flex items-center gap-2 flex-wrap">
                   <h4 className="font-bold text-gray-900 truncate">{buyerName(order)}</h4>
-                  {isGuest && (
+                  {order.hub_reserva_id ? (
+                    <Badge variant="outline" className="text-[9px] font-black uppercase text-indigo-700 border-indigo-200 bg-indigo-50 gap-1">
+                      <Globe2 className="w-3 h-3" /> Hub · {order.hub_clube}
+                    </Badge>
+                  ) : isGuest && (
                     <Badge variant="outline" className="text-[9px] font-black uppercase text-gray-500 border-gray-200 gap-1">
                       <UserX className="w-3 h-3" /> Convidado
                     </Badge>
@@ -245,9 +265,11 @@ export function OrderManagement({ initialPurchases, profile, products, coordinat
                 </div>
                 <p className="text-xs text-gray-500 font-medium">
                   {order.payment_ref && <span className="font-mono font-bold text-gray-600">{order.payment_ref} • </span>}
-                  {isGuest
-                    ? 'Compra sem conta'
-                    : SECTION_LABELS[order.profiles?.section] || order.profiles?.section}
+                  {order.hub_reserva_id
+                    ? 'Reserva no Hub Nacional'
+                    : isGuest
+                      ? 'Compra sem conta'
+                      : SECTION_LABELS[order.profiles?.section] || order.profiles?.section}
                   {' • '}{new Date(order.created_at).toLocaleDateString('pt-PT')}
                 </p>
               </div>
@@ -255,7 +277,9 @@ export function OrderManagement({ initialPurchases, profile, products, coordinat
 
             <div className={`flex-1 px-4 py-2 rounded-lg border bg-white/60 ${tone === 'orange' ? 'border-orange-100/50' : 'border-blue-100/50'}`}>
               <p className={`text-[10px] font-black uppercase mb-0.5 ${tone === 'orange' ? 'text-orange-600' : 'text-blue-600'}`}>
-                {isPaid ? (order.is_gift ? 'Pago — para oferecer' : 'Pago — por entregar') : `Aguarda pagamento ${waitingLabel(daysWaiting(order))}`}
+                {hubPending
+                  ? `Reserva do hub por aceitar · ${waitingLabel(daysWaiting(order))}`
+                  : isPaid ? (order.is_gift ? 'Pago — para oferecer' : 'Pago — por entregar') : `Aguarda pagamento ${waitingLabel(daysWaiting(order))}`}
                 {isPreorder && <span className="ml-1.5 text-teal-600">· Reserva</span>}
               </p>
               <div className="flex items-center justify-between gap-2 flex-wrap">
@@ -288,10 +312,22 @@ export function OrderManagement({ initialPurchases, profile, products, coordinat
                   <span className="break-all">{order.digital_key_delivered}</span>
                 </div>
               )}
+              {order.hub_nota && (
+                <p className="mt-1.5 text-[11px] text-indigo-800">«{order.hub_nota}»</p>
+              )}
             </div>
 
             <div className="flex items-center gap-2 shrink-0 flex-wrap">
-              {!isPaid ? (
+              {hubPending ? (
+                <>
+                  <Button size="sm" className="bg-indigo-600 hover:bg-indigo-700 gap-1.5 h-9" onClick={() => handleHubDecision(order, true)} disabled={busy}>
+                    <Check className="w-4 h-4" /> Aceitar
+                  </Button>
+                  <Button variant="outline" size="sm" className="text-red-600 border-red-100 hover:bg-red-50 gap-1.5 h-9" onClick={() => handleHubDecision(order, false)} disabled={busy}>
+                    <X className="w-4 h-4" /> Recusar
+                  </Button>
+                </>
+              ) : !isPaid ? (
                 <>
                   <Button
                     size="sm"
@@ -323,7 +359,7 @@ export function OrderManagement({ initialPurchases, profile, products, coordinat
                   <Check className="w-4 h-4" /> Entregar
                 </Button>
               )}
-              {!(order.gift_delivered > 0) && (
+              {!hubPending && !(order.gift_delivered > 0) && (
                 <Button
                   variant="outline"
                   size="sm"
@@ -434,6 +470,20 @@ export function OrderManagement({ initialPurchases, profile, products, coordinat
         </div>
       )}
 
+      {/* Reservas do Hub Nacional por aceitar */}
+      {hubToDecide.length > 0 && (
+        <div className="space-y-3">
+          <h3 className="text-sm font-bold text-indigo-600 uppercase tracking-wider flex items-center gap-2">
+            <Globe2 className="w-4 h-4" /> Reservas do Hub Nacional ({hubToDecide.length})
+          </h3>
+          <p className="text-xs text-gray-500 -mt-1">
+            Membros de outros clubes reservaram no hub. As unidades já estão guardadas. Aceita se conseguires entregar
+            (o pagamento e a entrega combinam-se entre os clubes); recusa e as unidades voltam ao stock.
+          </p>
+          {hubToDecide.map(order => <OrderCard key={order.id} order={order} tone="orange" />)}
+        </div>
+      )}
+
       {/* Awaiting payment */}
       <div className="space-y-3">
         <h3 className="text-sm font-bold text-gray-400 uppercase tracking-wider flex items-center gap-2">
@@ -524,7 +574,9 @@ export function OrderManagement({ initialPurchases, profile, products, coordinat
                   <div className="min-w-0">
                     <div className="truncate">
                       <span className="font-bold text-gray-700">{buyerName(order)}</span>
-                      {!order.user_id && <span className="ml-1 text-[9px] font-black text-gray-400 uppercase">(convidado)</span>}
+                      {order.hub_reserva_id
+                        ? <span className="ml-1 text-[9px] font-black text-indigo-400 uppercase">(hub · {order.hub_clube})</span>
+                        : !order.user_id && <span className="ml-1 text-[9px] font-black text-gray-400 uppercase">(convidado)</span>}
                       <span className="mx-2 text-gray-300">•</span>
                       <span className="text-gray-500">
                         {order.store_products?.name}{(order.quantity || 1) > 1 && ` × ${order.quantity}`}
@@ -544,7 +596,7 @@ export function OrderManagement({ initialPurchases, profile, products, coordinat
                 <div className="flex items-center gap-3 shrink-0">
                   <span className="text-xs font-bold text-gray-500">{formatEur(Number(order.amount_due_eur))}</span>
                   <Badge variant="outline" className={`text-[10px] font-black ${order.status === 'delivered' ? 'bg-green-50 text-green-700 border-green-100' : 'bg-red-50 text-red-700 border-red-100'}`}>
-                    {order.status === 'delivered' ? 'ENTREGUE' : 'REEMBOLSADO'}
+                    {order.status === 'delivered' ? 'ENTREGUE' : order.hub_estado === 'recusada' ? 'RECUSADA' : 'REEMBOLSADO'}
                   </Badge>
                   {order.status === 'delivered' ? !order.is_gift && (
                     <Button

@@ -51,6 +51,16 @@ export async function definirFotosHub(enviar: boolean): Promise<Result> {
   return { ok: true }
 }
 
+/** Coordenação: ligar/desligar a loja no hub e o máximo de reservas por pagar. */
+export async function definirLojaHub(ativa: boolean, maxAbertas?: number): Promise<Result> {
+  const { supabase, user } = await currentUser()
+  if (!user) return { ok: false, error: 'Inicia sessão primeiro.' }
+  const { error } = await supabase.rpc('hub_definir_loja', { p_ativa: ativa, p_max_abertas: maxAbertas ?? null })
+  if (error) return { ok: false, error: error.message }
+  revalidatePath('/admin')
+  return { ok: true }
+}
+
 /** O membro escolhe se aparece (ou não) no ranking nacional. */
 export async function definirParticipacaoHub(participar: boolean): Promise<Result> {
   const { supabase, user } = await currentUser()

@@ -12,7 +12,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, Dialog
 import { Badge } from '@/components/ui/badge'
 import { toast } from 'sonner'
 import { useRouter } from 'next/navigation'
-import { Plus, Edit, Trash2, Key, Image as ImageIcon, Package, Check, ShoppingBag, Upload, Loader2, X, Coins, Layers, CalendarClock, Truck, Lock } from 'lucide-react'
+import { Plus, Edit, Trash2, Key, Image as ImageIcon, Package, Check, ShoppingBag, Upload, Loader2, X, Coins, Layers, CalendarClock, Truck, Lock, Globe2 } from 'lucide-react'
 import { DigitalKeyManager } from './DigitalKeyManager'
 import { CoordinatorSelect, coordinatorName, type Coordinator } from './cofre/fields'
 import { computeStoreEconomy, formatEur, goldCostFor, isPreorderOpen, formatDeadline, deadlineFromDateInput, dateInputFromDeadline } from '@/lib/store-economy'
@@ -30,6 +30,8 @@ interface ProductManagementProps {
   // Pré-vendas com custo: quem encomenda ao fornecedor (coordenadores reais).
   coordinators: Coordinator[]
   currentUserId: string
+  // «Partilhar no Hub Nacional»: só aparece depois de correr supabase-migration-hub-loja.sql.
+  hubShare?: boolean
 }
 
 const SECTION_OPTIONS = [
@@ -40,7 +42,7 @@ const SECTION_OPTIONS = [
   { value: 'embaixadores', label: 'Embaixadores' },
 ]
 
-export function ProductManagement({ products, profile, members, events, goldRate, reservationCounts, paidCounts, coordinators, currentUserId }: ProductManagementProps) {
+export function ProductManagement({ products, profile, members, events, goldRate, reservationCounts, paidCounts, coordinators, currentUserId, hubShare = false }: ProductManagementProps) {
   const supabase = createClient()
   const router = useRouter()
   const [isDialogOpen, setIsDialogOpen] = useState(false)
@@ -64,6 +66,7 @@ export function ProductManagement({ products, profile, members, events, goldRate
   const [imageUrl, setImageUrl] = useState('')
   const [restrictions, setRestrictions] = useState<string[]>([])
   const [minLevel, setMinLevel] = useState(0)
+  const [hubVisible, setHubVisible] = useState(false)
   const [loading, setLoading] = useState(false)
   const [uploadingImage, setUploadingImage] = useState(false)
 
@@ -122,6 +125,7 @@ export function ProductManagement({ products, profile, members, events, goldRate
     setImageUrl('')
     setRestrictions([])
     setMinLevel(0)
+    setHubVisible(false)
     setEditingProduct(null)
   }
 
@@ -141,6 +145,7 @@ export function ProductManagement({ products, profile, members, events, goldRate
     setImageUrl(product.image_url || '')
     setRestrictions(product.restrictions || [])
     setMinLevel(product.min_level || 0)
+    setHubVisible(!!product.hub_visible)
     setIsDialogOpen(true)
   }
 
@@ -178,7 +183,9 @@ export function ProductManagement({ products, profile, members, events, goldRate
         image_url: imageUrl || null,
         restrictions,
         min_level: minLevel,
-        is_active: true
+        is_active: true,
+        // Só artigos públicos vão para o hub (a base de dados também o garante).
+        ...(hubShare ? { hub_visible: hubVisible && minLevel === 0 && restrictions.length === 0 } : {}),
       }
 
       if (editingProduct) {
@@ -446,6 +453,28 @@ export function ProductManagement({ products, profile, members, events, goldRate
                     ))}
                   </div>
                 </div>
+                {hubShare && (() => {
+                  const isPublic = minLevel === 0 && restrictions.length === 0
+                  return (
+                    <label className={`col-span-2 flex items-start gap-3 rounded-xl border p-3 ${isPublic ? 'border-indigo-100 bg-indigo-50/40 cursor-pointer' : 'border-gray-100 bg-gray-50 opacity-70'}`}>
+                      <input
+                        type="checkbox"
+                        className="mt-0.5 h-4 w-4 accent-indigo-600"
+                        checked={isPublic && hubVisible}
+                        disabled={!isPublic}
+                        onChange={e => setHubVisible(e.target.checked)}
+                      />
+                      <span className="text-sm">
+                        <span className="flex items-center gap-1.5 font-bold text-indigo-900"><Globe2 className="w-3.5 h-3.5" /> Partilhar no Hub Nacional</span>
+                        <span className="block text-xs text-gray-600">
+                          {isPublic
+                            ? 'Membros de outros clubes podem reservá-lo no hub, como convidados (sem Gold). Tu aceitas ou recusas em Encomendas; o pagamento e a entrega são em mão. Só aparece se a loja estiver ligada em Hub Nacional.'
+                            : 'Só artigos públicos: sem nível mínimo e sem restrições de secção.'}
+                        </span>
+                      </span>
+                    </label>
+                  )
+                })()}
               </div>
               <DialogFooter>
                 <Button type="submit" className="w-full bg-blue-800 hover:bg-blue-900" disabled={loading}>
@@ -498,6 +527,9 @@ export function ProductManagement({ products, profile, members, events, goldRate
                       </span>
                       {(product.max_discount_percent || 0) > 0 && (
                         <span className="font-bold text-yellow-700">• Gold até −{product.max_discount_percent}%</span>
+                      )}
+                      {product.hub_visible && (
+                        <span className="font-bold flex items-center gap-1 text-indigo-700"><Globe2 className="w-3 h-3" /> Hub Nacional</span>
                       )}
                       {product.type === 'physical' && product.is_preorder && (
                         <span className="font-bold flex items-center gap-1 text-teal-700">

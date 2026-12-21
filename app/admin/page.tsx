@@ -21,7 +21,7 @@ import { QuotasPanel, type QuotasData } from './components/quotas/QuotasPanel'
 import { SeasonsPanel } from './components/SeasonsPanel'
 import { RetrospectivePanel } from './components/RetrospectivePanel'
 import { VanaLocalPanel } from './components/VanaLocalPanel'
-import { HubPanel, type HubEstado } from './components/HubPanel'
+import { HubPanel, type HubEstado, type HubLojaEstado } from './components/HubPanel'
 import { listDevices, type DeviceListItem } from '@/lib/app-local/server'
 import { listAssignableMembers, listRejectedBatches, listUnassigned } from '@/lib/app-local/results'
 import { processRankingSeasonReset } from '@/lib/ranking-seasons-server'
@@ -166,6 +166,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
   let storeSettings = null
   let supplierMovements: CashMovement[] = []
   let giftRecipients: GiftRecipient[] = []
+  let hubShare = false
 
   // Loja (dinheiro, preços e chaves): só coordenadores REAIS, nunca ajudantes.
   if (profile.role === 'coordenador') {
@@ -190,6 +191,15 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
         ordered_by: c?.ordered_by ?? null,
       }
     })
+
+    // «Partilhar no Hub Nacional» (supabase-migration-hub-loja.sql). Lido à parte para a Loja
+    // não partir antes de a migração correr; sem a coluna, a opção não aparece.
+    const { data: hubRows, error: hubErr } = await supabase.from('store_products').select('id, hub_visible')
+    if (!hubErr) {
+      hubShare = true
+      const shared = new Map((hubRows || []).map((r: { id: string; hub_visible: boolean }) => [r.id, r.hub_visible]))
+      products = products.map((p) => ({ ...p, hub_visible: shared.get(p.id as string) ?? false }))
+    }
 
     const { data: storePurchases } = await supabase
       .from('store_purchases')
@@ -376,9 +386,12 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
 
   // Hub Nacional (null = migração supabase-migration-hub-nacional.sql por correr).
   let hubEstado: HubEstado | null = null
+  // Loja no hub (null = migração supabase-migration-hub-loja.sql por correr).
+  let hubLoja: HubLojaEstado | null = null
   if (activeTab === 'hub' && isRealCoordenador) {
-    const { data: hubData } = await supabase.rpc('hub_estado')
+    const [{ data: hubData }, { data: lojaData }] = await Promise.all([supabase.rpc('hub_estado'), supabase.rpc('hub_loja_estado')])
     hubEstado = (hubData as HubEstado | null) ?? null
+    hubLoja = (lojaData as HubLojaEstado | null) ?? null
   }
 
   // Disponibilidade dos jogos (aba "Jogos")
@@ -656,7 +669,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
         {activeTab === 'vana-local' && isRealCoordenador && <VanaLocalPanel devices={appLocalDevices} unassigned={appLocalUnassigned} rejected={appLocalRejected} members={appLocalMembers} />}
 
         {/* Audit tab */}
-        {activeTab === 'hub' && isRealCoordenador && <HubPanel estado={hubEstado} />}
+        {activeTab === 'hub' && isRealCoordenador && <HubPanel estado={hubEstado} loja={hubLoja} />}
         {activeTab === 'audit' && isRealCoordenador && (
           <AuditPanel members={members || []} />
         )}
@@ -724,6 +737,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
             settings={storeSettings}
             supplierMovements={supplierMovements}
             giftRecipients={giftRecipients}
+            hubShare={hubShare}
           />
         )}
       </main>

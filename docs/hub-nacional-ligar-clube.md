@@ -6,6 +6,8 @@ Cada clube mantém os seus dados no seu Supabase.
 ## 1. Supabase do clube
 
 1. **SQL Editor** → corre `supabase-migration-hub-nacional.sql` (idempotente).
+   Para a loja partilhada, corre a seguir `supabase-migration-hub-loja.sql` (precisa da Loja com as
+   compras para oferecer). Depois liga «Loja no hub» e escolhe os artigos na Gestão → Hub Nacional.
 2. **Project Settings → JWT Keys** → passa para **chaves assimétricas** (ES256 ou RS256).
    Com a chave HS256 por omissão o OAuth Server não consegue emitir o `id_token`.
 3. **Authentication → URL Configuration** → o *Site URL* tem de ser o domínio do site do clube

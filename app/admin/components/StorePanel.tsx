@@ -17,6 +17,8 @@ import type { CashMovement } from '@/lib/cofre'
 import type { GiftRecipient } from '@/lib/store-gifts'
 
 interface StorePanelProps {
+  // «Partilhar no Hub Nacional» disponível (migração supabase-migration-hub-loja.sql corrida).
+  hubShare?: boolean
   profile: any
   products: any[]
   initialPurchases: any[]
@@ -30,7 +32,7 @@ interface StorePanelProps {
   giftRecipients: GiftRecipient[]
 }
 
-export function StorePanel({ profile, products, initialPurchases, members, events, rateInfo, settings, supplierMovements, giftRecipients }: StorePanelProps) {
+export function StorePanel({ profile, products, initialPurchases, members, events, rateInfo, settings, supplierMovements, giftRecipients, hubShare = false }: StorePanelProps) {
   const supabase = createClient()
   const router = useRouter()
   const [ecoOpen, setEcoOpen] = useState(false)
@@ -176,6 +178,7 @@ export function StorePanel({ profile, products, initialPurchases, members, event
 
         <TabsContent value="products" className="mt-6">
           <ProductManagement
+            hubShare={hubShare}
             products={products}
             profile={profile}
             members={members}

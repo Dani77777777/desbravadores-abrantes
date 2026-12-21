@@ -3,8 +3,8 @@
 import { useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
-import { Globe2, KeyRound, Copy, ShieldOff, AlertTriangle, ImageIcon } from 'lucide-react'
-import { definirFotosHub, definirNomeClubeHub, gerarTokenHub, revogarTokenHub } from '@/lib/actions/hub'
+import { Globe2, KeyRound, Copy, ShieldOff, AlertTriangle, ImageIcon, Store } from 'lucide-react'
+import { definirFotosHub, definirLojaHub, definirNomeClubeHub, gerarTokenHub, revogarTokenHub } from '@/lib/actions/hub'
 
 export type HubEstado = {
   club_name: string
@@ -16,15 +16,25 @@ export type HubEstado = {
   enviar_fotos?: boolean
 }
 
+/** Loja no hub (supabase-migration-hub-loja.sql). */
+export type HubLojaEstado = {
+  loja_ativa: boolean
+  loja_max_abertas: number
+  por_aceitar: number
+  /** Só os artigos partilhados (hub_visible). */
+  artigos: { id: string; nome: string; tipo: 'physical' | 'digital'; ativo: boolean; preco_eur: number }[]
+}
+
 const fmt = (iso: string | null) =>
   iso ? new Date(iso).toLocaleString('pt-PT', { timeZone: 'Europe/Lisbon', dateStyle: 'short', timeStyle: 'short' }) : '—'
 
 /** Hub Nacional: nome do clube, token do hub (gerar/revogar) e passos de ligação. */
-export function HubPanel({ estado }: { estado: HubEstado | null }) {
+export function HubPanel({ estado, loja }: { estado: HubEstado | null; loja: HubLojaEstado | null }) {
   const router = useRouter()
   const [pending, start] = useTransition()
   const [token, setToken] = useState<string | null>(null)
   const [nome, setNome] = useState(estado?.club_name ?? '')
+  const [maxAbertas, setMaxAbertas] = useState(String(loja?.loja_max_abertas ?? 20))
 
   if (!estado) {
     return (
@@ -86,6 +96,65 @@ export function HubPanel({ estado }: { estado: HubEstado | null }) {
             className={`relative mt-1 h-7 w-12 shrink-0 rounded-full transition disabled:opacity-50 ${estado.enviar_fotos ? 'bg-blue-600' : 'bg-gray-300'}`}>
             <span className={`absolute top-1 h-5 w-5 rounded-full bg-white shadow transition-all ${estado.enviar_fotos ? 'left-6' : 'left-1'}`} />
           </button>
+        </div>
+      )}
+
+      {loja ? (
+        <div className="rounded-2xl border bg-white p-5 shadow-sm space-y-4">
+          <div className="flex items-start gap-4">
+            <div className="flex-1">
+              <h3 className="flex items-center gap-2 font-bold text-gray-900"><Store className="w-4 h-4" /> Loja no hub</h3>
+              <p className="mt-1 text-sm text-gray-600">
+                Membros de outros clubes veem os artigos partilhados e reservam-nos no hub. A reserva aparece em
+                Loja → Encomendas para aceitares ou recusares. O pagamento e a entrega fazem-se em mão, entre os clubes
+                (por exemplo num encontro). O hub nunca recebe dinheiro. As reservas do hub não caducam por falta de pagamento.
+              </p>
+              {loja.por_aceitar > 0 && (
+                <a href="/admin?tab=store" className="mt-2 inline-flex rounded-full bg-amber-100 px-3 py-1 text-xs font-bold text-amber-900 hover:bg-amber-200">
+                  {loja.por_aceitar} {loja.por_aceitar === 1 ? 'reserva por aceitar' : 'reservas por aceitar'} →
+                </a>
+              )}
+            </div>
+            <button role="switch" aria-checked={loja.loja_ativa} aria-label="Loja no hub" disabled={pending}
+              onClick={() => run(() => definirLojaHub(!loja.loja_ativa), loja.loja_ativa ? 'A loja saiu do hub.' : 'A loja aparece no hub na próxima sincronização (até 1 hora).')}
+              className={`relative mt-1 h-7 w-12 shrink-0 rounded-full transition disabled:opacity-50 ${loja.loja_ativa ? 'bg-blue-600' : 'bg-gray-300'}`}>
+              <span className={`absolute top-1 h-5 w-5 rounded-full bg-white shadow transition-all ${loja.loja_ativa ? 'left-6' : 'left-1'}`} />
+            </button>
+          </div>
+
+          <div className="flex flex-wrap items-end gap-2">
+            <label className="text-sm font-semibold text-gray-800" htmlFor="hub-max">
+              Máximo de reservas do hub por pagar
+              <input id="hub-max" type="number" min={1} max={200} value={maxAbertas} onChange={(e) => setMaxAbertas(e.target.value)}
+                className="mt-1 block w-28 border rounded-xl px-3 py-2 text-sm" />
+            </label>
+            <button disabled={pending || Number(maxAbertas) === loja.loja_max_abertas}
+              onClick={() => run(() => definirLojaHub(loja.loja_ativa, Number(maxAbertas)), 'Máximo guardado.')}
+              className="px-4 py-2 rounded-xl text-sm font-semibold bg-blue-600 text-white disabled:opacity-50">Guardar</button>
+          </div>
+
+          <div>
+            <p className="text-sm font-semibold text-gray-800">Artigos partilhados ({loja.artigos.length})</p>
+            <p className="text-xs text-gray-500">
+              Escolhe-se em cada artigo: Loja → Produtos → editar → «Partilhar no Hub Nacional». Só artigos públicos
+              (sem nível mínimo e sem restrições de secção), físicos ou digitais. Nos digitais, quem reservou vê a chave no hub depois de pago.
+            </p>
+            {loja.artigos.length > 0 && (
+              <ul className="mt-2 flex flex-wrap gap-2">
+                {loja.artigos.map((a) => (
+                  <li key={a.id} className={`rounded-full px-3 py-1 text-xs font-semibold ${a.ativo ? 'bg-indigo-50 text-indigo-800' : 'bg-gray-100 text-gray-400 line-through'}`}
+                    title={a.ativo ? undefined : 'Inativo: não aparece no hub'}>
+                    {a.nome}{a.tipo === 'digital' && ' · digital'}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </div>
+      ) : (
+        <div className="rounded-2xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-900">
+          <p className="font-semibold flex items-center gap-2"><Store className="w-4 h-4" /> Loja no hub</p>
+          <p className="mt-1">Para mostrares artigos no hub, corre <code>supabase-migration-hub-loja.sql</code> no SQL Editor do Supabase deste clube.</p>
         </div>
       )}
 
