@@ -122,9 +122,10 @@ export function Navbar({ user, profile }: NavbarProps) {
   const isActive = (href: string) =>
     href === '/' ? pathname === '/' : pathname === href || pathname?.startsWith(href + '/')
 
-  // Com sessão há muitos links: o menu completo só aparece a partir de lg.
-  const desktopOnly = user ? 'hidden lg:flex' : 'hidden md:flex'
-  const mobileOnly = user ? 'flex lg:hidden' : 'flex md:hidden'
+  // O menu completo (links + botões) só cabe a partir de lg, com ou sem sessão;
+  // abaixo disso, o "Entrar" ficava por cima dos links.
+  const desktopOnly = 'hidden lg:flex'
+  const mobileOnly = 'flex lg:hidden'
 
   return (
     <nav className="sticky top-0 z-50 text-white shadow-lg shadow-blue-950/20">
@@ -295,7 +296,7 @@ export function Navbar({ user, profile }: NavbarProps) {
 
       {/* Menu (telemóvel) */}
       {isOpen && (
-        <div className={`${user ? 'lg:hidden' : 'md:hidden'} fixed inset-0 z-[60] overflow-y-auto bg-blue-950 animate-in fade-in duration-200`}>
+        <div className={`lg:hidden fixed inset-0 z-[60] overflow-y-auto bg-blue-950 animate-in fade-in duration-200`}>
           <div
             aria-hidden
             className="pointer-events-none absolute inset-0"
