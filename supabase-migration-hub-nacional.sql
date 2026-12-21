@@ -20,6 +20,8 @@
 --   vantur, vana_codigo, vana_sentinela (game_plays), vana_trilha, vana_arca (máx. 5/dia),
 --   pergunta_semana, vana_quest, vana_espada, vana_words, vana_sketch, vana_camp, vana_coro.
 -- ultima_atividade = último dia com XP ganho ou com um jogo (ativo = últimos 30 dias no hub).
+-- proximas_atividades = os 3 próximos eventos do clube (título, início, online), para o mapa do hub.
+-- A morada vem de lib/club-info.ts, servida em /api/hub/clube (a mesma da página de Contactos).
 --
 -- Corre este ficheiro inteiro no SQL Editor do Supabase. É idempotente.
 -- ============================================
@@ -162,6 +164,7 @@ DECLARE
   v_players jsonb;
   v_leaders jsonb;
   v_fotos boolean := COALESCE((SELECT enviar_fotos FROM public.hub_settings WHERE id), false);
+  v_eventos jsonb;
 BEGIN
   IF p_token IS NULL OR p_token = '' THEN
     RAISE EXCEPTION 'token_invalido' USING ERRCODE = '28000';
@@ -297,8 +300,19 @@ BEGIN
    WHERE p.role IN ('dirigente', 'coordenador')
      AND NOT public.is_hidden_from_ranking(p.full_name);
 
+  -- Próximas atividades do clube (para quem o encontra no mapa do hub): só título, início
+  -- e se é online. Nunca o link online nem a descrição.
+  SELECT COALESCE(jsonb_agg(jsonb_build_object('titulo', e.title, 'inicio', e.start_at, 'online', e.is_online) ORDER BY e.start_at), '[]'::jsonb)
+    INTO v_eventos
+    FROM (
+      SELECT title, start_at, is_online FROM public.events
+       WHERE start_at > now() AND NOT is_finished
+       ORDER BY start_at LIMIT 3
+    ) e;
+
   RETURN jsonb_build_object(
     'versao_api', 1,
+    'proximas_atividades', v_eventos,
     'nome_clube', (SELECT club_name FROM public.hub_settings WHERE id),
     'epoca', v_year,
     'gerado_em', now(),

@@ -60,7 +60,7 @@ Trocar "Desbravadores (de) Abrantes", "DBV Abrantes" e "Abrantes" pelo nome do c
 `components/landing/LandingPage.tsx` tem texto escrito para Abrantes (linhas ~142, 235, 247, 407–460 "O nosso clube", 752). Reescrever com a história e as fotos do clube novo.
 
 ### 2.3 Contactos
-`app/contacts/page.tsx` (linhas 26–29, 135, 177): Instagram, YouTube, email da direção e morada da sede.
+`lib/club-info.ts`: Instagram, YouTube, WhatsApp, email da direção e morada da sede (usados pela página de Contactos e pelo mapa do Hub Nacional).
 
 ### 2.4 Endereço do site
 O endereço público vem de `NEXT_PUBLIC_SITE_URL`, mas há sítios com o de Abrantes escrito:

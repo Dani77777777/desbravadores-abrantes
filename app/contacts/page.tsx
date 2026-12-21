@@ -5,6 +5,7 @@ import { MessageCircle, MapPin, Mail, Instagram, Youtube, ArrowUpRight, Navigati
 import { displayFont } from '@/components/landing/fonts'
 import { SiteFooter } from '@/components/landing/SiteFooter'
 import { CopyEmailButton } from '@/components/contacts/CopyEmailButton'
+import { CLUB_INFO } from '@/lib/club-info'
 
 const D = displayFont.className
 
@@ -22,11 +23,12 @@ export default async function ContactsPage() {
     profile = data
   }
 
-  const whatsappLink = "https://chat.whatsapp.com/IfZxTuAswraCibvmg6PApu"
-  const instagramLink = "https://www.instagram.com/desbravadores.abrantes/"
-  const youtubeLink = "https://www.youtube.com/@DesbravadoresdeAbrantes"
-  const email = "direcao.desbravadores.abrantes@gmail.com"
-  const address = "Av. Defensores de Chaves 23, Abrantes"
+  // Contactos em lib/club-info.ts (a morada também vai para o mapa do Hub Nacional).
+  const whatsappLink = CLUB_INFO.whatsapp
+  const instagramLink = CLUB_INFO.instagram
+  const youtubeLink = CLUB_INFO.youtube
+  const email = CLUB_INFO.email
+  const address = CLUB_INFO.address
   const simpleMapsUrl = `https://www.google.com/maps?q=${encodeURIComponent(address)}&output=embed`
   const directionsUrl = `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(address)}`
 

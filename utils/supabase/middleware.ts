@@ -112,6 +112,7 @@ export async function updateSession(request: NextRequest) {
     !request.nextUrl.pathname.startsWith('/app-local/') &&
     // Consentimento do OAuth Server (hub nacional): a página manda para o login com o regresso.
     !request.nextUrl.pathname.startsWith('/oauth/') &&
+    !request.nextUrl.pathname.startsWith('/api/hub/') &&
     !request.nextUrl.pathname.includes('/present') &&
     request.nextUrl.pathname !== '/jogos'
   ) {
