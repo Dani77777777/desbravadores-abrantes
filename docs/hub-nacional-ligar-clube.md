@@ -1,6 +1,6 @@
 # Ligar um clube ao Hub Nacional (passos manuais no clube)
 
-O hub nunca recebe XP, Gold, email nem fotos: só a atividade (contagens por jogo), o nome curto e a classe.
+O hub recebe o XP da época (a ordem fica igual à do Ranking XP), as contagens dos jogos, o nome curto, a classe e, se a coordenação ligar «Enviar fotos ao hub», a foto de perfil. Nunca recebe Gold nem email.
 Cada clube mantém os seus dados no seu Supabase.
 
 ## 1. Supabase do clube

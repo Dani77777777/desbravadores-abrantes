@@ -3,7 +3,7 @@
 -- ============================================
 -- Prepara este clube para se ligar ao hub nacional:
 --   • hub_tokens     — o "token do hub" (só o hash fica guardado; o token vê-se uma vez).
---   • hub_settings   — nome do clube que o hub mostra.
+--   • hub_settings   — nome do clube que o hub mostra e se as fotos de perfil vão para o hub.
 --   • hub_optout     — membros que não querem aparecer no ranking nacional.
 --   • ranking_nacional(p_token) — devolve, por membro, o XP DA ÉPOCA (atividade.xp), o mesmo
 --     do Ranking XP do site, por isso a ordem dentro do clube é igual à do site. Entra tudo
@@ -43,6 +43,8 @@ CREATE TABLE IF NOT EXISTS public.hub_settings (
 );
 ALTER TABLE public.hub_settings ENABLE ROW LEVEL SECURITY;
 INSERT INTO public.hub_settings (id) VALUES (true) ON CONFLICT (id) DO NOTHING;
+-- Enviar as fotos de perfil ao hub? Decide a coordenação (desligado por omissão).
+ALTER TABLE public.hub_settings ADD COLUMN IF NOT EXISTS enviar_fotos boolean NOT NULL DEFAULT false;
 
 -- 2. OPT-OUT DOS MEMBROS ------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS public.hub_optout (
@@ -104,7 +106,8 @@ BEGIN
     'token_ativo', v_tok.id IS NOT NULL,
     'token_criado_em', v_tok.created_at,
     'token_ultimo_uso', v_tok.last_used_at,
-    'optout', (SELECT count(*) FROM public.hub_optout)
+    'optout', (SELECT count(*) FROM public.hub_optout),
+    'enviar_fotos', (SELECT enviar_fotos FROM public.hub_settings WHERE id)
   );
 END;
 $$;
@@ -119,6 +122,16 @@ BEGIN
     RAISE EXCEPTION 'O nome tem de ter entre 3 e 80 letras.';
   END IF;
   UPDATE public.hub_settings SET club_name = btrim(p_nome), updated_at = now() WHERE id;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.hub_definir_fotos(p_enviar boolean)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+BEGIN
+  IF NOT public.hub_is_real_coordinator() THEN
+    RAISE EXCEPTION 'Só a coordenação pode decidir se as fotos vão para o hub.' USING ERRCODE = '42501';
+  END IF;
+  UPDATE public.hub_settings SET enviar_fotos = COALESCE(p_enviar, false), updated_at = now() WHERE id;
 END;
 $$;
 
@@ -148,6 +161,7 @@ DECLARE
   v_start timestamptz := make_date(EXTRACT(year FROM now() AT TIME ZONE 'Europe/Lisbon')::int, 1, 1)::timestamp AT TIME ZONE 'Europe/Lisbon';
   v_players jsonb;
   v_leaders jsonb;
+  v_fotos boolean := COALESCE((SELECT enviar_fotos FROM public.hub_settings WHERE id), false);
 BEGIN
   IF p_token IS NULL OR p_token = '' THEN
     RAISE EXCEPTION 'token_invalido' USING ERRCODE = '28000';
@@ -160,7 +174,7 @@ BEGIN
   UPDATE public.hub_tokens SET last_used_at = now() WHERE id = v_tok_id;
 
   WITH elegiveis AS (
-    SELECT p.id, p.full_name, p.role::text AS papel, p.season_xp,
+    SELECT p.id, p.full_name, p.role::text AS papel, p.season_xp, p.avatar_url,
            (CASE WHEN p.role = 'dirigente' THEN COALESCE(p.leadership_section, p.section) ELSE p.section END)::text AS classe
       FROM public.profiles p
      WHERE p.role IN ('desbravador', 'dirigente')
@@ -266,6 +280,8 @@ BEGIN
            'nome', public.hub_nome_curto(el.full_name),
            'classe', el.classe,
            'papel', el.papel,
+           -- Foto de perfil só se a coordenação ligou "Enviar fotos ao hub".
+           'foto', CASE WHEN v_fotos THEN NULLIF(el.avatar_url, '') END,
            'ultima_atividade', NULLIF(GREATEST(COALESCE(a.ultima, '-infinity'::date), COALESCE(u.dia, '-infinity'::date)), '-infinity'::date),
            'atividade', COALESCE(a.atividade, '{}'::jsonb) || jsonb_build_object('xp', GREATEST(el.season_xp, 0))
          ) ORDER BY el.id), '[]'::jsonb)
@@ -298,11 +314,13 @@ REVOKE ALL ON FUNCTION public.hub_gerar_token() FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.hub_revogar_token() FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.hub_estado() FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.hub_definir_nome(text) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.hub_definir_fotos(boolean) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.ranking_nacional(text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.hub_is_real_coordinator() TO authenticated;
 GRANT EXECUTE ON FUNCTION public.hub_gerar_token() TO authenticated;
 GRANT EXECUTE ON FUNCTION public.hub_revogar_token() TO authenticated;
 GRANT EXECUTE ON FUNCTION public.hub_estado() TO authenticated;
 GRANT EXECUTE ON FUNCTION public.hub_definir_nome(text) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.hub_definir_fotos(boolean) TO authenticated;
 -- O hub chama-a com a chave publishable do clube; é o token que a protege.
 GRANT EXECUTE ON FUNCTION public.ranking_nacional(text) TO anon, authenticated;

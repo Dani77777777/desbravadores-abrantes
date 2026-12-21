@@ -27,8 +27,8 @@ export function HubParticipation({ participa }: { participa: boolean }) {
           Ranking nacional
         </CardTitle>
         <CardDescription>
-          O Hub Nacional dos Desbravadores mostra o primeiro nome, a inicial do apelido e a classe de quem participa, com a atividade nos jogos.
-          Nunca vê o email, a foto, o XP nem o Gold.
+          O Hub Nacional dos Desbravadores mostra o primeiro nome, a inicial do apelido, a classe e o XP da época de quem participa,
+          e a foto de perfil se o clube o autorizar. Nunca vê o email nem o Gold.
         </CardDescription>
       </CardHeader>
       <CardContent>

@@ -41,6 +41,16 @@ export async function definirNomeClubeHub(nome: string): Promise<Result> {
   return { ok: true }
 }
 
+/** Coordenação: enviar (ou não) as fotos de perfil ao hub. */
+export async function definirFotosHub(enviar: boolean): Promise<Result> {
+  const { supabase, user } = await currentUser()
+  if (!user) return { ok: false, error: 'Inicia sessão primeiro.' }
+  const { error } = await supabase.rpc('hub_definir_fotos', { p_enviar: enviar })
+  if (error) return { ok: false, error: error.message }
+  revalidatePath('/admin')
+  return { ok: true }
+}
+
 /** O membro escolhe se aparece (ou não) no ranking nacional. */
 export async function definirParticipacaoHub(participar: boolean): Promise<Result> {
   const { supabase, user } = await currentUser()

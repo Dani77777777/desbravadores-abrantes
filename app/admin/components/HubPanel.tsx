@@ -3,8 +3,8 @@
 import { useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
-import { Globe2, KeyRound, Copy, ShieldOff, AlertTriangle } from 'lucide-react'
-import { definirNomeClubeHub, gerarTokenHub, revogarTokenHub } from '@/lib/actions/hub'
+import { Globe2, KeyRound, Copy, ShieldOff, AlertTriangle, ImageIcon } from 'lucide-react'
+import { definirFotosHub, definirNomeClubeHub, gerarTokenHub, revogarTokenHub } from '@/lib/actions/hub'
 
 export type HubEstado = {
   club_name: string
@@ -12,6 +12,8 @@ export type HubEstado = {
   token_criado_em: string | null
   token_ultimo_uso: string | null
   optout: number
+  /** Só existe depois de correr a migração outra vez (2026-12-21). */
+  enviar_fotos?: boolean
 }
 
 const fmt = (iso: string | null) =>
@@ -54,8 +56,9 @@ export function HubPanel({ estado }: { estado: HubEstado | null }) {
       <div className="rounded-2xl border bg-white p-5 shadow-sm">
         <h2 className="flex items-center gap-2 text-lg font-bold text-gray-900"><Globe2 className="w-5 h-5 text-blue-600" /> Hub Nacional dos Desbravadores</h2>
         <p className="mt-1 text-sm text-gray-600">
-          O hub recebe só a <strong>atividade</strong> de cada membro (partidas jogadas, perguntas respondidas), nunca XP, Gold, email ou fotos.
-          Entram desbravadores e dirigentes com movimento nos últimos 90 dias, sem contas de teste e sem quem escolheu sair
+          O hub recebe o <strong>XP da época</strong> de cada membro (a ordem fica igual à do Ranking XP), o primeiro nome com a inicial do apelido,
+          a classe e, se ligares abaixo, a foto de perfil. Nunca recebe Gold, email nem datas de nascimento.
+          Entram os desbravadores e dirigentes do Ranking XP, sem quem escolheu sair
           ({estado.optout} {estado.optout === 1 ? 'membro saiu' : 'membros saíram'}). Os coordenadores não entram no ranking.
         </p>
       </div>
@@ -68,6 +71,23 @@ export function HubPanel({ estado }: { estado: HubEstado | null }) {
             className="px-4 py-2 rounded-xl text-sm font-semibold bg-blue-600 text-white disabled:opacity-50">Guardar</button>
         </div>
       </div>
+
+      {estado.enviar_fotos !== undefined && (
+        <div className="rounded-2xl border bg-white p-5 shadow-sm flex items-start gap-4">
+          <div className="flex-1">
+            <h3 className="flex items-center gap-2 font-bold text-gray-900"><ImageIcon className="w-4 h-4" /> Enviar fotos ao hub</h3>
+            <p className="mt-1 text-sm text-gray-600">
+              As fotos de perfil aparecem no ranking nacional, que é público. Liga só se o clube tiver autorização dos pais para isso.
+              Quem saiu do hub não aparece de todo. Ao desligar, as fotos saem do hub na sincronização seguinte (até 1 hora).
+            </p>
+          </div>
+          <button role="switch" aria-checked={estado.enviar_fotos} aria-label="Enviar fotos ao hub" disabled={pending}
+            onClick={() => run(() => definirFotosHub(!estado.enviar_fotos), estado.enviar_fotos ? 'As fotos deixam de ir para o hub.' : 'As fotos passam a ir para o hub.')}
+            className={`relative mt-1 h-7 w-12 shrink-0 rounded-full transition disabled:opacity-50 ${estado.enviar_fotos ? 'bg-blue-600' : 'bg-gray-300'}`}>
+            <span className={`absolute top-1 h-5 w-5 rounded-full bg-white shadow transition-all ${estado.enviar_fotos ? 'left-6' : 'left-1'}`} />
+          </button>
+        </div>
+      )}
 
       <div className="rounded-2xl border bg-white p-5 shadow-sm space-y-3">
         <h3 className="flex items-center gap-2 font-bold text-gray-900"><KeyRound className="w-4 h-4" /> Token do hub</h3>
