@@ -175,8 +175,8 @@ export default async function ContactsPage() {
             <p className="relative mt-2 flex-1 text-blue-100">
               Para assuntos administrativos ou parcerias institucionais.
             </p>
-            <p className="relative mt-6 rounded-xl bg-blue-950/30 px-4 py-3 text-center text-sm font-bold select-all">
-              direcao.desbravadores.abrantes<wbr />@gmail.com
+            <p className="relative mt-6 rounded-xl bg-blue-950/30 px-3 py-3 text-center text-sm font-bold wrap-anywhere select-all">
+              direcao.desbravadores<wbr />.abrantes@gmail.com
             </p>
             <div className="relative mt-3 grid grid-cols-2 gap-2">
               <a
