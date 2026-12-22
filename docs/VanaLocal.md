@@ -9,6 +9,13 @@ dos jogos ao vivo na rede local, sem internet. Esta página descreve a parte do 
 > **VanaEspada** e o **VanaWords** da fase 5: feitos. O VanaSketch ficou adiado.
 > **Fase 6:** sugestões de VanaQuests dos membros e quests do clube partilhadas com a comunidade.
 
+## Descarregar a app
+`/vana-local` (público, com entrada no Centro de Jogos) mostra a última versão publicada nas GitHub Releases de
+`Dani77777777/vana-local`: num PC com Windows o instalador, num Android o APK, e num iPhone, iPad ou Mac o aviso de que
+não há app. O dispositivo vê-se pelo user-agent, no servidor; se não se perceber qual é, mostra os dois ficheiros.
+Não há nada a mudar no site quando sai uma versão: aparece em 5 minutos. Código: `lib/app-local/download.ts`.
+O Hub Nacional tem a mesma página (`lib/vana-local.ts` no repositório dele).
+
 ## Regras
 - A app **nunca** pede nem guarda a palavra-passe da conta do coordenador.
 - O pacote só traz o que os jogos precisam: nada de emails, contactos, saldos, loja,

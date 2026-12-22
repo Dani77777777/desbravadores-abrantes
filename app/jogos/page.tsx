@@ -1,7 +1,7 @@
 import type { CSSProperties } from 'react';
 import { createClient } from '@/utils/supabase/server';
 import { Navbar } from '@/components/layout/Navbar';
-import { Gamepad2, Trophy, Lock, LogIn, Ban, Settings, Coins, Play, Zap, Sparkles, ArrowRight } from 'lucide-react';
+import { Gamepad2, Trophy, Lock, LogIn, Ban, Settings, Coins, Play, Zap, Sparkles, ArrowRight, Download } from 'lucide-react';
 import Link from 'next/link';
 import { GAMES, fetchGameSettings, fetchPointCampaigns, formatMultiplier, gameAvailabilitySummary, gameVisibilityFor, groupGamesByMode, multiplierStatus } from '@/utils/games';
 import { GameModeHeader } from '@/components/games/GameModeHeader';
@@ -154,6 +154,23 @@ export default async function GamesHubPage() {
               </Link>
             )}
           </header>
+
+          {/* ── App para jogar sem internet ───────────────────── */}
+          <Link
+            href="/vana-local"
+            className="lp-rise group mt-12 flex items-center gap-4 rounded-[1.75rem] bg-white/[0.06] p-4 text-white ring-1 ring-inset ring-white/10 transition-colors hover:bg-white/[0.1] hover:ring-white/25 sm:gap-5 sm:p-5"
+            style={delay(320)}
+          >
+            <img src="/images/VanaLocal.png" alt="" width={64} height={64} className="h-14 w-14 shrink-0 rounded-2xl sm:h-16 sm:w-16" />
+            <span className="min-w-0 flex-1">
+              <span className={`${D} block text-xl font-extrabold leading-tight sm:text-2xl`}>Vana Local: joga sem internet</span>
+              <span className="mt-1 block text-sm text-blue-100/75">Descarrega a app e organiza jogos ao vivo em qualquer lado. Para Windows e Android.</span>
+            </span>
+            <span className="hidden shrink-0 items-center gap-2 rounded-full bg-yellow-400 px-5 py-2.5 font-extrabold text-blue-950 transition-colors group-hover:bg-yellow-300 sm:inline-flex">
+              <Download className="h-4 w-4" aria-hidden /> Descarregar
+            </span>
+            <ArrowRight className="h-5 w-5 shrink-0 text-yellow-300 sm:hidden" aria-hidden />
+          </Link>
 
           {/* ── Jogos, agrupados: ao vivo (projetor) e a solo ─── */}
           {groupGamesByMode(games).map(({ mode, games: group }, gi, groups) => (
