@@ -38,6 +38,7 @@ const SECTION_LABELS: Record<string, string> = {
   exploradores: 'Exploradores',
   companheiros: 'Companheiros',
   embaixadores: 'Embaixadores',
+  lideres: 'Líderes',
 }
 
 const SITE_URL = 'desbravadores-abrantes.vercel.app'

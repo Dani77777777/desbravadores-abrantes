@@ -2,7 +2,7 @@
 
 export type RankingView = 'combined' | 'xp' | 'gold'
 
-export const SECTIONS = ['rebentos', 'ticoes', 'exploradores', 'companheiros', 'embaixadores'] as const
+export const SECTIONS = ['rebentos', 'ticoes', 'exploradores', 'companheiros', 'embaixadores', 'lideres'] as const
 export type Section = (typeof SECTIONS)[number]
 /** Filtro do ecrã: o clube todo ou uma secção. */
 export type RankingSection = 'todos' | Section
@@ -13,6 +13,7 @@ export const SECTION_LABELS: Record<Section, string> = {
   exploradores: 'Exploradores',
   companheiros: 'Companheiros',
   embaixadores: 'Embaixadores',
+  lideres: 'Líderes',
 }
 
 /** Cor de cada secção — igual à do Ranking público e do Perfil. */
@@ -22,6 +23,7 @@ export const SECTION_COLORS: Record<Section, string> = {
   exploradores: 'bg-yellow-500',
   companheiros: 'bg-blue-600',
   embaixadores: 'bg-slate-500',
+  lideres: 'bg-violet-600',
 }
 
 export const VIEW_LABELS: Record<RankingView, { title: string; short: string; unit: string }> = {

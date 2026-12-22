@@ -8,6 +8,7 @@ export const SECTION_LABELS: Record<string, string> = {
   exploradores: 'Exploradores',
   companheiros: 'Companheiros',
   embaixadores: 'Embaixadores',
+  lideres: 'Líderes',
 }
 
 /** Cor sólida de cada classe (igual às cores usadas no resto do site). */
@@ -17,6 +18,7 @@ export const SECTION_SOLID: Record<string, string> = {
   exploradores: 'bg-yellow-500',
   companheiros: 'bg-blue-600',
   embaixadores: 'bg-slate-500',
+  lideres: 'bg-violet-600',
 }
 
 export interface AttendanceRow {

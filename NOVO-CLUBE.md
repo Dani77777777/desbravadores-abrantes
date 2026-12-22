@@ -116,7 +116,7 @@ Também há comentários que dizem "Lisboa"; não afetam o funcionamento.
 - **Notificações push:** `supabase/functions/send-push/index.ts` (25) tem `admin@desbravadoresabrantes.pt` como email VAPID por omissão. Definir o segredo `VAPID_EMAIL` com um email do clube novo.
 
 ### 2.10 O que NÃO é preciso mudar
-- Secções (Rebentos, Tições, Exploradores, Companheiros, Embaixadores), papéis, pontos e regras: são os da UPASD e estão na base de dados como enums.
+- Secções (Rebentos, Tições, Exploradores, Companheiros, Embaixadores, Líderes), papéis, pontos e regras: são os da UPASD e estão na base de dados como enums.
 - Os jogos, os bancos de perguntas, versículos, packs do VanaSketch e a Pergunta da Semana: são genéricos.
 - Os testes que falam em "abrantes" (`lib/vana-sentinela/score-handler.test.ts`, `utils/vana-sentinela/game.test.ts`, `utils/game-analytics.test.ts`) só usam o nome do pack; só mudam se o pack mudar.
 

@@ -517,6 +517,8 @@ export function ManageMemberDialog({
                     <li>Passa a ver as tarefas e eventos dos {SECTION_LABELS[tempSection]}.</li>
                     <li>Os comunicados que já recebeu continuam visíveis; os novos da classe antiga deixam de chegar.</li>
                     <li>XP, ouro e histórico de pontos mantêm-se.</li>
+                    {tempSection === 'lideres' && <li>Deixa de ter passagem de lenço por idade. O cargo e o acesso à Gestão não mudam.</li>}
+                    {member.section === 'lideres' && <li>Volta a ter sugestões de passagem de lenço por idade.</li>}
                   </ul>
                   <div className="flex flex-col gap-1.5 pt-1 text-xs text-slate-700">
                     {member.is_invested && (

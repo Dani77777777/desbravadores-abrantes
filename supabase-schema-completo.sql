@@ -172,7 +172,8 @@ CREATE TYPE public.app_section AS ENUM (
     'ticoes',
     'exploradores',
     'companheiros',
-    'embaixadores'
+    'embaixadores',
+    'lideres'
 );
 
 
@@ -232,6 +233,7 @@ BEGIN
    WHERE p.id = ANY(p_member_ids)
      AND p.role = 'desbravador'
      AND p.birth_date IS NOT NULL
+     AND p.section::text <> 'lideres' -- Líder: sem passagem de lenço por idade
      AND public.calculate_section(p.birth_date) <> p.section;
 
   GET DIAGNOSTICS v_count = ROW_COUNT;
@@ -1948,8 +1950,10 @@ BEGIN
     OR public.get_my_role() = 'coordenador';
 
   -- Primeira data de nascimento num perfil já existente (onboarding): classe pela idade, sem avisos.
+  -- Quem já é Líder fica Líder: essa classe não depende da idade.
   IF OLD.birth_date IS NULL AND NEW.birth_date IS NOT NULL
      AND NEW.section IS NOT DISTINCT FROM OLD.section
+     AND NEW.section::text <> 'lideres'
      AND NEW.role = 'desbravador' THEN
     NEW.section := public.calculate_section(NEW.birth_date);
     IF NEW.section IS DISTINCT FROM OLD.section THEN
@@ -2093,6 +2097,7 @@ CREATE FUNCTION public.list_section_suggestions() RETURNS TABLE(id uuid, full_na
   WHERE public.get_my_role() = 'coordenador'
     AND p.role = 'desbravador'
     AND p.birth_date IS NOT NULL
+    AND p.section::text <> 'lideres' -- Líder: sem passagem de lenço por idade
     AND public.calculate_section(p.birth_date) <> p.section
     AND p.dismissed_section_suggestion IS DISTINCT FROM public.calculate_section(p.birth_date)
   ORDER BY public.section_rank(p.section::text), p.full_name;
@@ -3031,6 +3036,7 @@ CREATE FUNCTION public.section_label(s text) RETURNS text
     WHEN 'exploradores' THEN 'Exploradores'
     WHEN 'companheiros' THEN 'Companheiros'
     WHEN 'embaixadores' THEN 'Embaixadores'
+    WHEN 'lideres'      THEN 'Líderes'
     ELSE initcap(s)
   END;
 $$;
@@ -3045,7 +3051,7 @@ CREATE FUNCTION public.section_rank(s text) RETURNS integer
     AS $$
   SELECT CASE s
     WHEN 'rebentos' THEN 1 WHEN 'ticoes' THEN 2 WHEN 'exploradores' THEN 3
-    WHEN 'companheiros' THEN 4 WHEN 'embaixadores' THEN 5 ELSE 0
+    WHEN 'companheiros' THEN 4 WHEN 'embaixadores' THEN 5 WHEN 'lideres' THEN 6 ELSE 0
   END;
 $$;
 

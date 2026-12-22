@@ -127,7 +127,7 @@ export function OverviewPanel({
       gold: inSection.reduce((a, m) => a + (m.current_gold || 0), 0),
       attendance: rows.length ? Math.round((attended / rows.length) * 100) : null,
     }
-  })
+  }).filter(s => s.key !== 'lideres' || s.count > 0) // Líderes só aparece quando há algum
   const maxSectionCount = Math.max(1, ...sections.map(s => s.count))
 
   // ── Top XP ─────────────────────────────────────────────────────────────────

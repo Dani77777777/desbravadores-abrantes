@@ -199,7 +199,7 @@ export function MemberList({ members, currentUserRole, adminProfile, clubMembers
     { icon: Users, label: 'Membros', value: stats.total, tone: 'bg-blue-600' },
     { icon: ShieldCheck, label: 'Investidos', value: `${stats.total ? Math.round((stats.invested / stats.total) * 100) : 0}%`, tone: 'bg-emerald-500' },
     { icon: UserX, label: 'Por investir', value: stats.pending, tone: stats.pending ? 'bg-orange-500' : 'bg-stone-300' },
-    { icon: Crown, label: 'Líderes e ajudantes', value: leadersCount, tone: 'bg-violet-500' },
+    { icon: Crown, label: 'Dirigentes e ajudantes', value: leadersCount, tone: 'bg-violet-500' },
   ]
 
   /** Selos de cargo/ajudante/"Tu" de um membro. */
@@ -222,7 +222,7 @@ export function MemberList({ members, currentUserRole, adminProfile, clubMembers
       ))}
       {member.role === 'dirigente' && member.leadership_section && (
         <span className="rounded-full bg-blue-50 px-2 py-0.5 text-[10px] font-extrabold text-blue-700 ring-1 ring-inset ring-blue-200">
-          Líder {SECTION_LABELS[member.leadership_section] || member.leadership_section}
+          Dirigente · {SECTION_LABELS[member.leadership_section] || member.leadership_section}
         </span>
       )}
       {member.helper_role && (

@@ -35,7 +35,7 @@ interface OrderManagementProps {
 
 const SECTION_LABELS: Record<string, string> = {
   rebentos: 'Rebentos', ticoes: 'Tições', exploradores: 'Exploradores',
-  companheiros: 'Companheiros', embaixadores: 'Embaixadores',
+  companheiros: 'Companheiros', embaixadores: 'Embaixadores', lideres: 'Líderes',
 }
 
 export function OrderManagement({ initialPurchases, profile, products, coordinators, currentUserId, supplierMovements, members, giftRecipients }: OrderManagementProps) {

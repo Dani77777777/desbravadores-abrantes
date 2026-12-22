@@ -17,7 +17,7 @@ export interface Database {
           created_at: string
           author_id: string | null
           target_user_id: string | null
-          target_section: 'ticoes' | 'exploradores' | 'companheiros' | 'embaixadores' | null
+          target_section: 'ticoes' | 'exploradores' | 'companheiros' | 'embaixadores' | 'lideres' | null
           target_role: 'coordenador' | 'dirigente' | 'desbravador' | null
         }
         Insert: {
@@ -27,7 +27,7 @@ export interface Database {
           created_at?: string
           author_id?: string | null
           target_user_id?: string | null
-          target_section?: 'ticoes' | 'exploradores' | 'companheiros' | 'embaixadores' | null
+          target_section?: 'ticoes' | 'exploradores' | 'companheiros' | 'embaixadores' | 'lideres' | null
           target_role?: 'coordenador' | 'dirigente' | 'desbravador' | null
         }
         Update: {
@@ -37,7 +37,7 @@ export interface Database {
           created_at?: string
           author_id?: string | null
           target_user_id?: string | null
-          target_section?: 'ticoes' | 'exploradores' | 'companheiros' | 'embaixadores' | null
+          target_section?: 'ticoes' | 'exploradores' | 'companheiros' | 'embaixadores' | 'lideres' | null
           target_role?: 'coordenador' | 'dirigente' | 'desbravador' | null
         }
       }
@@ -75,11 +75,11 @@ export interface Database {
           id: string
           full_name: string
           avatar_url: string | null
-          section: 'rebentos' | 'ticoes' | 'exploradores' | 'companheiros' | 'embaixadores'
+          section: 'rebentos' | 'ticoes' | 'exploradores' | 'companheiros' | 'embaixadores' | 'lideres'
           role: 'coordenador' | 'dirigente' | 'desbravador'
-          leadership_section: 'rebentos' | 'ticoes' | 'exploradores' | 'companheiros' | 'embaixadores' | null
+          leadership_section: 'rebentos' | 'ticoes' | 'exploradores' | 'companheiros' | 'embaixadores' | 'lideres' | null
           helper_role: 'coordenador' | 'dirigente' | null
-          helper_section: 'rebentos' | 'ticoes' | 'exploradores' | 'companheiros' | 'embaixadores' | null
+          helper_section: 'rebentos' | 'ticoes' | 'exploradores' | 'companheiros' | 'embaixadores' | 'lideres' | null
           total_xp: number
           current_gold: number
           created_at: string
@@ -90,11 +90,11 @@ export interface Database {
           id: string
           full_name: string
           avatar_url?: string | null
-          section?: 'rebentos' | 'ticoes' | 'exploradores' | 'companheiros' | 'embaixadores'
+          section?: 'rebentos' | 'ticoes' | 'exploradores' | 'companheiros' | 'embaixadores' | 'lideres'
           role?: 'coordenador' | 'dirigente' | 'desbravador'
-          leadership_section?: 'rebentos' | 'ticoes' | 'exploradores' | 'companheiros' | 'embaixadores' | null
+          leadership_section?: 'rebentos' | 'ticoes' | 'exploradores' | 'companheiros' | 'embaixadores' | 'lideres' | null
           helper_role?: 'coordenador' | 'dirigente' | null
-          helper_section?: 'rebentos' | 'ticoes' | 'exploradores' | 'companheiros' | 'embaixadores' | null
+          helper_section?: 'rebentos' | 'ticoes' | 'exploradores' | 'companheiros' | 'embaixadores' | 'lideres' | null
           total_xp?: number
           current_gold?: number
           created_at?: string
@@ -105,11 +105,11 @@ export interface Database {
           id?: string
           full_name?: string
           avatar_url?: string | null
-          section?: 'rebentos' | 'ticoes' | 'exploradores' | 'companheiros' | 'embaixadores'
+          section?: 'rebentos' | 'ticoes' | 'exploradores' | 'companheiros' | 'embaixadores' | 'lideres'
           role?: 'coordenador' | 'dirigente' | 'desbravador'
-          leadership_section?: 'rebentos' | 'ticoes' | 'exploradores' | 'companheiros' | 'embaixadores' | null
+          leadership_section?: 'rebentos' | 'ticoes' | 'exploradores' | 'companheiros' | 'embaixadores' | 'lideres' | null
           helper_role?: 'coordenador' | 'dirigente' | null
-          helper_section?: 'rebentos' | 'ticoes' | 'exploradores' | 'companheiros' | 'embaixadores' | null
+          helper_section?: 'rebentos' | 'ticoes' | 'exploradores' | 'companheiros' | 'embaixadores' | 'lideres' | null
           total_xp?: number
           current_gold?: number
           created_at?: string
@@ -304,7 +304,7 @@ export interface Database {
           id: string
           full_name: string
           avatar_url: string | null
-          section: 'rebentos' | 'ticoes' | 'exploradores' | 'companheiros' | 'embaixadores'
+          section: 'rebentos' | 'ticoes' | 'exploradores' | 'companheiros' | 'embaixadores' | 'lideres'
           role: 'coordenador' | 'dirigente' | 'desbravador'
           total_xp: number
           current_gold: number
@@ -375,7 +375,7 @@ export interface Database {
       }
     }
     Enums: {
-      app_section: 'rebentos' | 'ticoes' | 'exploradores' | 'companheiros' | 'embaixadores'
+      app_section: 'rebentos' | 'ticoes' | 'exploradores' | 'companheiros' | 'embaixadores' | 'lideres'
       app_role: 'coordenador' | 'dirigente' | 'desbravador'
       product_type: 'physical' | 'digital'
       purchase_status: 'pending' | 'delivered' | 'refunded'

@@ -32,7 +32,7 @@ const AUDIENCES: Record<Audience, { label: string; hint: string; icon: any; coor
   desbravadores:   { label: 'Desbravadores',        hint: 'Todos os membros (sem dirigentes).',             icon: Users,       coordOnly: true },
   dirigentes:      { label: 'Dirigentes',           hint: 'Todos os dirigentes e ajudantes de dirigente.',  icon: ShieldCheck, coordOnly: true },
   section:         { label: 'Uma classe',           hint: 'Membros da classe + os líderes dessa classe.',   icon: BookOpen,    coordOnly: false },
-  section_leaders: { label: 'Líderes de uma classe', hint: 'Só os dirigentes responsáveis pela classe.',    icon: ShieldCheck, coordOnly: true },
+  section_leaders: { label: 'Dirigentes de uma classe', hint: 'Só os dirigentes responsáveis pela classe.',    icon: ShieldCheck, coordOnly: true },
   members:         { label: 'Membros específicos',  hint: 'Escolhe uma ou várias pessoas.',                 icon: UserRound,   coordOnly: false },
 }
 
@@ -58,13 +58,13 @@ function audienceLabel(a: any) {
     case 'desbravadores': return { text: 'Desbravadores', cls: 'border-emerald-200 text-emerald-700 bg-emerald-50' }
     case 'dirigentes': return { text: 'Dirigentes', cls: 'border-purple-200 text-purple-700 bg-purple-50' }
     case 'section': return { text: `Classe · ${SECTION_LABELS[a.target_section] || a.target_section}`, cls: 'border-blue-200 text-blue-700 bg-blue-50' }
-    case 'section_leaders': return { text: `Líderes · ${SECTION_LABELS[a.target_section] || a.target_section}`, cls: 'border-violet-200 text-violet-700 bg-violet-50' }
+    case 'section_leaders': return { text: `Dirigentes · ${SECTION_LABELS[a.target_section] || a.target_section}`, cls: 'border-violet-200 text-violet-700 bg-violet-50' }
     case 'member':
     case 'members': return { text: 'Membros específicos', cls: 'border-amber-200 text-amber-700 bg-amber-50' }
   }
   // Comunicados antigos (antes da coluna audience)
   if (a.target_user_id) return { text: 'Pessoal', cls: 'border-amber-200 text-amber-700 bg-amber-50' }
-  if (a.target_role === 'dirigente') return { text: a.target_section ? `Líderes · ${SECTION_LABELS[a.target_section]}` : 'Dirigentes', cls: 'border-violet-200 text-violet-700 bg-violet-50' }
+  if (a.target_role === 'dirigente') return { text: a.target_section ? `Dirigentes · ${SECTION_LABELS[a.target_section]}` : 'Dirigentes', cls: 'border-violet-200 text-violet-700 bg-violet-50' }
   if (a.target_role === 'desbravador') return { text: 'Desbravadores', cls: 'border-emerald-200 text-emerald-700 bg-emerald-50' }
   if (a.target_section) return { text: `Classe · ${SECTION_LABELS[a.target_section]}`, cls: 'border-blue-200 text-blue-700 bg-blue-50' }
   return { text: 'Todo o clube', cls: 'border-sky-200 text-sky-700 bg-sky-50' }

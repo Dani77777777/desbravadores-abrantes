@@ -1,5 +1,5 @@
 import { forwardRef, type ReactNode } from 'react'
-import { Compass, Flag, Flame, Handshake, Sprout, type LucideIcon } from 'lucide-react'
+import { Compass, Flag, Flame, Handshake, Sprout, Star, type LucideIcon } from 'lucide-react'
 import { displayFont } from '@/components/landing/fonts'
 
 /**
@@ -32,6 +32,7 @@ const CLASSES: Record<string, { label: string; color: string; Icon: LucideIcon }
   exploradores: { label: 'Exploradores', color: '#b7791f', Icon: Compass },
   companheiros: { label: 'Companheiros', color: '#2563eb', Icon: Handshake },
   embaixadores: { label: 'Embaixadores', color: '#475569', Icon: Flag },
+  lideres: { label: 'Líderes', color: '#7c3aed', Icon: Star },
 }
 
 export interface BirthdayCardProps {

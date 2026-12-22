@@ -34,6 +34,7 @@ const SECTION_COLORS: Record<string, string> = {
   exploradores: '#eab308',
   companheiros: '#2563eb',
   embaixadores: '#64748b',
+  lideres: '#7c3aed',
 }
 
 const PODIUM = [
@@ -329,7 +330,8 @@ function Family(props: RetroSlideProps & { slide: Extract<RetroSlide, { kind: 'f
 function Sections(props: RetroSlideProps & { slide: Extract<RetroSlide, { kind: 'sections' }> }) {
   const { slide, format, avatars, hidePhotos } = props
   const story = format === 'story'
-  const rowH = story ? 180 : 132
+  // Com os Líderes podem ser 6 linhas: na publicação ficam mais baixas para caberem.
+  const rowH = story ? 180 : slide.entries.length > 5 ? 108 : 132
   return (
     <Frame {...props} kicker="Melhor de cada classe" title="Campeões das classes">
       <div style={{ display: 'flex', flexDirection: 'column', gap: story ? 24 : 14 }}>

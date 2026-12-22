@@ -59,6 +59,7 @@ const SECTION_COLORS: Record<string, string> = {
   exploradores: 'bg-yellow-500',
   companheiros: 'bg-blue-600',
   embaixadores: 'bg-slate-500',
+  lideres: 'bg-violet-600',
 }
 
 const INPUT_CLASS =

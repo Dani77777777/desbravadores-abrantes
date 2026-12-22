@@ -18,7 +18,7 @@ function audienceTag(a: any): { label: string; icon: any; className: string } {
     return { label: 'Para ti', icon: User, className: 'bg-amber-50 text-amber-700 border-amber-200' }
   if (a.target_role === 'dirigente')
     return {
-      label: a.target_section ? `Líderes · ${SECTION_LABELS[a.target_section] || a.target_section}` : 'Dirigentes',
+      label: a.target_section ? `Dirigentes · ${SECTION_LABELS[a.target_section] || a.target_section}` : 'Dirigentes',
       icon: ShieldCheck,
       className: 'bg-violet-50 text-violet-700 border-violet-200',
     }

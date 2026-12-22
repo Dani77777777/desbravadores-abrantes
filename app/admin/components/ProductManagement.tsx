@@ -40,6 +40,7 @@ const SECTION_OPTIONS = [
   { value: 'exploradores', label: 'Exploradores' },
   { value: 'companheiros', label: 'Companheiros' },
   { value: 'embaixadores', label: 'Embaixadores' },
+  { value: 'lideres', label: 'Líderes' },
 ]
 
 export function ProductManagement({ products, profile, members, events, goldRate, reservationCounts, paidCounts, coordinators, currentUserId, hubShare = false }: ProductManagementProps) {

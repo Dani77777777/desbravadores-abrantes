@@ -11,6 +11,7 @@ export const SECTION_DOT: Record<string, string> = {
   exploradores: 'bg-yellow-500',
   companheiros: 'bg-blue-600',
   embaixadores: 'bg-slate-500',
+  lideres: 'bg-violet-600',
 }
 
 export const SECTION_RING: Record<string, string> = {
@@ -19,4 +20,5 @@ export const SECTION_RING: Record<string, string> = {
   exploradores: 'ring-yellow-500',
   companheiros: 'ring-blue-600',
   embaixadores: 'ring-slate-500',
+  lideres: 'ring-violet-600',
 }

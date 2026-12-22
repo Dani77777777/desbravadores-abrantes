@@ -19,6 +19,7 @@ const SECTION_DOTS: Record<string, string> = {
   exploradores: 'bg-yellow-500',
   companheiros: 'bg-blue-600',
   embaixadores: 'bg-slate-500',
+  lideres: 'bg-violet-600',
 }
 
 const QUICK_AMOUNTS = [10, 25, 50, 100]

@@ -144,6 +144,8 @@ Um desbravador pode receber **acesso de gestão** de dirigente de uma secção o
 ### Classes e investiduras
 A classe é calculada pela idade só na criação do perfil. Depois só a coordenação a muda (à mão ou aceitando as **sugestões por idade**), escolhendo se reinicia a investidura e se avisa o membro; cada mudança fica no histórico. Os dirigentes marcam a investidura dos membros da sua classe.
 
+A classe **Líderes** (`lideres`, migração `-classe-lider`) não depende da idade: só a coordenação a dá e, enquanto a pessoa a tiver, não há passagem de lenço por idade (fica fora das sugestões). É o lenço pessoal, não um cargo: não dá acesso à Gestão.
+
 ### Auditoria e reset de pontos
 - Vista com todos os movimentos, a origem deduzida e sinais de alerta (auto-atribuições, totais que não batem com o histórico), com correção de totais.
 - **Corrigir ou apagar um movimento** (ex.: um prémio com o Gold errado) sem ir ao SQL Editor: `audit_edit_movement` e `audit_delete_movement`, com motivo opcional. Os movimentos da Loja, as Transferências e o Reset de época não se mexem aqui, e a correção não pode deixar o membro com XP ou Gold negativo. Fica registado em "Alterações e correções" quem alterou, o antes e o depois (`points_audit_events`).
@@ -230,6 +232,7 @@ Pagam uma vez por modo (ou pack) por dia, com o multiplicador ativo. XP e Gold i
 | Exploradores | 🟡 Amarelo | 11–15 |
 | Companheiros | 🔵 Azul | 16–23 |
 | Embaixadores | ⚪ Cinza/Dourado | liderança / +23 |
+| Líderes | 🟣 Violeta | sem idade: só a coordenação a dá |
 
 **Como é garantido**
 - As RLS usam funções `SECURITY DEFINER` que devolvem o valor efetivo: `get_my_role()`, `get_my_section()`, `get_my_leadership_section()` e `get_my_real_role()` (cargo real, para a gestão de cargos).
@@ -420,6 +423,7 @@ Não há ferramenta de migrações: cada `supabase-*.sql` na raiz é corrido à 
 62. `-app-local-vana-words`
 63. `-app-local-contas`
 64. `-vana-quest-sugestoes`
+65. `-classe-lider`
 
 (`-x` = `supabase-migration-x.sql`.)
 </details>

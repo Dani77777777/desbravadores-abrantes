@@ -139,7 +139,7 @@ export function HelperManager({ adminProfile, clubMembers }: HelperManagerProps)
                   <SelectContent>
                     <SelectItem value="coordenador">Coordenação (acesso total)</SelectItem>
                     {Object.entries(SECTION_LABELS).map(([val, label]) => (
-                      <SelectItem key={val} value={val}>Líder · {label}</SelectItem>
+                      <SelectItem key={val} value={val}>Dirigente · {label}</SelectItem>
                     ))}
                   </SelectContent>
                 </Select>

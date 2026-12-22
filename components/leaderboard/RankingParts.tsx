@@ -14,6 +14,7 @@ const SECTION_COLORS = {
   exploradores: 'bg-yellow-500',
   companheiros: 'bg-blue-600',
   embaixadores: 'bg-slate-500',
+  lideres: 'bg-violet-600',
 }
 
 const SECTION_LABELS = {
@@ -22,6 +23,7 @@ const SECTION_LABELS = {
   exploradores: 'Exploradores',
   companheiros: 'Companheiros',
   embaixadores: 'Embaixadores',
+  lideres: 'Líderes',
 }
 
 export type RankingType = 'xp' | 'gold' | 'combined'
