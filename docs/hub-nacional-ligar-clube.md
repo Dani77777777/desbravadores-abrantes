@@ -3,11 +3,26 @@
 O hub recebe o XP da época (a ordem fica igual à do Ranking XP), as contagens dos jogos, o nome curto, a classe e, se a coordenação ligar «Enviar fotos ao hub», a foto de perfil. Nunca recebe Gold nem email.
 Cada clube mantém os seus dados no seu Supabase.
 
+## Clube que já está ligado ao hub: receber os pontos dos jogos nacionais
+
+Só há uma coisa a fazer, sem mexer no código do site:
+
+1. **SQL Editor** → corre `supabase-migration-hub-jogos-nacionais.sql` (idempotente). Não precisa da loja do hub nem da
+   app Vana Local. Nos Açores, troca antes `Europe/Lisbon` por `Atlantic/Azores` no ficheiro.
+2. Opcional: corre `supabase-teste-hub-jogos-nacionais.sql`. Faz os testes todos e desfaz tudo no fim.
+
+O token e a ligação ficam os mesmos. Enquanto a migração não correr, nada se perde: o hub guarda os pontos e volta a tentar.
+Com o código do site atualizado, os jogos recebidos aparecem em Gestão → Hub Nacional e a Auditoria mostra «Hub Nacional»
+como autor; sem ele, os pontos entram na mesma e a Auditoria mostra «Sistema».
+
 ## 1. Supabase do clube
 
 1. **SQL Editor** → corre `supabase-migration-hub-nacional.sql` (idempotente).
    Para a loja partilhada, corre a seguir `supabase-migration-hub-loja.sql` (precisa da Loja com as
-   compras para oferecer). Depois liga «Loja no hub» e escolhe os artigos na Gestão → Hub Nacional.
+   compras para oferecer). Depois liga «Loja no hub» na Gestão → Hub Nacional e escolhe em cada artigo da Loja
+   «Partilhar no Hub Nacional».
+   Para receber os pontos dos jogos nacionais, corre `supabase-migration-hub-jogos-nacionais.sql`.
+   Num projeto criado com o `supabase-schema-completo.sql` atual já está tudo: salta para o ponto 2.
 2. **Project Settings → JWT Keys** → passa para **chaves assimétricas** (ES256 ou RS256).
    Com a chave HS256 por omissão o OAuth Server não consegue emitir o `id_token`.
 3. **Authentication → URL Configuration** → o *Site URL* tem de ser o domínio do site do clube
@@ -33,9 +48,18 @@ Cada clube mantém os seus dados no seu Supabase.
 Depois de o super-admin aprovar o pedido de adesão, o guia do clube pede:
 `client_id`, `client_secret`, URL do Supabase, chave publishable e o token do hub.
 
+## Pontos dos jogos nacionais
+
+- O líder do clube escolhe a percentagem no hub (10% a 150%); se ninguém decidir em 7 dias, entra a 100%.
+- O hub entrega os valores finais com `hub_receber_pontos(token, lote)`. O site não pede outra aprovação: **quem tiver o
+  token pode dar pontos**. Se houver suspeita de que alguém o viu, revoga-o e gera outro na Gestão → Hub Nacional.
+- As campanhas e os multiplicadores do clube não se aplicam. O mesmo jogo nunca entra duas vezes.
+- Contam na época em que o jogo foi jogado; se essa época já fechou, contam na atual e a descrição diz a data do jogo.
+- Um engano corrige-se na Auditoria do clube: depois de entregues, o hub já não os altera.
+
 ## Scopes e privacidade
 
 - O hub deve pedir só `openid` (o identificador `sub` = id do utilizador). `profile` enviaria nome e foto.
 - Cada membro pode sair do ranking nacional em **Perfil → Ranking nacional**.
-- Entram desbravadores e dirigentes (cargo real) com movimento nos últimos 90 dias, sem contas de teste.
+- Entram desbravadores e dirigentes (cargo real), os mesmos do Ranking XP do site, sem contas de teste.
   Coordenadores só aparecem em `lideres` (id + papel) para poderem pedir acesso de líder.

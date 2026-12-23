@@ -115,6 +115,7 @@ Plataforma *mobile-first* de gamificação e gestão do **Clube de Desbravadores
 | Cofre | coordenador real | quem tem dinheiro do clube, despesas, entradas (outra, donativo, juros), mudar tipo, estornos, relatório e Excel |
 | Quotas | coordenador real | separadores **Quotas** (mensais ou anuais), **Contribuições** (por evento) e **Inscrições** (eventos pagos): confirmar "Já paguei", registar pagamentos, perdoar e isentar |
 | Auditoria | coordenador real | auditoria de pontos, corrigir ou apagar movimentos e reset de fim de época |
+| Hub Nacional | coordenador real | nome do clube no hub, token, fotos, loja partilhada e **pontos recebidos de jogos nacionais** (evento, percentagem, quem recebeu e quem ficou de fora). Ver [docs/hub-nacional-ligar-clube.md](docs/hub-nacional-ligar-clube.md) |
 | Vana Local | coordenador real | PCs com a app Vana Local ativada (versão, último contacto, expiração, **Revogar**); pontos de convidados **por atribuir** (com sugestão de membro); **lotes rejeitados** e o motivo |
 
 Cada jogo tem também uma página de gestão (`/admin/<jogo>`) para bancos de perguntas, versículos, palavras, packs e relatórios por sessão.
@@ -210,6 +211,7 @@ Pagam uma vez por modo (ou pack) por dia, com o multiplicador ativo. XP e Gold i
 - Origens: presenças em eventos, QR codes, tarefas, sugestões, inquéritos, Pergunta da Semana, jogos e atribuição manual (dirigentes só à sua classe).
 - As descrições dos movimentos identificam a origem na Auditoria e na analítica: não se mudam sem atualizar essas contagens.
 - **Tetos dos jogos ao vivo:** VanaQuest e VanaEspada pagam no máximo 150 Gold + 300 XP por jogador por sessão. No VanaQuest o teto é da sessão (o 1.º recebe o máximo e os outros são reduzidos na mesma proporção); no VanaEspada é individual (quem fez menos recebe exatamente o que fez).
+- **Jogos nacionais:** os pontos chegam do Hub Nacional por `hub_receber_pontos()`, já com a percentagem escolhida pelo líder do clube, sem autor ("Hub Nacional" na Auditoria) e sem multiplicador de campanha. Cada jogo só entra uma vez (`hub_lotes_pontos`).
 - **Prémios semanais do VanaArca** (top 3 e Disputa de Famílias): pagos pelo sistema (`awarded_by_user_id` vazio, "Sistema" na Auditoria), sem multiplicador de campanha; a tabela `vanaarca_weekly_payouts` garante que cada semana só se paga uma vez.
 - **Sorteio da Pergunta da Semana:** o prémio é definido pelo anfitrião; quem já ganhou um sorteio fica de fora dos seguintes, a não ser que todos os que responderam já tenham ganho.
 - **Taxa do Gold da loja** (`get_gold_rate_info`): o "Gold em circulação" soma só o Gold de desbravadores e dirigentes (cargo real), visíveis no ranking e com pelo menos um movimento no `points_log` nos últimos 90 dias. A referência ajusta-se em `store_settings.reference_total_gold` (Gestão → Loja).
@@ -321,7 +323,7 @@ npm run lint
 ### Projeto novo: um só ficheiro
 [`supabase-schema-completo.sql`](supabase-schema-completo.sql) cria **toda** a base de dados de uma vez, numa só transação:
 
-- 7 enums, 97 tabelas, 5 vistas, 133 funções/RPCs, 27 triggers, 60 índices e 165 políticas RLS (mais 9 no storage);
+- 7 enums, 129 tabelas, 5 vistas, 241 funções/RPCs, 40 triggers, 92 índices e 205 políticas RLS (mais 9 no storage);
 - as permissões exatas (incluindo as permissões por coluna do `anon` e as RPCs só para o `service_role`);
 - o trigger que cria o perfil quando alguém se regista (`on_auth_user_created`);
 - os buckets `imagens` (público: avatares e produtos da loja) e `cofre-comprovativos` (privado: comprovativos do Cofre), com as suas políticas;
@@ -354,7 +356,7 @@ Depois de correr o SQL:
 4. **Primeiro coordenador:** criar a conta no site, fazer o onboarding e correr o comando da secção 5.2 do ficheiro (põe `role = 'coordenador'`). A partir daí os cargos geram-se no painel.
 
 ### Migrações individuais (base existente)
-Não há ferramenta de migrações: cada `supabase-*.sql` na raiz é corrido à mão no SQL Editor e é idempotente. O `supabase-schema-completo.sql` é o resultado de as aplicar todas por esta ordem (os `supabase-teste-*.sql` são só dados de teste do VanaCoro e não entram):
+Não há ferramenta de migrações: cada `supabase-*.sql` na raiz é corrido à mão no SQL Editor e é idempotente. O `supabase-schema-completo.sql` é o resultado de as aplicar todas por esta ordem (os `supabase-teste-*.sql` são dados de teste do VanaCoro e os testes dos jogos nacionais; não entram):
 
 <details>
 <summary>Ordem das migrações</summary>
@@ -414,7 +416,7 @@ Não há ferramenta de migrações: cada `supabase-*.sql` na raiz é corrido à 
 53. `-cofre-inscricoes`
 54. `-game-point-campaigns`
 55. `-event-ja-link`
-56. `-modo-infinito`
+56. `-modo-infinito` → `supabase-vantur-mais-palavras.sql`
 57. `-store-gifts`
 58. `-app-local`
 59. `-app-local-resultados`
@@ -424,6 +426,9 @@ Não há ferramenta de migrações: cada `supabase-*.sql` na raiz é corrido à 
 63. `-app-local-contas`
 64. `-vana-quest-sugestoes`
 65. `-classe-lider`
+66. `-hub-nacional`
+67. `-hub-loja` (se voltares a correr a 57, corre esta outra vez)
+68. `-hub-jogos-nacionais` (precisa da 66 e da 46/47; testes em `supabase-teste-hub-jogos-nacionais.sql`)
 
 (`-x` = `supabase-migration-x.sql`.)
 </details>

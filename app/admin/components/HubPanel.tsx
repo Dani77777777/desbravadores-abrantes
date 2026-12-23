@@ -3,7 +3,8 @@
 import { useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
-import { Globe2, KeyRound, Copy, ShieldOff, AlertTriangle, ImageIcon, Store } from 'lucide-react'
+import { Globe2, KeyRound, Copy, ShieldOff, AlertTriangle, ImageIcon, Store, Trophy } from 'lucide-react'
+import { GAMES } from '@/utils/games'
 import { definirFotosHub, definirLojaHub, definirNomeClubeHub, gerarTokenHub, revogarTokenHub } from '@/lib/actions/hub'
 
 export type HubEstado = {
@@ -25,11 +26,25 @@ export type HubLojaEstado = {
   artigos: { id: string; nome: string; tipo: 'physical' | 'digital'; ativo: boolean; preco_eur: number }[]
 }
 
+/** Um jogo nacional recebido do hub (supabase-migration-hub-jogos-nacionais.sql). */
+export type HubLotePontos = {
+  id: string
+  jogo: string
+  evento: string
+  percentagem: number
+  jogado_em: string
+  recebido_em: string
+  aplicados: number
+  ignorados: { id: string; nome: string | null; motivo: string }[]
+}
+
+const nomeJogo = (id: string) => GAMES.find((g) => g.id === id)?.title ?? id
+
 const fmt = (iso: string | null) =>
   iso ? new Date(iso).toLocaleString('pt-PT', { timeZone: 'Europe/Lisbon', dateStyle: 'short', timeStyle: 'short' }) : '—'
 
 /** Hub Nacional: nome do clube, token do hub (gerar/revogar) e passos de ligação. */
-export function HubPanel({ estado, loja }: { estado: HubEstado | null; loja: HubLojaEstado | null }) {
+export function HubPanel({ estado, loja, lotes }: { estado: HubEstado | null; loja: HubLojaEstado | null; lotes: HubLotePontos[] | null }) {
   const router = useRouter()
   const [pending, start] = useTransition()
   const [token, setToken] = useState<string | null>(null)
@@ -155,6 +170,48 @@ export function HubPanel({ estado, loja }: { estado: HubEstado | null; loja: Hub
         <div className="rounded-2xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-900">
           <p className="font-semibold flex items-center gap-2"><Store className="w-4 h-4" /> Loja no hub</p>
           <p className="mt-1">Para mostrares artigos no hub, corre <code>supabase-migration-hub-loja.sql</code> no SQL Editor do Supabase deste clube.</p>
+        </div>
+      )}
+
+      {lotes ? (
+        <div className="rounded-2xl border bg-white p-5 shadow-sm space-y-3">
+          <div>
+            <h3 className="flex items-center gap-2 font-bold text-gray-900"><Trophy className="w-4 h-4" /> Pontos recebidos de jogos nacionais</h3>
+            <p className="mt-1 text-sm text-gray-600">
+              O líder do clube escolhe a percentagem no hub; aqui só se veem os pontos que já entraram. As campanhas e os
+              multiplicadores do site não se aplicam a estes pontos.
+            </p>
+          </div>
+          {lotes.length === 0 ? (
+            <p className="text-sm text-gray-500">Ainda não chegaram pontos de jogos nacionais.</p>
+          ) : (
+            <ul className="divide-y">
+              {lotes.map((l) => (
+                <li key={l.id} className="py-3 first:pt-0 last:pb-0">
+                  <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                    <p className="min-w-0 break-words text-sm font-semibold text-gray-900">{l.evento} · {nomeJogo(l.jogo)}</p>
+                    <span className="rounded-full bg-indigo-50 px-2.5 py-0.5 text-xs font-bold text-indigo-800">{l.percentagem}%</span>
+                  </div>
+                  <p className="mt-0.5 text-xs text-gray-500">
+                    Jogado a {fmt(l.jogado_em)} · recebido a {fmt(l.recebido_em)} · {l.aplicados} {l.aplicados === 1 ? 'membro recebeu' : 'membros receberam'}
+                  </p>
+                  {l.ignorados.length > 0 && (
+                    <ul className="mt-2 space-y-0.5 rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                      {l.ignorados.map((i) => (
+                        <li key={i.id}><strong>{i.nome ?? 'Sem nome'}</strong> não recebeu: {i.motivo}</li>
+                      ))}
+                    </ul>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+          {lotes.length === 50 && <p className="text-xs text-gray-500">Só aparecem os últimos 50.</p>}
+        </div>
+      ) : (
+        <div className="rounded-2xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-900">
+          <p className="font-semibold flex items-center gap-2"><Trophy className="w-4 h-4" /> Pontos de jogos nacionais</p>
+          <p className="mt-1">Para o clube receber os pontos dos jogos nacionais, corre <code>supabase-migration-hub-jogos-nacionais.sql</code> no SQL Editor do Supabase deste clube.</p>
         </div>
       )}
 

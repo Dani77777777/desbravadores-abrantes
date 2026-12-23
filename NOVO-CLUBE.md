@@ -12,7 +12,8 @@ Resumo:
 4. [Configurar o Supabase](#4-configurar-o-supabase)
 5. [Publicar na Vercel](#5-publicar-na-vercel)
 6. [Primeiros passos no site](#6-primeiros-passos-no-site)
-7. [Verificação final](#7-verificação-final)
+7. [Ligar ao Hub Nacional](#7-ligar-ao-hub-nacional)
+8. [Verificação final](#8-verificação-final)
 
 ---
 
@@ -51,6 +52,8 @@ Trocar "Desbravadores (de) Abrantes", "DBV Abrantes" e "Abrantes" pelo nome do c
 | Imagens de partilha e projetores dos jogos | `components/vana-camp/VanaCampVictoryCard.tsx` (144), `components/vana-coro/WinnersShare.tsx` (421), `components/vana-quest/PodiumShareCard.tsx` (181), `components/vana-words/ProjectorView.tsx` (551), `components/vana-words/WinnersShareCard.tsx` (166) |
 | Emails dos convites (remetente e texto) | `lib/email.ts` (`CLUB_NAME`, linha 13) |
 | App Vana Local (nome, id e logo do clube no pacote oficial) | `lib/app-local/club.ts` e `public/app-local/clubes.json` (acrescentar o clube novo à lista do site de Abrantes, que é a que a app traz) |
+| Imagem e mensagem de parabéns dos aniversários | `components/birthdays/BirthdayCard.tsx` (295), `components/birthdays/BirthdayShareDialog.tsx` (30) |
+| Nome do clube no Hub Nacional | `hub_settings.club_name` em `supabase-schema-completo.sql` (o valor por omissão é `'Desbravadores de Abrantes'`), **antes de o correr**. Depois muda-se em Gestão → Hub Nacional |
 | Notificações push (título por omissão) | `public/sw.js` (2, 19) |
 | App instalável (PWA) | `public/manifest.json` (`name`, `short_name`, `description`) |
 | Modelos de email do Supabase | `supabase/templates/email-change.html` e `magic-link.html` (22, 28, 41/50) |
@@ -97,13 +100,16 @@ O "dia do clube" (prémios diários, jogos a solo, rankings semanais, datas nos 
 Tem de ser mudado **no código e no SQL ao mesmo tempo**:
 
 - **Código:** trocar `Europe/Lisbon` por `Atlantic/Azores` em:
-  `app/admin/cofre/exportar/route.ts`, `app/admin/cofre/relatorio/page.tsx`, `app/admin/components/cofre/CofrePanel.tsx`, `app/admin/components/event-utils.ts`, `app/admin/vana-quest/page.tsx`, `app/jogos/page.tsx`, `app/leaderboard/page.tsx`, `app/points-history/page.tsx`, `components/leaderboard/SeasonHistory.tsx`, `components/events/EventShareDialog.tsx`, `components/landing/NextEventCard.tsx`, `components/perguntas/QuestionBoard.tsx`, `components/vana-arca/ArcaBoards.tsx`, `components/vana-arca/VanaArcaAdmin.tsx`, `components/vana-coro/QuestionQueueAdmin.tsx`, `components/vana-coro/WeeklyParticipation.tsx`, `lib/actions/daily-game-stats.ts`, `lib/email.ts`, `utils/event-rsvp.ts`, `utils/game-analytics.ts`, `utils/ranking-seasons.ts`, `utils/vana-arca.ts`, `utils/vana-codigo/day.ts`, `utils/vana-coro/schedule.ts`, `utils/vana-trilha.ts` (e os testes que o usem).
-- **SQL:** em `supabase-schema-completo.sql`, **antes de o correr**, trocar `Europe/Lisbon` por `Atlantic/Azores` em todo o ficheiro (30 linhas: `award_vantur_rewards`, `award_vana_sentinela_rewards`, `get_vana_sentinela_ranking`, `log_singleplayer_play`, `log_vana_sentinela_play`, `vana_codigo_day_start`, o valor por omissão de `vanatrilha_daily_runs.run_date`, no Cofre o valor por omissão de `club_cash_movements.occurred_on` e as funções `set_purchase_receiver`, `cofre_register`, `cofre_reverse`, `cofre_store_summary`, `cofre_record_sale` e `store_preorder_undo_ordered`, no VanaArca `vanaarca_start_run` e `vanaarca_next_prize_at`, e nas épocas do ranking a data do primeiro reset, `ranking_season_highlights` e `ranking_close_season_internal`).
+  `app/admin/cofre/exportar/route.ts`, `app/admin/cofre/relatorio/page.tsx`, `app/admin/components/cofre/CofrePanel.tsx`, `app/admin/components/HubPanel.tsx`, `app/admin/components/UnconfirmedAccounts.tsx`, `app/admin/components/VanaLocalPanel.tsx`, `app/admin/components/event-utils.ts`, `app/admin/vana-quest/page.tsx`, `app/jogos/page.tsx`, `app/leaderboard/page.tsx`, `app/points-history/page.tsx`, `components/leaderboard/SeasonHistory.tsx`, `components/events/EventShareDialog.tsx`, `components/landing/NextEventCard.tsx`, `components/natal/epoca.ts`, `components/perguntas/QuestionBoard.tsx`, `components/vana-arca/ArcaBoards.tsx`, `components/vana-arca/VanaArcaAdmin.tsx`, `components/vana-coro/QuestionQueueAdmin.tsx`, `components/vana-coro/WeeklyParticipation.tsx`, `components/vana-quest/MySuggestions.tsx`, `components/vana-quest/SuggestionsReview.tsx`, `lib/actions/daily-game-stats.ts`, `lib/email.ts`, `lib/quotas.ts`, `utils/app-local-vana-quest.ts`, `utils/event-rsvp.ts`, `utils/game-analytics.ts`, `utils/ja-link.ts`, `utils/ranking-seasons.ts`, `utils/vana-arca.ts`, `utils/vana-codigo/day.ts`, `utils/vana-coro/schedule.ts`, `utils/vana-trilha.ts` (e os testes que o usem).
+- **SQL:** em `supabase-schema-completo.sql`, **antes de o correr**, trocar `Europe/Lisbon` por `Atlantic/Azores` em todo o ficheiro (85 linhas: `award_vantur_rewards`, `award_vana_sentinela_rewards`, `get_vana_sentinela_ranking`, `log_singleplayer_play`, `log_vana_sentinela_play`, `vana_codigo_day_start`, o valor por omissão de `vanatrilha_daily_runs.run_date`, no Cofre o valor por omissão de `club_cash_movements.occurred_on` e as funções `set_purchase_receiver`, `cofre_register`, `cofre_reverse`, `cofre_store_summary`, `cofre_record_sale` e `store_preorder_undo_ordered`, no VanaArca `vanaarca_start_run` e `vanaarca_next_prize_at`, e nas épocas do ranking a data do primeiro reset, `ranking_season_highlights` e `ranking_close_season_internal`; nas quotas as funções `quota_*`, `cofre_reclassify`, `cofre_record_purchase_extra` e `store_purchase_add_extra`; nas mudanças de cargo `club_role_change_create` e `club_process_role_changes`; no modo Infinito `award_endless_win`, `endless_day_start` e `endless_round_finished`; na Vana Local e nos jogos nacionais `app_local_points_description`; e no Hub Nacional `ranking_nacional`).
 
 Comando para fazer as duas coisas de uma vez (Git Bash):
 ```bash
 grep -rl "Europe/Lisbon" app components lib utils supabase-schema-completo.sql | xargs sed -i 's#Europe/Lisbon#Atlantic/Azores#g'
 ```
+
+> [!WARNING]
+> As migrações que se corram **depois**, uma a uma, também trazem `Europe/Lisbon`: nos Açores troca-se o fuso em cada ficheiro antes de o correr (ex.: `supabase-migration-hub-jogos-nacionais.sql`).
 
 Também há comentários que dizem "Lisboa"; não afetam o funcionamento.
 
@@ -200,7 +206,17 @@ grep -rniE "abrantes|Europe/Lisbon" app components lib utils public supabase/fun
 
 ---
 
-## 7. Verificação final
+## 7. Ligar ao Hub Nacional
+
+Opcional, e pode fazer-se mais tarde. O [Hub Nacional](docs/hub-nacional-ligar-clube.md) junta o ranking, a loja partilhada e os jogos dos vários núcleos.
+
+- O SQL do hub (ranking, loja e pontos dos jogos nacionais) já vem no `supabase-schema-completo.sql`: num projeto novo **não** se corre mais nada.
+- O resto (chaves assimétricas, OAuth Server, token do hub) está passo a passo em [`docs/hub-nacional-ligar-clube.md`](docs/hub-nacional-ligar-clube.md), a partir do ponto 2 do Supabase.
+- Confirmar em Gestão → **Hub Nacional** que o *Nome do clube no hub* é o do clube novo (ponto 2.1).
+
+---
+
+## 8. Verificação final
 
 - [ ] O `grep` do ponto 2.10 não encontra nada de Abrantes (a não ser o que se decidiu manter).
 - [ ] O fuso está igual no código e no SQL.
@@ -208,6 +224,7 @@ grep -rniE "abrantes|Europe/Lisbon" app components lib utils public supabase/fun
 - [ ] O primeiro coordenador vê todas as abas do `/admin`.
 - [ ] Um comunicado de teste chega como notificação push a um telemóvel subscrito.
 - [ ] Um evento com local mostra o mapa no sítio certo.
+- [ ] Gestão → Hub Nacional mostra o nome do clube novo e nenhum aviso de migração em falta.
 - [ ] Um jogo diário (ex.: VANTUR) paga o prémio e bloqueia até ao dia seguinte à meia-noite local.
 
 ```bash

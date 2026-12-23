@@ -76,6 +76,13 @@ function awarderRoleLabel(role?: string, realRole?: string, helperRole?: string,
   return r ? ROLE_LABELS[r] || r : ''
 }
 
+/** Quem atribuiu. Sem autor: os jogos nacionais vêm do Hub Nacional; o resto é automático. */
+function awarderName(r: { is_self?: boolean; awarded_by_user_id?: string | null; awarded_by_name?: string | null; description?: string | null }) {
+  if (r.is_self) return 'O próprio'
+  if (r.awarded_by_name) return r.awarded_by_name
+  return !r.awarded_by_user_id && /^Vana\S+ nacional — /.test(r.description ?? '') ? 'Hub Nacional' : 'Sistema'
+}
+
 /** Aplica os filtros à query da vista points_audit (usado na tabela e no CSV). */
 function applyFilters(query: any, f: Filters) {
   const from = periodStart(f.period)
@@ -205,7 +212,7 @@ export function AuditPanel({ members }: { members: any[] }) {
     const lines = (data || []).map((r: any) => [
       new Date(r.created_at).toISOString(), r.target_name, SECTION_LABELS[r.target_section] || r.target_section,
       r.amount_xp, r.amount_gold, CATEGORIES[r.category]?.label || r.category, r.description,
-      r.awarded_by_name, awarderRoleLabel(r.awarded_by_role, r.awarded_by_real_role, r.awarded_by_helper_role, r.awarded_by_helper_section),
+      r.awarded_by_name || awarderName(r), awarderRoleLabel(r.awarded_by_role, r.awarded_by_real_role, r.awarded_by_helper_role, r.awarded_by_helper_section),
       r.is_suspicious ? 'Suspeito' : r.category === 'auto' ? 'Auto-atribuição (coordenação)' : '',
     ].map(esc).join(';'))
     const blob = new Blob(['﻿' + [header.map(esc).join(';'), ...lines].join('\n')], { type: 'text/csv;charset=utf-8' })
@@ -657,7 +664,7 @@ function MovementsTable({ rows, loading, onCorrect }: { rows: any[]; loading: bo
               </td>
               <td className="px-4 py-2.5 whitespace-nowrap">
                 <p className="text-xs font-medium text-slate-700">
-                  {r.is_self ? 'O próprio' : r.awarded_by_name || 'Sistema'}
+                  {awarderName(r)}
                 </p>
                 {!r.is_self && r.awarded_by_role && (
                   <p className="text-[11px] text-slate-400">

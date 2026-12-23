@@ -9,12 +9,13 @@
 -- Realtime e os dados iniciais dos jogos.
 --
 -- É o estado final de todas as migrações supabase-*.sql e supabase/migrations/*
--- do repositório (até 2026-12-18, incluindo as quotas, as contribuições, as inscrições, as campanhas de pontos em fila, os eventos ligados à Juventude Adventista, as compras para oferecer e a app Vana Local: PCs ativados e pontos dos jogos sem internet), aplicadas por ordem cronológica. Não inclui
--- os ficheiros supabase-teste-*.sql (dados de teste do VanaCoro).
+-- do repositório (até 2026-12-23, incluindo as quotas, as contribuições, as inscrições, as campanhas de pontos em fila, os eventos ligados à Juventude Adventista, o modo Infinito, as compras para oferecer, a app Vana Local: PCs ativados e pontos dos jogos sem internet, a classe Líder e o Hub Nacional: ranking, loja partilhada e pontos dos jogos nacionais), aplicadas por ordem cronológica. Não inclui
+-- os ficheiros supabase-teste-*.sql (dados de teste do VanaCoro e testes dos jogos nacionais).
 --
--- Conteúdo: 7 enums · 116 tabelas · 5 vistas · 213 funções · 35 triggers
---           76 índices · 190 políticas RLS (+ 9 no storage) · 2 triggers de perfil em auth.users
---           459 linhas de dados iniciais (definições, packs, versículos, perguntas)
+-- Conteúdo: 7 enums · 129 tabelas · 5 vistas · 241 funções · 40 triggers
+--           92 índices · 205 políticas RLS (+ 9 no storage) · 2 triggers de perfil em auth.users
+--           459 linhas de dados iniciais (definições, packs, versículos, perguntas), mais as
+--           2172 palavras do VANTUR e as definições do modo Infinito e do hub
 --
 -- COMO CORRER
 --   Opção A: Supabase → SQL Editor → colar o ficheiro todo → Run.
@@ -69,12 +70,17 @@
 --       raffle_screens, question_raffle_prizes, timer_screens, team_screens,
 --       club_screens, trip_plans
 --   Centro de Jogos:
---       game_settings, game_point_campaigns, game_plays
+--       game_settings, game_point_campaigns, game_plays,
+--       game_endless_settings, endless_stats, endless_plays, vantur_endless_rounds,
+--       vana_codigo_endless_rounds, vanatrilha_endless_rounds (modo Infinito)
 --   App Vana Local (modo Oficial e pontos sem internet, só coordenação real):
 --       app_local_devices, app_local_activation_codes, app_local_batches,
 --       app_local_unassigned; colunas source / local_device_id nas sessões dos jogos ao vivo;
 --       app_local_account_links, app_local_link_codes (contas ligadas a um PC: cada membro lê as suas);
 --       vana_quest_suggestions (sugestões de VanaQuests dos membros, Fase 6)
+--   Hub Nacional (só coordenação real; cada membro gere a sua saída do ranking):
+--       hub_tokens, hub_settings, hub_optout, hub_lotes_pontos (pontos dos jogos nacionais);
+--       colunas hub_* em store_products e store_purchases (loja partilhada)
 --   Registo de erros do cliente (ecrãs de erro):
 --       client_error_logs
 --   VANTUR:
@@ -23462,6 +23468,3855 @@ $$;
 
 REVOKE ALL ON FUNCTION public.app_local_apply_vana_words(jsonb) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.app_local_apply_vana_words(jsonb) TO service_role;
+
+--
+-- Modo Infinito nos jogos diários (supabase-migration-modo-infinito.sql, 2026-12-12): rondas
+-- sem limite no VANTUR, VanaCódigo e VanaTrilha, 1 XP por vitória até 10 por dia, sem Gold.
+--
+
+-- 1. Definições por jogo ---------------------------------------------------
+CREATE TABLE IF NOT EXISTS public.game_endless_settings (
+  game_id text PRIMARY KEY
+    CHECK (game_id IN ('vantur', 'vana-codigo', 'vana-trilha', 'vana-sentinela')),
+  enabled boolean NOT NULL DEFAULT true,
+  xp_per_win integer NOT NULL DEFAULT 1 CHECK (xp_per_win BETWEEN 0 AND 20),
+  daily_cap_xp integer NOT NULL DEFAULT 10 CHECK (daily_cap_xp BETWEEN 0 AND 200),
+  updated_by uuid,              -- sem FK: a configuração sobrevive a contas apagadas
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+ALTER TABLE public.game_endless_settings ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Anyone can view endless settings" ON public.game_endless_settings;
+CREATE POLICY "Anyone can view endless settings" ON public.game_endless_settings
+  FOR SELECT USING (true);
+
+DROP POLICY IF EXISTS "Coordinators can insert endless settings" ON public.game_endless_settings;
+CREATE POLICY "Coordinators can insert endless settings" ON public.game_endless_settings
+  FOR INSERT WITH CHECK (public.get_my_role() = 'coordenador');
+
+DROP POLICY IF EXISTS "Coordinators can update endless settings" ON public.game_endless_settings;
+CREATE POLICY "Coordinators can update endless settings" ON public.game_endless_settings
+  FOR UPDATE USING (public.get_my_role() = 'coordenador')
+  WITH CHECK (public.get_my_role() = 'coordenador');
+
+GRANT SELECT ON public.game_endless_settings TO anon, authenticated;
+GRANT INSERT, UPDATE ON public.game_endless_settings TO authenticated;
+
+INSERT INTO public.game_endless_settings (game_id) VALUES ('vantur'), ('vana-codigo'), ('vana-trilha')
+ON CONFLICT (game_id) DO NOTHING;
+
+
+-- 2. Sequência e recorde ---------------------------------------------------
+CREATE TABLE IF NOT EXISTS public.endless_stats (
+  user_id uuid NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+  game_id text NOT NULL,
+  current_streak integer NOT NULL DEFAULT 0 CHECK (current_streak >= 0),
+  best_streak integer NOT NULL DEFAULT 0 CHECK (best_streak >= 0),
+  rounds integer NOT NULL DEFAULT 0 CHECK (rounds >= 0),
+  wins integer NOT NULL DEFAULT 0 CHECK (wins >= 0),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (user_id, game_id)
+);
+
+ALTER TABLE public.endless_stats ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Users view own endless stats" ON public.endless_stats;
+CREATE POLICY "Users view own endless stats" ON public.endless_stats
+  FOR SELECT USING (auth.uid() = user_id);
+-- Sem policies de escrita: só o trigger das rondas (SECURITY DEFINER) escreve.
+
+GRANT SELECT ON public.endless_stats TO authenticated;
+
+
+-- 2b. Analítica: uma linha por jogo + pessoa + dia de Lisboa -------------------
+-- À parte de game_plays (que tem uma linha por modo e por dia): no Infinito há
+-- muitas rondas por dia e misturá-las baralhava as médias do desafio diário.
+-- Escrita só pelo trigger das rondas e por award_endless_win.
+CREATE TABLE IF NOT EXISTS public.endless_plays (
+  game_id text NOT NULL,
+  user_id uuid NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+  play_date date NOT NULL,
+  rounds integer NOT NULL DEFAULT 0,
+  wins integer NOT NULL DEFAULT 0,
+  attempts_won integer NOT NULL DEFAULT 0,  -- soma das tentativas das rondas ganhas
+  best_streak integer NOT NULL DEFAULT 0,   -- maior sequência atingida nesse dia
+  xp integer NOT NULL DEFAULT 0,
+  hit_cap boolean NOT NULL DEFAULT false,   -- chegou ao máximo de XP do dia
+  first_at timestamptz NOT NULL DEFAULT now(),
+  last_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (game_id, user_id, play_date)
+);
+
+CREATE INDEX IF NOT EXISTS endless_plays_date_idx ON public.endless_plays (play_date);
+
+ALTER TABLE public.endless_plays ENABLE ROW LEVEL SECURITY;
+
+-- Mesma regra de game_plays: coordenação vê tudo, dirigente vê a sua classe.
+DROP POLICY IF EXISTS "endless_plays_select" ON public.endless_plays;
+CREATE POLICY "endless_plays_select" ON public.endless_plays FOR SELECT USING (
+  public.get_my_role() = 'coordenador'
+  OR (
+    public.get_my_role() = 'dirigente'
+    AND (SELECT section::text FROM public.profiles WHERE id = user_id) = public.get_my_leadership_section()
+  )
+);
+
+GRANT SELECT ON public.endless_plays TO authenticated;
+
+
+-- 3. Rondas do VANTUR -------------------------------------------------------
+CREATE TABLE IF NOT EXISTS public.vantur_endless_rounds (
+  id uuid DEFAULT gen_random_uuid() PRIMARY KEY,
+  user_id uuid NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+  secret_word text NOT NULL,
+  attempts text[] NOT NULL DEFAULT '{}',
+  status text NOT NULL DEFAULT 'playing' CHECK (status IN ('playing', 'won', 'lost')),
+  rewarded boolean NOT NULL DEFAULT false,
+  reward_xp integer NOT NULL DEFAULT 0,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  finished_at timestamptz,
+  CONSTRAINT vantur_endless_attempts_max CHECK (cardinality(attempts) <= 6)
+);
+
+CREATE INDEX IF NOT EXISTS vantur_endless_rounds_user_idx
+  ON public.vantur_endless_rounds (user_id, created_at DESC);
+
+-- Uma ronda em curso de cada vez por pessoa.
+CREATE UNIQUE INDEX IF NOT EXISTS vantur_endless_rounds_one_playing
+  ON public.vantur_endless_rounds (user_id) WHERE status = 'playing';
+
+ALTER TABLE public.vantur_endless_rounds ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Users view own endless rounds" ON public.vantur_endless_rounds;
+CREATE POLICY "Users view own endless rounds" ON public.vantur_endless_rounds
+  FOR SELECT USING (auth.uid() = user_id);
+-- Sem policies de escrita: as server actions escrevem com o service role, depois
+-- de validarem cada palpite. Assim ninguém marca uma ronda como ganha à mão.
+
+GRANT SELECT ON public.vantur_endless_rounds TO authenticated;
+
+
+-- 3b. Rondas do VanaCódigo --------------------------------------------------
+-- Palavras bíblicas (sem acentos) e um código ao acaso por ronda. Nunca usa o
+-- banco do desafio diário, para não o gastar nem o revelar.
+CREATE TABLE IF NOT EXISTS public.vana_codigo_endless_rounds (
+  id uuid DEFAULT gen_random_uuid() PRIMARY KEY,
+  user_id uuid NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+  secret_text text NOT NULL CHECK (secret_text ~ '^[A-Z]+$'),
+  code_type text NOT NULL CHECK (code_type IN ('morse', 'semaforo', 'cesar', 'numeros', 'atbash')),
+  attempts text[] NOT NULL DEFAULT '{}',
+  revealed_indices integer[] NOT NULL DEFAULT '{}',
+  status text NOT NULL DEFAULT 'playing' CHECK (status IN ('playing', 'won', 'lost')),
+  rewarded boolean NOT NULL DEFAULT false,
+  reward_xp integer NOT NULL DEFAULT 0,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  finished_at timestamptz,
+  CONSTRAINT vana_codigo_endless_attempts_max CHECK (cardinality(attempts) <= 5)
+);
+
+CREATE INDEX IF NOT EXISTS vana_codigo_endless_rounds_user_idx
+  ON public.vana_codigo_endless_rounds (user_id, created_at DESC);
+
+CREATE UNIQUE INDEX IF NOT EXISTS vana_codigo_endless_rounds_one_playing
+  ON public.vana_codigo_endless_rounds (user_id) WHERE status = 'playing';
+
+ALTER TABLE public.vana_codigo_endless_rounds ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Users view own codigo endless rounds" ON public.vana_codigo_endless_rounds;
+CREATE POLICY "Users view own codigo endless rounds" ON public.vana_codigo_endless_rounds
+  FOR SELECT USING (auth.uid() = user_id);
+
+GRANT SELECT ON public.vana_codigo_endless_rounds TO authenticated;
+
+
+-- 3c. Rondas da VanaTrilha --------------------------------------------------
+-- Cada ronda é UMA pergunta, de uma estação que não seja a do dia. As opções são
+-- baralhadas por ronda (option_order[i] = índice original mostrado na posição i)
+-- e o correct_index nunca sai do servidor. A sequência conta respostas certas.
+CREATE TABLE IF NOT EXISTS public.vanatrilha_endless_rounds (
+  id uuid DEFAULT gen_random_uuid() PRIMARY KEY,
+  user_id uuid NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+  question_id uuid NOT NULL REFERENCES public.vanatrilha_questions(id) ON DELETE CASCADE,
+  option_order smallint[] NOT NULL CHECK (cardinality(option_order) = 4),
+  chosen_index smallint CHECK (chosen_index BETWEEN 0 AND 3),  -- na ordem mostrada
+  status text NOT NULL DEFAULT 'playing' CHECK (status IN ('playing', 'won', 'lost')),
+  rewarded boolean NOT NULL DEFAULT false,
+  reward_xp integer NOT NULL DEFAULT 0,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  finished_at timestamptz
+);
+
+CREATE INDEX IF NOT EXISTS vanatrilha_endless_rounds_user_idx
+  ON public.vanatrilha_endless_rounds (user_id, created_at DESC);
+
+CREATE UNIQUE INDEX IF NOT EXISTS vanatrilha_endless_rounds_one_playing
+  ON public.vanatrilha_endless_rounds (user_id) WHERE status = 'playing';
+
+ALTER TABLE public.vanatrilha_endless_rounds ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Users view own trilha endless rounds" ON public.vanatrilha_endless_rounds;
+CREATE POLICY "Users view own trilha endless rounds" ON public.vanatrilha_endless_rounds
+  FOR SELECT USING (auth.uid() = user_id);
+
+GRANT SELECT ON public.vanatrilha_endless_rounds TO authenticated;
+
+
+-- 4. Sequência: atualizada quando uma ronda acaba --------------------------
+CREATE OR REPLACE FUNCTION public.endless_round_finished()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE
+  v_game text := TG_ARGV[0];
+  v_won boolean := NEW.status = 'won';
+  v_streak integer;
+BEGIN
+  IF OLD.status = 'playing' AND NEW.status IN ('won', 'lost') THEN
+    INSERT INTO public.endless_stats AS s (user_id, game_id, current_streak, best_streak, rounds, wins)
+    VALUES (NEW.user_id, v_game, CASE WHEN v_won THEN 1 ELSE 0 END,
+            CASE WHEN v_won THEN 1 ELSE 0 END, 1, CASE WHEN v_won THEN 1 ELSE 0 END)
+    ON CONFLICT (user_id, game_id) DO UPDATE SET
+      current_streak = CASE WHEN v_won THEN s.current_streak + 1 ELSE 0 END,
+      best_streak = GREATEST(s.best_streak, CASE WHEN v_won THEN s.current_streak + 1 ELSE 0 END),
+      rounds = s.rounds + 1,
+      wins = s.wins + CASE WHEN v_won THEN 1 ELSE 0 END,
+      updated_at = now()
+    RETURNING current_streak INTO v_streak;
+
+    INSERT INTO public.endless_plays AS p
+      (game_id, user_id, play_date, rounds, wins, attempts_won, best_streak)
+    VALUES (
+      v_game, NEW.user_id, (now() AT TIME ZONE 'Europe/Lisbon')::date, 1,
+      CASE WHEN v_won THEN 1 ELSE 0 END,
+      -- Tentativas da ronda ganha (na VanaTrilha cada ronda é uma resposta: 1).
+      CASE WHEN v_won THEN COALESCE(jsonb_array_length(to_jsonb(NEW)->'attempts'), 1) ELSE 0 END,
+      v_streak
+    )
+    ON CONFLICT (game_id, user_id, play_date) DO UPDATE SET
+      rounds = p.rounds + 1,
+      wins = p.wins + EXCLUDED.wins,
+      attempts_won = p.attempts_won + EXCLUDED.attempts_won,
+      best_streak = GREATEST(p.best_streak, EXCLUDED.best_streak),
+      last_at = now();
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_vantur_endless_finished ON public.vantur_endless_rounds;
+CREATE TRIGGER trg_vantur_endless_finished
+  AFTER UPDATE OF status ON public.vantur_endless_rounds
+  FOR EACH ROW EXECUTE FUNCTION public.endless_round_finished('vantur');
+
+DROP TRIGGER IF EXISTS trg_vana_codigo_endless_finished ON public.vana_codigo_endless_rounds;
+CREATE TRIGGER trg_vana_codigo_endless_finished
+  AFTER UPDATE OF status ON public.vana_codigo_endless_rounds
+  FOR EACH ROW EXECUTE FUNCTION public.endless_round_finished('vana-codigo');
+
+DROP TRIGGER IF EXISTS trg_vanatrilha_endless_finished ON public.vanatrilha_endless_rounds;
+CREATE TRIGGER trg_vanatrilha_endless_finished
+  AFTER UPDATE OF status ON public.vanatrilha_endless_rounds
+  FOR EACH ROW EXECUTE FUNCTION public.endless_round_finished('vana-trilha');
+
+
+-- 5. Início do dia de Lisboa ----------------------------------------------
+CREATE OR REPLACE FUNCTION public.endless_day_start()
+RETURNS timestamptz
+LANGUAGE sql STABLE
+SET search_path = public
+AS $$
+  SELECT ((now() AT TIME ZONE 'Europe/Lisbon')::date)::timestamp AT TIME ZONE 'Europe/Lisbon';
+$$;
+
+GRANT EXECUTE ON FUNCTION public.endless_day_start() TO authenticated;
+
+
+-- 6. Prémio de uma ronda ganha --------------------------------------------
+-- Chamada com a sessão do próprio jogador (auth.uid()). Paga cada ronda no máximo
+-- uma vez (coluna rewarded) e nunca passa do máximo de XP do dia nesse jogo.
+-- Devolve { ok, xp, today_xp, cap, capped }.
+CREATE OR REPLACE FUNCTION public.award_endless_win(p_game_id text, p_round_id uuid)
+RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_uid uuid := auth.uid();
+  v_desc text;
+  v_enabled boolean := true;
+  v_xp_per_win integer := 1;
+  v_cap integer := 10;
+  v_status text;
+  v_owner uuid;
+  v_rewarded boolean;
+  v_today integer;
+  v_xp integer;
+BEGIN
+  IF v_uid IS NULL THEN
+    RAISE EXCEPTION 'Não autorizado.';
+  END IF;
+
+  v_desc := CASE p_game_id
+    WHEN 'vantur' THEN 'Vantur (Infinito) - Vitória'
+    WHEN 'vana-codigo' THEN 'VanaCódigo (Infinito) - Vitória'
+    WHEN 'vana-trilha' THEN 'VanaTrilha (Infinito) - Vitória'
+    ELSE NULL
+  END;
+  IF v_desc IS NULL THEN
+    RAISE EXCEPTION 'Este jogo ainda não tem modo Infinito.';
+  END IF;
+
+  -- Um prémio de cada vez por pessoa e jogo: o máximo do dia não pode ser ultrapassado
+  -- por dois pedidos ao mesmo tempo.
+  PERFORM pg_advisory_xact_lock(hashtext('endless:' || p_game_id || ':' || v_uid::text));
+
+  IF p_game_id = 'vantur' THEN
+    SELECT user_id, status, rewarded INTO v_owner, v_status, v_rewarded
+    FROM public.vantur_endless_rounds WHERE id = p_round_id FOR UPDATE;
+  ELSIF p_game_id = 'vana-codigo' THEN
+    SELECT user_id, status, rewarded INTO v_owner, v_status, v_rewarded
+    FROM public.vana_codigo_endless_rounds WHERE id = p_round_id FOR UPDATE;
+  ELSIF p_game_id = 'vana-trilha' THEN
+    SELECT user_id, status, rewarded INTO v_owner, v_status, v_rewarded
+    FROM public.vanatrilha_endless_rounds WHERE id = p_round_id FOR UPDATE;
+  END IF;
+
+  IF v_owner IS DISTINCT FROM v_uid THEN
+    RAISE EXCEPTION 'Não autorizado.';
+  END IF;
+  IF v_status IS DISTINCT FROM 'won' OR v_rewarded THEN
+    RETURN jsonb_build_object('ok', false, 'xp', 0);
+  END IF;
+
+  SELECT enabled, xp_per_win, daily_cap_xp INTO v_enabled, v_xp_per_win, v_cap
+  FROM public.game_endless_settings WHERE game_id = p_game_id;
+  IF NOT FOUND THEN
+    v_enabled := true; v_xp_per_win := 1; v_cap := 10;
+  END IF;
+
+  SELECT COALESCE(sum(amount_xp), 0) INTO v_today
+  FROM public.points_log
+  WHERE target_user_id = v_uid
+    AND description = v_desc
+    AND created_at >= public.endless_day_start();
+
+  v_xp := CASE WHEN v_enabled THEN LEAST(v_xp_per_win, GREATEST(v_cap - v_today, 0)) ELSE 0 END;
+
+  IF v_xp > 0 THEN
+    INSERT INTO public.points_log (target_user_id, awarded_by_user_id, amount_xp, amount_gold, description)
+    VALUES (v_uid, v_uid, v_xp, 0, v_desc);
+  END IF;
+
+  IF p_game_id = 'vantur' THEN
+    UPDATE public.vantur_endless_rounds SET rewarded = true, reward_xp = v_xp WHERE id = p_round_id;
+  ELSIF p_game_id = 'vana-codigo' THEN
+    UPDATE public.vana_codigo_endless_rounds SET rewarded = true, reward_xp = v_xp WHERE id = p_round_id;
+  ELSIF p_game_id = 'vana-trilha' THEN
+    UPDATE public.vanatrilha_endless_rounds SET rewarded = true, reward_xp = v_xp WHERE id = p_round_id;
+  END IF;
+
+  UPDATE public.endless_plays SET
+    xp = xp + v_xp,
+    hit_cap = hit_cap OR (v_enabled AND v_cap > 0 AND v_today + v_xp >= v_cap)
+  WHERE game_id = p_game_id
+    AND user_id = v_uid
+    AND play_date = (now() AT TIME ZONE 'Europe/Lisbon')::date;
+
+  RETURN jsonb_build_object(
+    'ok', true,
+    'xp', v_xp,
+    'today_xp', v_today + v_xp,
+    'cap', v_cap,
+    'capped', v_today + v_xp >= v_cap
+  );
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.award_endless_win(text, uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.award_endless_win(text, uuid) TO authenticated;
+
+
+-- 7. Limpeza das rondas ------------------------------------------------------
+-- Uma ronda acabada já não serve para nada: a sequência e o recorde estão em
+-- endless_stats, o XP de hoje conta-se no points_log e o prémio é pago quando a
+-- ronda acaba. Por isso apagam-se as rondas acabadas com mais de 2 dias, para a
+-- tabela não crescer sem fim. A ronda em curso nunca é apagada.
+-- A server action também apaga as rondas antigas de quem começa uma ronda nova;
+-- o cron apanha quem deixou de jogar.
+CREATE OR REPLACE FUNCTION public.cleanup_endless_rounds()
+RETURNS integer
+LANGUAGE plpgsql SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_deleted integer;
+  v_more integer;
+BEGIN
+  DELETE FROM public.vantur_endless_rounds
+  WHERE status <> 'playing'
+    AND COALESCE(finished_at, created_at) < now() - interval '2 days';
+  GET DIAGNOSTICS v_deleted = ROW_COUNT;
+
+  DELETE FROM public.vana_codigo_endless_rounds
+  WHERE status <> 'playing'
+    AND COALESCE(finished_at, created_at) < now() - interval '2 days';
+  GET DIAGNOSTICS v_more = ROW_COUNT;
+  v_deleted := v_deleted + v_more;
+
+  DELETE FROM public.vanatrilha_endless_rounds
+  WHERE status <> 'playing'
+    AND COALESCE(finished_at, created_at) < now() - interval '2 days';
+  GET DIAGNOSTICS v_more = ROW_COUNT;
+
+  RETURN v_deleted + v_more;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.cleanup_endless_rounds() FROM PUBLIC, anon, authenticated;
+
+-- pg_cron (se existir no projeto): todos os dias às 04:15 UTC.
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'pg_cron') THEN
+    PERFORM cron.unschedule(jobid) FROM cron.job WHERE jobname = 'endless-rounds-cleanup';
+    PERFORM cron.schedule('endless-rounds-cleanup', '15 4 * * *', 'SELECT public.cleanup_endless_rounds();');
+  END IF;
+END $$;
+
+
+--
+-- VANTUR: mais vocabulário para os palpites (supabase-vantur-mais-palavras.sql, 2026-12-12):
+-- 2172 plurais, femininos e formas verbais de 5 letras, no dicionário geral.
+--
+
+INSERT INTO public.portuguese_words (word_clean, word_display) VALUES
+  ('ABRAM', 'abram'),
+  ('ABRAS', 'abras'),
+  ('ABREM', 'abrem'),
+  ('ABRES', 'abres'),
+  ('ABRIA', 'abria'),
+  ('ABRIS', 'abris'),
+  ('ABRIU', 'abriu'),
+  ('ACABA', 'acaba'),
+  ('ACABE', 'acabe'),
+  ('ACABO', 'acabo'),
+  ('ACATA', 'acata'),
+  ('ACATE', 'acate'),
+  ('ACHAI', 'achai'),
+  ('ACHAM', 'acham'),
+  ('ACHAS', 'achas'),
+  ('ACHEI', 'achei'),
+  ('ACHES', 'aches'),
+  ('ACHOU', 'achou'),
+  ('ACODE', 'acode'),
+  ('ACOES', 'ações'),
+  ('ACUDA', 'acuda'),
+  ('ACUDI', 'acudi'),
+  ('ACUDO', 'acudo'),
+  ('ADIAI', 'adiai'),
+  ('ADIAM', 'adiam'),
+  ('ADIAS', 'adias'),
+  ('ADIEI', 'adiei'),
+  ('ADIEM', 'adiem'),
+  ('ADIES', 'adies'),
+  ('ADIOU', 'adiou'),
+  ('ADORA', 'adora'),
+  ('ADORE', 'adore'),
+  ('ADORO', 'adoro'),
+  ('AFAGA', 'afaga'),
+  ('AFIAI', 'afiai'),
+  ('AFIAM', 'afiam'),
+  ('AFIAS', 'afias'),
+  ('AFIEI', 'afiei'),
+  ('AFIEM', 'afiem'),
+  ('AFIES', 'afies'),
+  ('AFINA', 'afina'),
+  ('AFINE', 'afine'),
+  ('AFINO', 'afino'),
+  ('AFIOU', 'afiou'),
+  ('AGIAM', 'agiam'),
+  ('AGIAS', 'agias'),
+  ('AGIDA', 'agida'),
+  ('AGIDO', 'agido'),
+  ('AGIRA', 'agira'),
+  ('AGITA', 'agita'),
+  ('AGITE', 'agite'),
+  ('AJAIS', 'ajais'),
+  ('AJUDE', 'ajude'),
+  ('AJUDO', 'ajudo'),
+  ('ALEGA', 'alega'),
+  ('ALEGO', 'alego'),
+  ('ALHOS', 'alhos'),
+  ('ALIAI', 'aliai'),
+  ('ALIAM', 'aliam'),
+  ('ALIEI', 'aliei'),
+  ('ALIEM', 'aliem'),
+  ('ALIES', 'alies'),
+  ('ALIOU', 'aliou'),
+  ('ALMAS', 'almas'),
+  ('ALTAS', 'altas'),
+  ('ALUDI', 'aludi'),
+  ('ALUDO', 'aludo'),
+  ('ALUGA', 'aluga'),
+  ('ALUGO', 'alugo'),
+  ('AMAIS', 'amais'),
+  ('AMARA', 'amara'),
+  ('AMAVA', 'amava'),
+  ('AMEIS', 'ameis'),
+  ('AMUAI', 'amuai'),
+  ('AMUAM', 'amuam'),
+  ('AMUAS', 'amuas'),
+  ('AMUEI', 'amuei'),
+  ('AMUEM', 'amuem'),
+  ('AMUES', 'amues'),
+  ('AMUOU', 'amuou'),
+  ('ANDAI', 'andai'),
+  ('ANDAM', 'andam'),
+  ('ANDEI', 'andei'),
+  ('ANDEM', 'andem'),
+  ('ANDES', 'andes'),
+  ('ANDOU', 'andou'),
+  ('ANEIS', 'anéis'),
+  ('ANJOS', 'anjos'),
+  ('ANOES', 'anões'),
+  ('ANOTA', 'anota'),
+  ('ANOTE', 'anote'),
+  ('APAGO', 'apago'),
+  ('APELA', 'apela'),
+  ('APELE', 'apele'),
+  ('APOIA', 'apoia'),
+  ('APOIE', 'apoie'),
+  ('APURA', 'apura'),
+  ('APURE', 'apure'),
+  ('ARCAI', 'arcai'),
+  ('ARCAM', 'arcam'),
+  ('ARCAS', 'arcas'),
+  ('ARCOS', 'arcos'),
+  ('ARCOU', 'arcou'),
+  ('ARDAM', 'ardam'),
+  ('ARDAS', 'ardas'),
+  ('ARDEI', 'ardei'),
+  ('ARDEM', 'ardem'),
+  ('ARDES', 'ardes'),
+  ('ARDEU', 'ardeu'),
+  ('ARDIA', 'ardia'),
+  ('ARDIS', 'ardis'),
+  ('AREAS', 'áreas'),
+  ('ARFAI', 'arfai'),
+  ('ARFAM', 'arfam'),
+  ('ARFAS', 'arfas'),
+  ('ARFEI', 'arfei'),
+  ('ARFEM', 'arfem'),
+  ('ARFES', 'arfes'),
+  ('ARFOU', 'arfou'),
+  ('ARMAI', 'armai'),
+  ('ARMAM', 'armam'),
+  ('ARMAS', 'armas'),
+  ('ARMEI', 'armei'),
+  ('ARMEM', 'armem'),
+  ('ARMES', 'armes'),
+  ('ARMOU', 'armou'),
+  ('ASNOS', 'asnos'),
+  ('ASSAM', 'assam'),
+  ('ASSAS', 'assas'),
+  ('ASSEI', 'assei'),
+  ('ASSEM', 'assem'),
+  ('ASSES', 'asses'),
+  ('ASSOU', 'assou'),
+  ('ATACO', 'ataco'),
+  ('ATAIS', 'atais'),
+  ('ATARA', 'atara'),
+  ('ATAVA', 'atava'),
+  ('ATEIS', 'ateis'),
+  ('ATIRA', 'atira'),
+  ('ATIRE', 'atire'),
+  ('ATIRO', 'atiro'),
+  ('ATUAI', 'atuai'),
+  ('ATUAM', 'atuam'),
+  ('ATUAS', 'atuas'),
+  ('ATUEI', 'atuei'),
+  ('ATUEM', 'atuem'),
+  ('ATUES', 'atues'),
+  ('ATUNS', 'atuns'),
+  ('ATUOU', 'atuou'),
+  ('AULAS', 'aulas'),
+  ('AVISA', 'avisa'),
+  ('AVISE', 'avise'),
+  ('AZUIS', 'azuis'),
+  ('BABAI', 'babai'),
+  ('BABAM', 'babam'),
+  ('BABAS', 'babas'),
+  ('BABEI', 'babei'),
+  ('BABEM', 'babem'),
+  ('BABES', 'babes'),
+  ('BABOU', 'babou'),
+  ('BACOS', 'baços'),
+  ('BAFOS', 'bafos'),
+  ('BAGOS', 'bagos'),
+  ('BAIAS', 'baias'),
+  ('BAILO', 'bailo'),
+  ('BAIXE', 'baixe'),
+  ('BALAS', 'balas'),
+  ('BANAM', 'banam'),
+  ('BANAS', 'banas'),
+  ('BANEM', 'banem'),
+  ('BANES', 'banes'),
+  ('BANIA', 'bania'),
+  ('BANIS', 'banis'),
+  ('BANIU', 'baniu'),
+  ('BARES', 'bares'),
+  ('BASES', 'bases'),
+  ('BASTE', 'baste'),
+  ('BATAM', 'batam'),
+  ('BATAS', 'batas'),
+  ('BATEI', 'batei'),
+  ('BATEM', 'batem'),
+  ('BATES', 'bates'),
+  ('BATEU', 'bateu'),
+  ('BATIA', 'batia'),
+  ('BEBAM', 'bebam'),
+  ('BEBAS', 'bebas'),
+  ('BEBEI', 'bebei'),
+  ('BEBEM', 'bebem'),
+  ('BEBEU', 'bebeu'),
+  ('BEBIA', 'bebia'),
+  ('BECOS', 'becos'),
+  ('BEIJE', 'beije'),
+  ('BELAS', 'belas'),
+  ('BELOS', 'belos'),
+  ('BENZA', 'benza'),
+  ('BENZE', 'benze'),
+  ('BENZI', 'benzi'),
+  ('BENZO', 'benzo'),
+  ('BERRE', 'berre'),
+  ('BICAS', 'bicas'),
+  ('BICOS', 'bicos'),
+  ('BIFES', 'bifes'),
+  ('BISAI', 'bisai'),
+  ('BISAM', 'bisam'),
+  ('BISAS', 'bisas'),
+  ('BISEI', 'bisei'),
+  ('BISEM', 'bisem'),
+  ('BISES', 'bises'),
+  ('BISOU', 'bisou'),
+  ('BODES', 'bodes'),
+  ('BOIAI', 'boiai'),
+  ('BOIAM', 'boiam'),
+  ('BOIAS', 'boias'),
+  ('BOIEI', 'boiei'),
+  ('BOIEM', 'boiem'),
+  ('BOIES', 'boies'),
+  ('BOIOU', 'boiou'),
+  ('BOLOS', 'bolos'),
+  ('BOMBE', 'bombe'),
+  ('BONES', 'bonés'),
+  ('BORDE', 'borde'),
+  ('BORRE', 'borre'),
+  ('BOTAI', 'botai'),
+  ('BOTAM', 'botam'),
+  ('BOTAS', 'botas'),
+  ('BOTEI', 'botei'),
+  ('BOTEM', 'botem'),
+  ('BOTES', 'botes'),
+  ('BOTOS', 'botos'),
+  ('BOTOU', 'botou'),
+  ('BRIGO', 'brigo'),
+  ('BUCOS', 'buços'),
+  ('BUFAI', 'bufai'),
+  ('BUFAM', 'bufam'),
+  ('BUFAS', 'bufas'),
+  ('BUFEI', 'bufei'),
+  ('BUFEM', 'bufem'),
+  ('BUFES', 'bufes'),
+  ('BUFOU', 'bufou'),
+  ('BULES', 'bules'),
+  ('BUSCO', 'busco'),
+  ('CABEM', 'cabem'),
+  ('CABES', 'cabes'),
+  ('CABIA', 'cabia'),
+  ('CABOS', 'cabos'),
+  ('CACAI', 'caçai'),
+  ('CACAM', 'caçam'),
+  ('CACAS', 'caças'),
+  ('CACEI', 'cacei'),
+  ('CACEM', 'cacem'),
+  ('CACES', 'caces'),
+  ('CACOS', 'cacos'),
+  ('CACOU', 'caçou'),
+  ('CAFES', 'cafés'),
+  ('CAIAM', 'caíam'),
+  ('CAIAS', 'caías'),
+  ('CAIBO', 'caibo'),
+  ('CAIRA', 'cairá'),
+  ('CAJUS', 'cajus'),
+  ('CALAI', 'calai'),
+  ('CALAM', 'calam'),
+  ('CALAS', 'calas'),
+  ('CALEI', 'calei'),
+  ('CALEM', 'calem'),
+  ('CALES', 'cales'),
+  ('CALOS', 'calos'),
+  ('CALOU', 'calou'),
+  ('CAMAS', 'camas'),
+  ('CANIS', 'canis'),
+  ('CANOS', 'canos'),
+  ('CANSA', 'cansa'),
+  ('CANSE', 'canse'),
+  ('CAPAI', 'capai'),
+  ('CAPAM', 'capam'),
+  ('CAPAS', 'capas'),
+  ('CAPEI', 'capei'),
+  ('CAPEM', 'capem'),
+  ('CAPES', 'capes'),
+  ('CAPOS', 'capôs'),
+  ('CAPOU', 'capou'),
+  ('CARAS', 'caras'),
+  ('CAROS', 'caros'),
+  ('CARPE', 'carpe'),
+  ('CARPI', 'carpi'),
+  ('CASAI', 'casai'),
+  ('CASAM', 'casam'),
+  ('CASAS', 'casas'),
+  ('CASEI', 'casei'),
+  ('CASEM', 'casem'),
+  ('CASES', 'cases'),
+  ('CASOS', 'casos'),
+  ('CASOU', 'casou'),
+  ('CATAI', 'catai'),
+  ('CATAM', 'catam'),
+  ('CATAS', 'catas'),
+  ('CATEI', 'catei'),
+  ('CATEM', 'catem'),
+  ('CATES', 'cates'),
+  ('CATOU', 'catou'),
+  ('CAVAI', 'cavai'),
+  ('CAVAM', 'cavam'),
+  ('CAVAS', 'cavas'),
+  ('CAVEI', 'cavei'),
+  ('CAVEM', 'cavem'),
+  ('CAVES', 'caves'),
+  ('CAVOU', 'cavou'),
+  ('CEDAM', 'cedam'),
+  ('CEDAS', 'cedas'),
+  ('CEDEI', 'cedei'),
+  ('CEDEM', 'cedem'),
+  ('CEDES', 'cedes'),
+  ('CEDEU', 'cedeu'),
+  ('CEDIA', 'cedia'),
+  ('CEGAI', 'cegai'),
+  ('CEGAM', 'cegam'),
+  ('CEGAS', 'cegas'),
+  ('CEGOS', 'cegos'),
+  ('CEGOU', 'cegou'),
+  ('CEGUE', 'cegue'),
+  ('CELAS', 'celas'),
+  ('CENAS', 'cenas'),
+  ('CEPOS', 'cepos'),
+  ('CERAS', 'ceras'),
+  ('CESSA', 'cessa'),
+  ('CESSE', 'cesse'),
+  ('CESSO', 'cesso'),
+  ('CHAME', 'chame'),
+  ('CHAOS', 'chãos'),
+  ('CHEGO', 'chego'),
+  ('CHIAI', 'chiai'),
+  ('CHIAM', 'chiam'),
+  ('CHIAS', 'chias'),
+  ('CHIEI', 'chiei'),
+  ('CHIEM', 'chiem'),
+  ('CHIES', 'chies'),
+  ('CHIOU', 'chiou'),
+  ('CHORE', 'chore'),
+  ('CHOVA', 'chova'),
+  ('CHOVE', 'chove'),
+  ('CHOVI', 'chovi'),
+  ('CHOVO', 'chovo'),
+  ('CHUPE', 'chupe'),
+  ('CHUPO', 'chupo'),
+  ('CINES', 'cines'),
+  ('CINGE', 'cinge'),
+  ('CINGI', 'cingi'),
+  ('CINJA', 'cinja'),
+  ('CINJO', 'cinjo'),
+  ('CISME', 'cisme'),
+  ('CISMO', 'cismo'),
+  ('CITAI', 'citai'),
+  ('CITAM', 'citam'),
+  ('CITAS', 'citas'),
+  ('CITEI', 'citei'),
+  ('CITEM', 'citem'),
+  ('CITES', 'cites'),
+  ('CITOU', 'citou'),
+  ('CIVIS', 'civis'),
+  ('CLAME', 'clame'),
+  ('CLAMO', 'clamo'),
+  ('CLICA', 'clica'),
+  ('CLICO', 'clico'),
+  ('COBRI', 'cobri'),
+  ('COCAI', 'coçai'),
+  ('COCAM', 'coçam'),
+  ('COCAS', 'coças'),
+  ('COCEI', 'cocei'),
+  ('COCEM', 'cocem'),
+  ('COCES', 'coces'),
+  ('COCOS', 'cocos'),
+  ('COCOU', 'coçou'),
+  ('COLAI', 'colai'),
+  ('COLAM', 'colam'),
+  ('COLAS', 'colas'),
+  ('COLEI', 'colei'),
+  ('COLEM', 'colem'),
+  ('COLES', 'coles'),
+  ('COLHE', 'colhe'),
+  ('COLHI', 'colhi'),
+  ('COLHO', 'colho'),
+  ('COLOS', 'colos'),
+  ('COLOU', 'colou'),
+  ('COMAM', 'comam'),
+  ('COMAS', 'comas'),
+  ('COMEI', 'comei'),
+  ('COMEM', 'comem'),
+  ('COMEU', 'comeu'),
+  ('COMIA', 'comia'),
+  ('CONES', 'cones'),
+  ('CONTE', 'conte'),
+  ('COPIE', 'copie'),
+  ('CORAI', 'corai'),
+  ('CORAM', 'coram'),
+  ('CORAS', 'coras'),
+  ('COREI', 'corei'),
+  ('COREM', 'corem'),
+  ('COROS', 'coros'),
+  ('COROU', 'corou'),
+  ('CORRI', 'corri'),
+  ('COSAM', 'cosam'),
+  ('COSAS', 'cosas'),
+  ('COSEI', 'cosei'),
+  ('COSEM', 'cosem'),
+  ('COSES', 'coses'),
+  ('COSEU', 'coseu'),
+  ('COSIA', 'cosia'),
+  ('COSPE', 'cospe'),
+  ('COUBE', 'coube'),
+  ('COVAS', 'covas'),
+  ('COVIS', 'covis'),
+  ('COXAS', 'coxas'),
+  ('COXOS', 'coxos'),
+  ('COZAM', 'cozam'),
+  ('COZAS', 'cozas'),
+  ('COZEI', 'cozei'),
+  ('COZEM', 'cozem'),
+  ('COZES', 'cozes'),
+  ('COZEU', 'cozeu'),
+  ('COZIA', 'cozia'),
+  ('CRAVA', 'crava'),
+  ('CRAVE', 'crave'),
+  ('CREEM', 'creem'),
+  ('CREIA', 'creia'),
+  ('CREIO', 'creio'),
+  ('CRIAI', 'criai'),
+  ('CRIAM', 'criam'),
+  ('CRIAS', 'crias'),
+  ('CRIEI', 'criei'),
+  ('CRIEM', 'criem'),
+  ('CRIES', 'cries'),
+  ('CRIOU', 'criou'),
+  ('CRIVE', 'crive'),
+  ('CUBAS', 'cubas'),
+  ('CUBOS', 'cubos'),
+  ('CUBRA', 'cubra'),
+  ('CUBRO', 'cubro'),
+  ('CUCOS', 'cucos'),
+  ('CUIDA', 'cuida'),
+  ('CUIDE', 'cuide'),
+  ('CUJAS', 'cujas'),
+  ('CUJOS', 'cujos'),
+  ('CULPE', 'culpe'),
+  ('CULPO', 'culpo'),
+  ('CUMES', 'cumes'),
+  ('CURAI', 'curai'),
+  ('CURAM', 'curam'),
+  ('CURAS', 'curas'),
+  ('CUREI', 'curei'),
+  ('CUREM', 'curem'),
+  ('CURES', 'cures'),
+  ('CUROU', 'curou'),
+  ('CURSA', 'cursa'),
+  ('CURSE', 'curse'),
+  ('CURTE', 'curte'),
+  ('CURTI', 'curti'),
+  ('CURVE', 'curve'),
+  ('CUSPA', 'cuspa'),
+  ('CUSPI', 'cuspi'),
+  ('CUSTE', 'custe'),
+  ('DADAS', 'dadas'),
+  ('DAMOS', 'damos'),
+  ('DANAI', 'danai'),
+  ('DANAM', 'danam'),
+  ('DANAS', 'danas'),
+  ('DANCE', 'dance'),
+  ('DANCO', 'danço'),
+  ('DANDO', 'dando'),
+  ('DANEI', 'danei'),
+  ('DANEM', 'danem'),
+  ('DANOS', 'danos'),
+  ('DANOU', 'danou'),
+  ('DARAO', 'darão'),
+  ('DARAS', 'darás'),
+  ('DAREI', 'darei'),
+  ('DARIA', 'daria'),
+  ('DATAI', 'datai'),
+  ('DATAM', 'datam'),
+  ('DATAS', 'datas'),
+  ('DATEI', 'datei'),
+  ('DATEM', 'datem'),
+  ('DATES', 'dates'),
+  ('DATOU', 'datou'),
+  ('DAVAM', 'davam'),
+  ('DAVAS', 'davas'),
+  ('DEDOS', 'dedos'),
+  ('DEITE', 'deite'),
+  ('DEITO', 'deito'),
+  ('DEIXE', 'deixe'),
+  ('DEIXO', 'deixo'),
+  ('DELES', 'deles'),
+  ('DEMOS', 'demos'),
+  ('DERAM', 'deram'),
+  ('DEREM', 'derem'),
+  ('DERES', 'deres'),
+  ('DESCA', 'desça'),
+  ('DESCE', 'desce'),
+  ('DESCI', 'desci'),
+  ('DESCO', 'desço'),
+  ('DESPE', 'despe'),
+  ('DESPI', 'despi'),
+  ('DEVAM', 'devam'),
+  ('DEVAS', 'devas'),
+  ('DEVEI', 'devei'),
+  ('DEVEM', 'devem'),
+  ('DEVES', 'deves'),
+  ('DEVEU', 'deveu'),
+  ('DEVIA', 'devia'),
+  ('DICAS', 'dicas'),
+  ('DIGAM', 'digam'),
+  ('DIGAS', 'digas'),
+  ('DIRAO', 'dirão'),
+  ('DIRAS', 'dirás'),
+  ('DIREI', 'direi'),
+  ('DIRIA', 'diria'),
+  ('DISPA', 'dispa'),
+  ('DISPO', 'dispo'),
+  ('DISSE', 'disse'),
+  ('DITAI', 'ditai'),
+  ('DITAM', 'ditam'),
+  ('DITAS', 'ditas'),
+  ('DITEI', 'ditei'),
+  ('DITEM', 'ditem'),
+  ('DITES', 'dites'),
+  ('DITOS', 'ditos'),
+  ('DITOU', 'ditou'),
+  ('DIZEM', 'dizem'),
+  ('DIZES', 'dizes'),
+  ('DIZIA', 'dizia'),
+  ('DOADA', 'doada'),
+  ('DOAIS', 'doais'),
+  ('DOARA', 'doara'),
+  ('DOAVA', 'doava'),
+  ('DOCAS', 'docas'),
+  ('DOCES', 'doces'),
+  ('DOEIS', 'doeis'),
+  ('DOMAI', 'domai'),
+  ('DOMAM', 'domam'),
+  ('DOMAS', 'domas'),
+  ('DOMEI', 'domei'),
+  ('DOMEM', 'domem'),
+  ('DOMES', 'domes'),
+  ('DOMOU', 'domou'),
+  ('DONAS', 'donas'),
+  ('DONOS', 'donos'),
+  ('DOPAI', 'dopai'),
+  ('DOPAM', 'dopam'),
+  ('DOPAS', 'dopas'),
+  ('DOPEI', 'dopei'),
+  ('DOPEM', 'dopem'),
+  ('DOPES', 'dopes'),
+  ('DOPOU', 'dopou'),
+  ('DORME', 'dorme'),
+  ('DORMI', 'dormi'),
+  ('DOSAI', 'dosai'),
+  ('DOSAM', 'dosam'),
+  ('DOSAS', 'dosas'),
+  ('DOSEI', 'dosei'),
+  ('DOSEM', 'dosem'),
+  ('DOSES', 'doses'),
+  ('DOSOU', 'dosou'),
+  ('DOTAI', 'dotai'),
+  ('DOTAM', 'dotam'),
+  ('DOTAS', 'dotas'),
+  ('DOTEI', 'dotei'),
+  ('DOTEM', 'dotem'),
+  ('DOTES', 'dotes'),
+  ('DOTOU', 'dotou'),
+  ('DOURA', 'doura'),
+  ('DOURE', 'doure'),
+  ('DOURO', 'douro'),
+  ('DRENA', 'drena'),
+  ('DRENE', 'drene'),
+  ('DROGO', 'drogo'),
+  ('DUMAS', 'dumas'),
+  ('DUNAS', 'dunas'),
+  ('DURAI', 'durai'),
+  ('DURAM', 'duram'),
+  ('DURAS', 'duras'),
+  ('DUREI', 'durei'),
+  ('DUREM', 'durem'),
+  ('DURES', 'dures'),
+  ('DURMA', 'durma'),
+  ('DURMO', 'durmo'),
+  ('DUROS', 'duros'),
+  ('DUROU', 'durou'),
+  ('ECOAI', 'ecoai'),
+  ('ECOAM', 'ecoam'),
+  ('ECOAS', 'ecoas'),
+  ('ECOEI', 'ecoei'),
+  ('ECOEM', 'ecoem'),
+  ('ECOES', 'ecoes'),
+  ('ECOOU', 'ecoou'),
+  ('ECRAS', 'ecrãs'),
+  ('EIXOS', 'eixos'),
+  ('ELEVA', 'eleva'),
+  ('ELEVE', 'eleve'),
+  ('ELEVO', 'elevo'),
+  ('ELMOS', 'elmos'),
+  ('EMITA', 'emita'),
+  ('EMITE', 'emite'),
+  ('EMITI', 'emiti'),
+  ('EMITO', 'emito'),
+  ('ENJOA', 'enjoa'),
+  ('ENJOE', 'enjoe'),
+  ('ENTRA', 'entra'),
+  ('ENTRO', 'entro'),
+  ('ENVIA', 'envia'),
+  ('ENVIE', 'envie'),
+  ('ERGAM', 'ergam'),
+  ('ERGAS', 'ergas'),
+  ('ERGUE', 'ergue'),
+  ('ERGUI', 'ergui'),
+  ('ERRAI', 'errai'),
+  ('ERRAM', 'erram'),
+  ('ERRAS', 'erras'),
+  ('ERREI', 'errei'),
+  ('ERREM', 'errem'),
+  ('ERRES', 'erres'),
+  ('ERROS', 'erros'),
+  ('ERROU', 'errou'),
+  ('ESPIE', 'espie'),
+  ('ESPIO', 'espio'),
+  ('ESSAS', 'essas'),
+  ('ESTAO', 'estão'),
+  ('ESTAS', 'estas'),
+  ('ESTES', 'estes'),
+  ('EUROS', 'euros'),
+  ('EVITA', 'evita'),
+  ('EVITE', 'evite'),
+  ('EVITO', 'evito'),
+  ('EXALA', 'exala'),
+  ('EXALE', 'exale'),
+  ('EXALO', 'exalo'),
+  ('EXIGE', 'exige'),
+  ('EXIGI', 'exigi'),
+  ('EXIJA', 'exija'),
+  ('EXIJO', 'exijo'),
+  ('FACAM', 'façam'),
+  ('FACAS', 'facas'),
+  ('FADAS', 'fadas'),
+  ('FADOS', 'fados'),
+  ('FALAI', 'falai'),
+  ('FALAM', 'falam'),
+  ('FALAS', 'falas'),
+  ('FALEI', 'falei'),
+  ('FALEM', 'falem'),
+  ('FALES', 'fales'),
+  ('FALHE', 'falhe'),
+  ('FALOU', 'falou'),
+  ('FAMAS', 'famas'),
+  ('FARAS', 'farás'),
+  ('FAREI', 'farei'),
+  ('FARIA', 'faria'),
+  ('FAROS', 'faros'),
+  ('FASES', 'fases'),
+  ('FATOS', 'fatos'),
+  ('FAVAS', 'favas'),
+  ('FAZEM', 'fazem'),
+  ('FAZES', 'fazes'),
+  ('FAZIA', 'fazia'),
+  ('FECHE', 'feche'),
+  ('FEDAM', 'fedam'),
+  ('FEDAS', 'fedas'),
+  ('FEDEI', 'fedei'),
+  ('FEDEM', 'fedem'),
+  ('FEDES', 'fedes'),
+  ('FEDEU', 'fedeu'),
+  ('FEDIA', 'fedia'),
+  ('FEIAS', 'feias'),
+  ('FEIOS', 'feios'),
+  ('FENOS', 'fenos'),
+  ('FERAS', 'feras'),
+  ('FEREM', 'ferem'),
+  ('FERES', 'feres'),
+  ('FERIU', 'feriu'),
+  ('FERVA', 'ferva'),
+  ('FERVE', 'ferve'),
+  ('FERVI', 'fervi'),
+  ('FETOS', 'fetos'),
+  ('FIAIS', 'fiais'),
+  ('FIARA', 'fiara'),
+  ('FIAVA', 'fiava'),
+  ('FICAI', 'ficai'),
+  ('FICAM', 'ficam'),
+  ('FICAS', 'ficas'),
+  ('FICOU', 'ficou'),
+  ('FIGOS', 'figos'),
+  ('FILAS', 'filas'),
+  ('FILMA', 'filma'),
+  ('FILMO', 'filmo'),
+  ('FINAS', 'finas'),
+  ('FINDE', 'finde'),
+  ('FINGE', 'finge'),
+  ('FINGI', 'fingi'),
+  ('FINJA', 'finja'),
+  ('FINJO', 'finjo'),
+  ('FINOS', 'finos'),
+  ('FINTE', 'finte'),
+  ('FIRAM', 'firam'),
+  ('FIRAS', 'firas'),
+  ('FIRMO', 'firmo'),
+  ('FITAI', 'fitai'),
+  ('FITAM', 'fitam'),
+  ('FITAS', 'fitas'),
+  ('FITEI', 'fitei'),
+  ('FITEM', 'fitem'),
+  ('FITES', 'fites'),
+  ('FITOU', 'fitou'),
+  ('FIXAI', 'fixai'),
+  ('FIXAM', 'fixam'),
+  ('FIXAS', 'fixas'),
+  ('FIXEI', 'fixei'),
+  ('FIXEM', 'fixem'),
+  ('FIXES', 'fixes'),
+  ('FIXOS', 'fixos'),
+  ('FIXOU', 'fixou'),
+  ('FIZER', 'fizer'),
+  ('FOCAI', 'focai'),
+  ('FOCAM', 'focam'),
+  ('FOCAS', 'focas'),
+  ('FOCOS', 'focos'),
+  ('FOCOU', 'focou'),
+  ('FOGEM', 'fogem'),
+  ('FOGES', 'foges'),
+  ('FOMOS', 'fomos'),
+  ('FONES', 'fones'),
+  ('FOQUE', 'foque'),
+  ('FORAM', 'foram'),
+  ('FORAS', 'foras'),
+  ('FORCE', 'force'),
+  ('FORCO', 'forço'),
+  ('FOREM', 'forem'),
+  ('FORES', 'fores'),
+  ('FORME', 'forme'),
+  ('FORMO', 'formo'),
+  ('FORRE', 'forre'),
+  ('FOSSE', 'fosse'),
+  ('FOTOS', 'fotos'),
+  ('FOZES', 'fozes'),
+  ('FRIAS', 'frias'),
+  ('FRIOS', 'frios'),
+  ('FRITE', 'frite'),
+  ('FUGIA', 'fugia'),
+  ('FUGIS', 'fugis'),
+  ('FUGIU', 'fugiu'),
+  ('FUJAM', 'fujam'),
+  ('FUJAS', 'fujas'),
+  ('FUMAI', 'fumai'),
+  ('FUMAM', 'fumam'),
+  ('FUMAS', 'fumas'),
+  ('FUMEI', 'fumei'),
+  ('FUMEM', 'fumem'),
+  ('FUMES', 'fumes'),
+  ('FUMOU', 'fumou'),
+  ('FUNDE', 'funde'),
+  ('FUNDI', 'fundi'),
+  ('FUNIS', 'funis'),
+  ('FURAI', 'furai'),
+  ('FURAM', 'furam'),
+  ('FURAS', 'furas'),
+  ('FUREI', 'furei'),
+  ('FUREM', 'furem'),
+  ('FURES', 'fures'),
+  ('FUROS', 'furos'),
+  ('FUROU', 'furou'),
+  ('FURTE', 'furte'),
+  ('FUSOS', 'fusos'),
+  ('FUZIS', 'fuzis'),
+  ('GABAI', 'gabai'),
+  ('GABAM', 'gabam'),
+  ('GABAS', 'gabas'),
+  ('GABEI', 'gabei'),
+  ('GABEM', 'gabem'),
+  ('GABES', 'gabes'),
+  ('GABOU', 'gabou'),
+  ('GADOS', 'gados'),
+  ('GAFES', 'gafes'),
+  ('GAGAS', 'gagas'),
+  ('GAIOS', 'gaios'),
+  ('GALAS', 'galas'),
+  ('GALOS', 'galos'),
+  ('GAMAI', 'gamai'),
+  ('GAMAS', 'gamas'),
+  ('GAMEI', 'gamei'),
+  ('GAMEM', 'gamem'),
+  ('GAMES', 'games'),
+  ('GAMOU', 'gamou'),
+  ('GANAM', 'ganam'),
+  ('GANAS', 'ganas'),
+  ('GANEM', 'ganem'),
+  ('GANHA', 'ganha'),
+  ('GANHE', 'ganhe'),
+  ('GANIA', 'gania'),
+  ('GANIS', 'ganis'),
+  ('GANIU', 'ganiu'),
+  ('GARES', 'gares'),
+  ('GASTA', 'gasta'),
+  ('GASTE', 'gaste'),
+  ('GATAS', 'gatas'),
+  ('GATOS', 'gatos'),
+  ('GAZES', 'gazes'),
+  ('GELAI', 'gelai'),
+  ('GELAM', 'gelam'),
+  ('GELAS', 'gelas'),
+  ('GELEI', 'gelei'),
+  ('GELEM', 'gelem'),
+  ('GELES', 'geles'),
+  ('GELOS', 'gelos'),
+  ('GELOU', 'gelou'),
+  ('GEMAM', 'gemam'),
+  ('GEMAS', 'gemas'),
+  ('GEMEI', 'gemei'),
+  ('GEMEM', 'gemem'),
+  ('GEMES', 'gemes'),
+  ('GEMEU', 'gemeu'),
+  ('GEMIA', 'gemia'),
+  ('GENES', 'genes'),
+  ('GERAI', 'gerai'),
+  ('GERAM', 'geram'),
+  ('GERAS', 'geras'),
+  ('GEREI', 'gerei'),
+  ('GERES', 'geres'),
+  ('GERIA', 'geria'),
+  ('GERIU', 'geriu'),
+  ('GEROU', 'gerou'),
+  ('GIRAI', 'girai'),
+  ('GIRAM', 'giram'),
+  ('GIRAS', 'giras'),
+  ('GIREI', 'girei'),
+  ('GIREM', 'girem'),
+  ('GIRES', 'gires'),
+  ('GIROS', 'giros'),
+  ('GIROU', 'girou'),
+  ('GIZES', 'gizes'),
+  ('GOLAS', 'golas'),
+  ('GOLOS', 'golos'),
+  ('GOMAS', 'gomas'),
+  ('GORAI', 'gorai'),
+  ('GORAM', 'goram'),
+  ('GORAS', 'goras'),
+  ('GOREI', 'gorei'),
+  ('GOREM', 'gorem'),
+  ('GORES', 'gores'),
+  ('GOROU', 'gorou'),
+  ('GOSTA', 'gosta'),
+  ('GOSTE', 'goste'),
+  ('GOTAS', 'gotas'),
+  ('GOZAI', 'gozai'),
+  ('GOZAM', 'gozam'),
+  ('GOZAS', 'gozas'),
+  ('GOZEI', 'gozei'),
+  ('GOZEM', 'gozem'),
+  ('GOZES', 'gozes'),
+  ('GOZOS', 'gozos'),
+  ('GOZOU', 'gozou'),
+  ('GRAME', 'grame'),
+  ('GRAMO', 'gramo'),
+  ('GRAOS', 'grãos'),
+  ('GRAVA', 'grava'),
+  ('GRAVO', 'gravo'),
+  ('GRITE', 'grite'),
+  ('GRUAS', 'gruas'),
+  ('GRUDA', 'gruda'),
+  ('GRUDO', 'grudo'),
+  ('GUIAI', 'guiai'),
+  ('GUIAM', 'guiam'),
+  ('GUIAS', 'guias'),
+  ('GUIEI', 'guiei'),
+  ('GUIEM', 'guiem'),
+  ('GUIES', 'guies'),
+  ('GUIOU', 'guiou'),
+  ('GULAS', 'gulas'),
+  ('GURUS', 'gurus'),
+  ('HAJAM', 'hajam'),
+  ('HAJAS', 'hajas'),
+  ('HAVIA', 'havia'),
+  ('HEMOS', 'hemos'),
+  ('HERAS', 'heras'),
+  ('HERDA', 'herda'),
+  ('HERDE', 'herde'),
+  ('HERDO', 'herdo'),
+  ('HINOS', 'hinos'),
+  ('HONRE', 'honre'),
+  ('HONRO', 'honro'),
+  ('HOUVE', 'houve'),
+  ('IAMOS', 'íamos'),
+  ('ILHAS', 'ilhas'),
+  ('ILUDA', 'iluda'),
+  ('ILUDE', 'ilude'),
+  ('ILUDI', 'iludi'),
+  ('ILUDO', 'iludo'),
+  ('IMITA', 'imita'),
+  ('IMITE', 'imite'),
+  ('IMITO', 'imito'),
+  ('INCHE', 'inche'),
+  ('INCHO', 'incho'),
+  ('IOGAS', 'iogas'),
+  ('IRIAM', 'iriam'),
+  ('IRIAS', 'irias'),
+  ('IRMAS', 'irmãs'),
+  ('ISCAS', 'iscas'),
+  ('ISOLA', 'isola'),
+  ('ISOLE', 'isole'),
+  ('ISOLO', 'isolo'),
+  ('ITENS', 'itens'),
+  ('JACAS', 'jacas'),
+  ('JADES', 'jades'),
+  ('JANTO', 'janto'),
+  ('JATOS', 'jatos'),
+  ('JEJUA', 'jejua'),
+  ('JEJUE', 'jejue'),
+  ('JEJUO', 'jejuo'),
+  ('JIPES', 'jipes'),
+  ('JOGAI', 'jogai'),
+  ('JOGAM', 'jogam'),
+  ('JOGAS', 'jogas'),
+  ('JOGOS', 'jogos'),
+  ('JOGOU', 'jogou'),
+  ('JUDOS', 'judos'),
+  ('JUNTE', 'junte'),
+  ('JURAI', 'jurai'),
+  ('JURAM', 'juram'),
+  ('JURAS', 'juras'),
+  ('JUREI', 'jurei'),
+  ('JUREM', 'jurem'),
+  ('JURES', 'jures'),
+  ('JUROS', 'juros'),
+  ('JUROU', 'jurou'),
+  ('JUTAS', 'jutas'),
+  ('LACOS', 'laços'),
+  ('LACRA', 'lacra'),
+  ('LACRO', 'lacro'),
+  ('LADOS', 'lados'),
+  ('LAGOS', 'lagos'),
+  ('LAMAS', 'lamas'),
+  ('LAMBE', 'lambe'),
+  ('LAMBI', 'lambi'),
+  ('LAMBO', 'lambo'),
+  ('LAPAS', 'lapas'),
+  ('LARES', 'lares'),
+  ('LASCO', 'lasco'),
+  ('LATAM', 'latam'),
+  ('LATAS', 'latas'),
+  ('LATEM', 'latem'),
+  ('LATES', 'lates'),
+  ('LATIA', 'latia'),
+  ('LATIS', 'latis'),
+  ('LATIU', 'latiu'),
+  ('LAVAI', 'lavai'),
+  ('LAVAM', 'lavam'),
+  ('LAVAS', 'lavas'),
+  ('LAVEI', 'lavei'),
+  ('LAVEM', 'lavem'),
+  ('LAVES', 'laves'),
+  ('LAVOU', 'lavou'),
+  ('LAVRE', 'lavre'),
+  ('LAVRO', 'lavro'),
+  ('LEGAI', 'legai'),
+  ('LEGAM', 'legam'),
+  ('LEGAS', 'legas'),
+  ('LEGOU', 'legou'),
+  ('LEGUE', 'legue'),
+  ('LEIAM', 'leiam'),
+  ('LEIAS', 'leias'),
+  ('LEMAS', 'lemas'),
+  ('LEMES', 'lemes'),
+  ('LEMOS', 'lemos'),
+  ('LENDO', 'lendo'),
+  ('LEOES', 'leões'),
+  ('LERAM', 'leram'),
+  ('LERAO', 'lerão'),
+  ('LERAS', 'lerás'),
+  ('LEREI', 'lerei'),
+  ('LERES', 'leres'),
+  ('LESAI', 'lesai'),
+  ('LESAM', 'lesam'),
+  ('LESAS', 'lesas'),
+  ('LESEI', 'lesei'),
+  ('LESEM', 'lesem'),
+  ('LESES', 'leses'),
+  ('LESOU', 'lesou'),
+  ('LESSE', 'lesse'),
+  ('LEVAI', 'levai'),
+  ('LEVAM', 'levam'),
+  ('LEVAS', 'levas'),
+  ('LEVEI', 'levei'),
+  ('LEVEM', 'levem'),
+  ('LEVOU', 'levou'),
+  ('LIDAI', 'lidai'),
+  ('LIDAM', 'lidam'),
+  ('LIDAS', 'lidas'),
+  ('LIDEI', 'lidei'),
+  ('LIDEM', 'lidem'),
+  ('LIDES', 'lides'),
+  ('LIDOS', 'lidos'),
+  ('LIDOU', 'lidou'),
+  ('LIGAI', 'ligai'),
+  ('LIGAM', 'ligam'),
+  ('LIGAS', 'ligas'),
+  ('LIGOU', 'ligou'),
+  ('LIGUE', 'ligue'),
+  ('LIMAI', 'limai'),
+  ('LIMAM', 'limam'),
+  ('LIMAS', 'limas'),
+  ('LIMEI', 'limei'),
+  ('LIMEM', 'limem'),
+  ('LIMES', 'limes'),
+  ('LIMOS', 'limos'),
+  ('LIMOU', 'limou'),
+  ('LIMPE', 'limpe'),
+  ('LIRAS', 'liras'),
+  ('LISAS', 'lisas'),
+  ('LISOS', 'lisos'),
+  ('LIXAI', 'lixai'),
+  ('LIXAM', 'lixam'),
+  ('LIXAS', 'lixas'),
+  ('LIXEI', 'lixei'),
+  ('LIXEM', 'lixem'),
+  ('LIXES', 'lixes'),
+  ('LIXOS', 'lixos'),
+  ('LIXOU', 'lixou'),
+  ('LOBAS', 'lobas'),
+  ('LOBOS', 'lobos'),
+  ('LOJAS', 'lojas'),
+  ('LONAS', 'lonas'),
+  ('LOTAI', 'lotai'),
+  ('LOTAM', 'lotam'),
+  ('LOTAS', 'lotas'),
+  ('LOTEI', 'lotei'),
+  ('LOTEM', 'lotem'),
+  ('LOTES', 'lotes'),
+  ('LOTOU', 'lotou'),
+  ('LOUVA', 'louva'),
+  ('LOUVE', 'louve'),
+  ('LOUVO', 'louvo'),
+  ('LUCRA', 'lucra'),
+  ('LUCRE', 'lucre'),
+  ('LUMES', 'lumes'),
+  ('LUTAI', 'lutai'),
+  ('LUTAM', 'lutam'),
+  ('LUTAS', 'lutas'),
+  ('LUTEI', 'lutei'),
+  ('LUTEM', 'lutem'),
+  ('LUTES', 'lutes'),
+  ('LUTOU', 'lutou'),
+  ('LUXOS', 'luxos'),
+  ('LUZES', 'luzes'),
+  ('MACAS', 'macas'),
+  ('MACOS', 'maços'),
+  ('MAGOS', 'magos'),
+  ('MALAS', 'malas'),
+  ('MALHE', 'malhe'),
+  ('MAMAI', 'mamai'),
+  ('MAMAM', 'mamam'),
+  ('MAMAS', 'mamas'),
+  ('MAMEI', 'mamei'),
+  ('MAMEM', 'mamem'),
+  ('MAMES', 'mames'),
+  ('MAMOU', 'mamou'),
+  ('MANAS', 'manas'),
+  ('MANCA', 'manca'),
+  ('MANDE', 'mande'),
+  ('MANOS', 'manos'),
+  ('MAPAS', 'mapas'),
+  ('MARES', 'marés'),
+  ('MASCO', 'masco'),
+  ('MATAI', 'matai'),
+  ('MATAM', 'matam'),
+  ('MATAS', 'matas'),
+  ('MATEI', 'matei'),
+  ('MATEM', 'matem'),
+  ('MATES', 'mates'),
+  ('MATOS', 'matos'),
+  ('MATOU', 'matou'),
+  ('MECAM', 'meçam'),
+  ('MEDEM', 'medem'),
+  ('MEDES', 'medes'),
+  ('MEDIU', 'mediu'),
+  ('MEDRE', 'medre'),
+  ('MEDRO', 'medro'),
+  ('MEIGA', 'meiga'),
+  ('MEIOS', 'meios'),
+  ('MELAI', 'melai'),
+  ('MELAM', 'melam'),
+  ('MELAS', 'melas'),
+  ('MELEI', 'melei'),
+  ('MELEM', 'melem'),
+  ('MELES', 'meles'),
+  ('MELOU', 'melou'),
+  ('MENTI', 'menti'),
+  ('MENUS', 'menus'),
+  ('MESAS', 'mesas'),
+  ('MESES', 'meses'),
+  ('METAM', 'metam'),
+  ('METAS', 'metas'),
+  ('METEI', 'metei'),
+  ('METEM', 'metem'),
+  ('METES', 'metes'),
+  ('METEU', 'meteu'),
+  ('METIA', 'metia'),
+  ('MEXAM', 'mexam'),
+  ('MEXAS', 'mexas'),
+  ('MEXEI', 'mexei'),
+  ('MEXEM', 'mexem'),
+  ('MEXES', 'mexes'),
+  ('MEXEU', 'mexeu'),
+  ('MEXIA', 'mexia'),
+  ('MIJAI', 'mijai'),
+  ('MIJAM', 'mijam'),
+  ('MIJAS', 'mijas'),
+  ('MIJEI', 'mijei'),
+  ('MIJEM', 'mijem'),
+  ('MIJES', 'mijes'),
+  ('MIJOU', 'mijou'),
+  ('MIMAI', 'mimai'),
+  ('MIMAM', 'mimam'),
+  ('MIMAS', 'mimas'),
+  ('MIMEI', 'mimei'),
+  ('MIMEM', 'mimem'),
+  ('MIMES', 'mimes'),
+  ('MIMOS', 'mimos'),
+  ('MIMOU', 'mimou'),
+  ('MINAI', 'minai'),
+  ('MINAM', 'minam'),
+  ('MINAS', 'minas'),
+  ('MINEI', 'minei'),
+  ('MINEM', 'minem'),
+  ('MINES', 'mines'),
+  ('MINOU', 'minou'),
+  ('MINTA', 'minta'),
+  ('MINTO', 'minto'),
+  ('MIRAI', 'mirai'),
+  ('MIRAM', 'miram'),
+  ('MIRAS', 'miras'),
+  ('MIREI', 'mirei'),
+  ('MIREM', 'mirem'),
+  ('MIRES', 'mires'),
+  ('MIROU', 'mirou'),
+  ('MITOS', 'mitos'),
+  ('MOCAS', 'moças'),
+  ('MOCOS', 'moços'),
+  ('MODAS', 'modas'),
+  ('MODOS', 'modos'),
+  ('MOFAI', 'mofai'),
+  ('MOFAM', 'mofam'),
+  ('MOFAS', 'mofas'),
+  ('MOFEI', 'mofei'),
+  ('MOFEM', 'mofem'),
+  ('MOFES', 'mofes'),
+  ('MOFOU', 'mofou'),
+  ('MOLAS', 'molas'),
+  ('MOLDA', 'molda'),
+  ('MOLDO', 'moldo'),
+  ('MOLES', 'moles'),
+  ('MONOS', 'monos'),
+  ('MONTO', 'monto'),
+  ('MORAI', 'morai'),
+  ('MORAM', 'moram'),
+  ('MORAS', 'moras'),
+  ('MORDA', 'morda'),
+  ('MORDE', 'morde'),
+  ('MORDI', 'mordi'),
+  ('MORDO', 'mordo'),
+  ('MOREI', 'morei'),
+  ('MOREM', 'morem'),
+  ('MORES', 'mores'),
+  ('MOROU', 'morou'),
+  ('MORRE', 'morre'),
+  ('MORRI', 'morri'),
+  ('MOTES', 'motes'),
+  ('MOTOS', 'motos'),
+  ('MOVAM', 'movam'),
+  ('MOVAS', 'movas'),
+  ('MOVEI', 'movei'),
+  ('MOVEM', 'movem'),
+  ('MOVES', 'moves'),
+  ('MOVEU', 'moveu'),
+  ('MOVIA', 'movia'),
+  ('MUDAI', 'mudai'),
+  ('MUDAM', 'mudam'),
+  ('MUDAS', 'mudas'),
+  ('MUDEI', 'mudei'),
+  ('MUDEM', 'mudem'),
+  ('MUDES', 'mudes'),
+  ('MUDOS', 'mudos'),
+  ('MUDOU', 'mudou'),
+  ('MUGES', 'muges'),
+  ('MUGIA', 'mugia'),
+  ('MUGIS', 'mugis'),
+  ('MUGIU', 'mugiu'),
+  ('MUJAM', 'mujam'),
+  ('MUJAS', 'mujas'),
+  ('MULAS', 'mulas'),
+  ('MUNAM', 'munam'),
+  ('MUNAS', 'munas'),
+  ('MUNEM', 'munem'),
+  ('MUNES', 'munes'),
+  ('MUNIA', 'munia'),
+  ('MUNIS', 'munis'),
+  ('MUNIU', 'muniu'),
+  ('MUROS', 'muros'),
+  ('MUSAS', 'musas'),
+  ('NABOS', 'nabos'),
+  ('NACOS', 'nacos'),
+  ('NADAI', 'nadai'),
+  ('NADAM', 'nadam'),
+  ('NADAS', 'nadas'),
+  ('NADEI', 'nadei'),
+  ('NADEM', 'nadem'),
+  ('NADES', 'nades'),
+  ('NADOU', 'nadou'),
+  ('NARRA', 'narra'),
+  ('NARRE', 'narre'),
+  ('NARRO', 'narro'),
+  ('NASCA', 'nasça'),
+  ('NASCE', 'nasce'),
+  ('NASCI', 'nasci'),
+  ('NASCO', 'nasço'),
+  ('NATAS', 'natas'),
+  ('NAVES', 'naves'),
+  ('NEGAI', 'negai'),
+  ('NEGAM', 'negam'),
+  ('NEGAS', 'negas'),
+  ('NEGOU', 'negou'),
+  ('NEGUE', 'negue'),
+  ('NETAS', 'netas'),
+  ('NEVAI', 'nevai'),
+  ('NEVAM', 'nevam'),
+  ('NEVAS', 'nevas'),
+  ('NEVEI', 'nevei'),
+  ('NEVEM', 'nevem'),
+  ('NEVES', 'neves'),
+  ('NEVOU', 'nevou'),
+  ('NEXOS', 'nexos'),
+  ('NINAI', 'ninai'),
+  ('NINAM', 'ninam'),
+  ('NINAS', 'ninas'),
+  ('NINEI', 'ninei'),
+  ('NINEM', 'ninem'),
+  ('NINES', 'nines'),
+  ('NINOU', 'ninou'),
+  ('NOJOS', 'nojos'),
+  ('NORAS', 'noras'),
+  ('NOTAI', 'notai'),
+  ('NOTAM', 'notam'),
+  ('NOTAS', 'notas'),
+  ('NOTEI', 'notei'),
+  ('NOTEM', 'notem'),
+  ('NOTES', 'notes'),
+  ('NOTOU', 'notou'),
+  ('NOVAS', 'novas'),
+  ('NOZES', 'nozes'),
+  ('NUBLA', 'nubla'),
+  ('NUBLE', 'nuble'),
+  ('NUBLO', 'nublo'),
+  ('NUCAS', 'nucas'),
+  ('NULAS', 'nulas'),
+  ('NULOS', 'nulos'),
+  ('NUTRA', 'nutra'),
+  ('NUTRE', 'nutre'),
+  ('NUTRI', 'nutri'),
+  ('NUTRO', 'nutro'),
+  ('OBRAI', 'obrai'),
+  ('OBRAM', 'obram'),
+  ('OBRAS', 'obras'),
+  ('OBREI', 'obrei'),
+  ('OBREM', 'obrem'),
+  ('OBRES', 'obres'),
+  ('OBROU', 'obrou'),
+  ('OCUPA', 'ocupa'),
+  ('OCUPE', 'ocupe'),
+  ('OCUPO', 'ocupo'),
+  ('ODEIA', 'odeia'),
+  ('ODEIE', 'odeie'),
+  ('ODEIO', 'odeio'),
+  ('ODIEI', 'odiei'),
+  ('ODIOU', 'odiou'),
+  ('OLHAI', 'olhai'),
+  ('OLHAM', 'olham'),
+  ('OLHAS', 'olhas'),
+  ('OLHEI', 'olhei'),
+  ('OLHEM', 'olhem'),
+  ('OLHES', 'olhes'),
+  ('OLHOU', 'olhou'),
+  ('OMITA', 'omita'),
+  ('OMITE', 'omite'),
+  ('OMITI', 'omiti'),
+  ('OMITO', 'omito'),
+  ('ONCAS', 'onças'),
+  ('ONDAS', 'ondas'),
+  ('OPERE', 'opere'),
+  ('OPERO', 'opero'),
+  ('OPTAI', 'optai'),
+  ('OPTAM', 'optam'),
+  ('OPTAS', 'optas'),
+  ('OPTEI', 'optei'),
+  ('OPTEM', 'optem'),
+  ('OPTES', 'optes'),
+  ('OPTOU', 'optou'),
+  ('ORADO', 'orado'),
+  ('ORAIS', 'orais'),
+  ('ORARA', 'orara'),
+  ('ORAVA', 'orava'),
+  ('ORCAI', 'orçai'),
+  ('ORCAM', 'orçam'),
+  ('ORCAS', 'orças'),
+  ('ORCEI', 'orcei'),
+  ('ORCEM', 'orcem'),
+  ('ORCES', 'orces'),
+  ('ORCOU', 'orçou'),
+  ('OREIS', 'oreis'),
+  ('ORFAS', 'órfãs'),
+  ('ORLAS', 'orlas'),
+  ('ORNAI', 'ornai'),
+  ('ORNAM', 'ornam'),
+  ('ORNAS', 'ornas'),
+  ('ORNEI', 'ornei'),
+  ('ORNEM', 'ornem'),
+  ('ORNES', 'ornes'),
+  ('ORNOU', 'ornou'),
+  ('OUCAM', 'ouçam'),
+  ('OUCAS', 'ouças'),
+  ('OUROS', 'ouros'),
+  ('OUSAI', 'ousai'),
+  ('OUSAM', 'ousam'),
+  ('OUSAS', 'ousas'),
+  ('OUSEI', 'ousei'),
+  ('OUSEM', 'ousem'),
+  ('OUSES', 'ouses'),
+  ('OUSOU', 'ousou'),
+  ('OUTRA', 'outra'),
+  ('OUVEM', 'ouvem'),
+  ('OUVES', 'ouves'),
+  ('OUVIA', 'ouvia'),
+  ('OUVIS', 'ouvis'),
+  ('OUVIU', 'ouviu'),
+  ('PACOS', 'paços'),
+  ('PAGAI', 'pagai'),
+  ('PAGAM', 'pagam'),
+  ('PAGAS', 'pagas'),
+  ('PAGOU', 'pagou'),
+  ('PAGUE', 'pague'),
+  ('PAIRA', 'paira'),
+  ('PAIRE', 'paire'),
+  ('PALAS', 'palas'),
+  ('PALPA', 'palpa'),
+  ('PALPE', 'palpe'),
+  ('PANOS', 'panos'),
+  ('PAPAM', 'papam'),
+  ('PAPAS', 'papas'),
+  ('PAPEI', 'papei'),
+  ('PAPEM', 'papem'),
+  ('PAPES', 'papes'),
+  ('PAPOS', 'papos'),
+  ('PAPOU', 'papou'),
+  ('PARAI', 'parai'),
+  ('PARAM', 'param'),
+  ('PARAS', 'paras'),
+  ('PAREI', 'parei'),
+  ('PAREM', 'parem'),
+  ('PARES', 'pares'),
+  ('PAROU', 'parou'),
+  ('PARTI', 'parti'),
+  ('PASTE', 'paste'),
+  ('PATAS', 'patas'),
+  ('PAZES', 'pazes'),
+  ('PECAI', 'pecai'),
+  ('PECAM', 'pecam'),
+  ('PECAS', 'peças'),
+  ('PECOU', 'pecou'),
+  ('PEDEM', 'pedem'),
+  ('PEDES', 'pedes'),
+  ('PEDIA', 'pedia'),
+  ('PEDIS', 'pedis'),
+  ('PEDIU', 'pediu'),
+  ('PEGAI', 'pegai'),
+  ('PEGAM', 'pegam'),
+  ('PEGOU', 'pegou'),
+  ('PEGUE', 'pegue'),
+  ('PELAS', 'pelas'),
+  ('PELES', 'peles'),
+  ('PELOS', 'pelos'),
+  ('PENAI', 'penai'),
+  ('PENAM', 'penam'),
+  ('PENAS', 'penas'),
+  ('PENDA', 'penda'),
+  ('PENDE', 'pende'),
+  ('PENDI', 'pendi'),
+  ('PENDO', 'pendo'),
+  ('PENEI', 'penei'),
+  ('PENEM', 'penem'),
+  ('PENES', 'penes'),
+  ('PENOU', 'penou'),
+  ('PENSA', 'pensa'),
+  ('PENSE', 'pense'),
+  ('PEOES', 'peões'),
+  ('PEQUE', 'peque'),
+  ('PERAS', 'peras'),
+  ('PERCO', 'perco'),
+  ('PERDE', 'perde'),
+  ('PERDI', 'perdi'),
+  ('PERUS', 'perus'),
+  ('PESAI', 'pesai'),
+  ('PESAM', 'pesam'),
+  ('PESAS', 'pesas'),
+  ('PESCO', 'pesco'),
+  ('PESEI', 'pesei'),
+  ('PESEM', 'pesem'),
+  ('PESES', 'peses'),
+  ('PESOS', 'pesos'),
+  ('PESOU', 'pesou'),
+  ('PICAI', 'picai'),
+  ('PICAM', 'picam'),
+  ('PICOS', 'picos'),
+  ('PICOU', 'picou'),
+  ('PIFAI', 'pifai'),
+  ('PIFAM', 'pifam'),
+  ('PIFAS', 'pifas'),
+  ('PIFEI', 'pifei'),
+  ('PIFEM', 'pifem'),
+  ('PIFES', 'pifes'),
+  ('PIFOU', 'pifou'),
+  ('PINOS', 'pinos'),
+  ('PINTE', 'pinte'),
+  ('PIOES', 'piões'),
+  ('PIPAS', 'pipas'),
+  ('PIRAM', 'piram'),
+  ('PIRAS', 'piras'),
+  ('PIREI', 'pirei'),
+  ('PIREM', 'pirem'),
+  ('PIROU', 'pirou'),
+  ('PISAI', 'pisai'),
+  ('PISAM', 'pisam'),
+  ('PISAS', 'pisas'),
+  ('PISEI', 'pisei'),
+  ('PISEM', 'pisem'),
+  ('PISES', 'pises'),
+  ('PISOU', 'pisou'),
+  ('PLANE', 'plane'),
+  ('PNEUS', 'pneus'),
+  ('POCOS', 'poços'),
+  ('PODAI', 'podai'),
+  ('PODAM', 'podam'),
+  ('PODAS', 'podas'),
+  ('PODEI', 'podei'),
+  ('PODEM', 'podem'),
+  ('PODES', 'podes'),
+  ('PODIA', 'podia'),
+  ('PODOU', 'podou'),
+  ('POLOS', 'polos'),
+  ('POMOS', 'pomos'),
+  ('PONHA', 'ponha'),
+  ('PONHO', 'ponho'),
+  ('PORAS', 'porás'),
+  ('POREI', 'porei'),
+  ('PORIA', 'poria'),
+  ('POROS', 'poros'),
+  ('POSAI', 'posai'),
+  ('POSAM', 'posam'),
+  ('POSAS', 'posas'),
+  ('POSEI', 'posei'),
+  ('POSEM', 'posem'),
+  ('POSES', 'poses'),
+  ('POSOU', 'posou'),
+  ('POSSA', 'possa'),
+  ('POSSO', 'posso'),
+  ('POTES', 'potes'),
+  ('POUPE', 'poupe'),
+  ('POUPO', 'poupo'),
+  ('POUSE', 'pouse'),
+  ('POVOS', 'povos'),
+  ('PREZA', 'preza'),
+  ('PREZE', 'preze'),
+  ('PREZO', 'prezo'),
+  ('PRIVO', 'privo'),
+  ('PROVE', 'prove'),
+  ('PUDER', 'puder'),
+  ('PULAI', 'pulai'),
+  ('PULAM', 'pulam'),
+  ('PULAS', 'pulas'),
+  ('PULEI', 'pulei'),
+  ('PULEM', 'pulem'),
+  ('PULES', 'pules'),
+  ('PULOS', 'pulos'),
+  ('PULOU', 'pulou'),
+  ('PUMAS', 'pumas'),
+  ('PUNAM', 'punam'),
+  ('PUNAS', 'punas'),
+  ('PUNEM', 'punem'),
+  ('PUNES', 'punes'),
+  ('PUNIA', 'punia'),
+  ('PUNIS', 'punis'),
+  ('PUNIU', 'puniu'),
+  ('PURAS', 'puras'),
+  ('PURES', 'purés'),
+  ('PUROS', 'puros'),
+  ('PUSER', 'puser'),
+  ('PUXAI', 'puxai'),
+  ('PUXAM', 'puxam'),
+  ('PUXAS', 'puxas'),
+  ('PUXEI', 'puxei'),
+  ('PUXEM', 'puxem'),
+  ('PUXES', 'puxes'),
+  ('PUXOU', 'puxou'),
+  ('QUAIS', 'quais'),
+  ('QUERO', 'quero'),
+  ('RABOS', 'rabos'),
+  ('RACAS', 'raças'),
+  ('RACHE', 'rache'),
+  ('RACHO', 'racho'),
+  ('RAIAS', 'raias'),
+  ('RAIOS', 'raios'),
+  ('RALAI', 'ralai'),
+  ('RALAM', 'ralam'),
+  ('RALAS', 'ralas'),
+  ('RALEI', 'ralei'),
+  ('RALEM', 'ralem'),
+  ('RALES', 'rales'),
+  ('RALOU', 'ralou'),
+  ('RAMAS', 'ramas'),
+  ('RAPAI', 'rapai'),
+  ('RAPAM', 'rapam'),
+  ('RAPAS', 'rapas'),
+  ('RAPEI', 'rapei'),
+  ('RAPEM', 'rapem'),
+  ('RAPES', 'rapes'),
+  ('RAPOU', 'rapou'),
+  ('RARAS', 'raras'),
+  ('RAROS', 'raros'),
+  ('RASGA', 'rasga'),
+  ('RASOS', 'rasos'),
+  ('RASPO', 'raspo'),
+  ('RATOS', 'ratos'),
+  ('REAIS', 'reais'),
+  ('RECUE', 'recue'),
+  ('REDES', 'redes'),
+  ('REGAI', 'regai'),
+  ('REGAM', 'regam'),
+  ('REGAS', 'regas'),
+  ('REGEI', 'regei'),
+  ('REGEM', 'regem'),
+  ('REGES', 'reges'),
+  ('REGEU', 'regeu'),
+  ('REGOU', 'regou'),
+  ('REGUE', 'regue'),
+  ('REINA', 'reina'),
+  ('REINE', 'reine'),
+  ('REJAM', 'rejam'),
+  ('REJAS', 'rejas'),
+  ('REMAI', 'remai'),
+  ('REMAM', 'remam'),
+  ('REMAS', 'remas'),
+  ('REMEI', 'remei'),
+  ('REMEM', 'remem'),
+  ('REMES', 'remes'),
+  ('REMOS', 'remos'),
+  ('REMOU', 'remou'),
+  ('RENDE', 'rende'),
+  ('RENDI', 'rendi'),
+  ('RENDO', 'rendo'),
+  ('RESES', 'reses'),
+  ('RETAS', 'retas'),
+  ('REZAI', 'rezai'),
+  ('REZAM', 'rezam'),
+  ('REZAS', 'rezas'),
+  ('REZEI', 'rezei'),
+  ('REZEM', 'rezem'),
+  ('REZES', 'rezes'),
+  ('REZOU', 'rezou'),
+  ('RICAS', 'ricas'),
+  ('RICOS', 'ricos'),
+  ('RIDES', 'rides'),
+  ('RIFAI', 'rifai'),
+  ('RIFAM', 'rifam'),
+  ('RIFAS', 'rifas'),
+  ('RIFEI', 'rifei'),
+  ('RIFEM', 'rifem'),
+  ('RIFES', 'rifes'),
+  ('RIFOU', 'rifou'),
+  ('RIMAI', 'rimai'),
+  ('RIMAM', 'rimam'),
+  ('RIMEI', 'rimei'),
+  ('RIMEM', 'rimem'),
+  ('RIMES', 'rimes'),
+  ('RIMOS', 'rimos'),
+  ('RIMOU', 'rimou'),
+  ('RINDO', 'rindo'),
+  ('RIPAS', 'ripas'),
+  ('RIRAM', 'riram'),
+  ('RIRAO', 'rirão'),
+  ('RIRAS', 'rirás'),
+  ('RIREI', 'rirei'),
+  ('RIRIA', 'riria'),
+  ('RISSE', 'risse'),
+  ('RODAI', 'rodai'),
+  ('RODAM', 'rodam'),
+  ('RODAS', 'rodas'),
+  ('RODEI', 'rodei'),
+  ('RODEM', 'rodem'),
+  ('RODES', 'rodes'),
+  ('RODOS', 'rodos'),
+  ('RODOU', 'rodou'),
+  ('ROGAI', 'rogai'),
+  ('ROGAM', 'rogam'),
+  ('ROGAS', 'rogas'),
+  ('ROGOU', 'rogou'),
+  ('ROGUE', 'rogue'),
+  ('ROLAI', 'rolai'),
+  ('ROLAM', 'rolam'),
+  ('ROLAS', 'rolas'),
+  ('ROLEI', 'rolei'),
+  ('ROLEM', 'rolem'),
+  ('ROLES', 'roles'),
+  ('ROLOS', 'rolos'),
+  ('ROLOU', 'rolou'),
+  ('ROMAS', 'romãs'),
+  ('ROMPA', 'rompa'),
+  ('ROMPE', 'rompe'),
+  ('ROMPI', 'rompi'),
+  ('ROMPO', 'rompo'),
+  ('RONDE', 'ronde'),
+  ('ROSAS', 'rosas'),
+  ('ROTAS', 'rotas'),
+  ('ROUBA', 'rouba'),
+  ('ROUBE', 'roube'),
+  ('ROXAS', 'roxas'),
+  ('ROXOS', 'roxos'),
+  ('RUBRA', 'rubra'),
+  ('RUDES', 'rudes'),
+  ('RUFAI', 'rufai'),
+  ('RUFAM', 'rufam'),
+  ('RUFAS', 'rufas'),
+  ('RUFEI', 'rufei'),
+  ('RUFEM', 'rufem'),
+  ('RUFES', 'rufes'),
+  ('RUFOU', 'rufou'),
+  ('RUGAS', 'rugas'),
+  ('RUGEM', 'rugem'),
+  ('RUGES', 'ruges'),
+  ('RUGIA', 'rugia'),
+  ('RUGIS', 'rugis'),
+  ('RUGIU', 'rugiu'),
+  ('RUJAM', 'rujam'),
+  ('RUJAS', 'rujas'),
+  ('RUMAI', 'rumai'),
+  ('RUMAM', 'rumam'),
+  ('RUMAS', 'rumas'),
+  ('RUMEI', 'rumei'),
+  ('RUMEM', 'rumem'),
+  ('RUMES', 'rumes'),
+  ('RUMOS', 'rumos'),
+  ('RUMOU', 'rumou'),
+  ('SABEM', 'sabem'),
+  ('SABES', 'sabes'),
+  ('SACAM', 'sacam'),
+  ('SACAS', 'sacas'),
+  ('SACOS', 'sacos'),
+  ('SACOU', 'sacou'),
+  ('SAGAS', 'sagas'),
+  ('SAIAM', 'saíam'),
+  ('SAIBA', 'saiba'),
+  ('SALAS', 'salas'),
+  ('SALTA', 'salta'),
+  ('SALTE', 'salte'),
+  ('SANAI', 'sanai'),
+  ('SANAM', 'sanam'),
+  ('SANAS', 'sanas'),
+  ('SANEI', 'sanei'),
+  ('SANEM', 'sanem'),
+  ('SANES', 'sanes'),
+  ('SANOU', 'sanou'),
+  ('SAPOS', 'sapos'),
+  ('SARAI', 'sarai'),
+  ('SARAM', 'saram'),
+  ('SARAS', 'saras'),
+  ('SAREI', 'sarei'),
+  ('SAREM', 'sarem'),
+  ('SARES', 'sares'),
+  ('SAROU', 'sarou'),
+  ('SAUDA', 'sauda'),
+  ('SAUDO', 'saudo'),
+  ('SECAI', 'secai'),
+  ('SECAM', 'secam'),
+  ('SECAS', 'secas'),
+  ('SECOU', 'secou'),
+  ('SEDAS', 'sedas'),
+  ('SEDES', 'sedes'),
+  ('SEGUE', 'segue'),
+  ('SEGUI', 'segui'),
+  ('SEJAM', 'sejam'),
+  ('SEJAS', 'sejas'),
+  ('SELAI', 'selai'),
+  ('SELAM', 'selam'),
+  ('SELAS', 'selas'),
+  ('SELEI', 'selei'),
+  ('SELEM', 'selem'),
+  ('SELES', 'seles'),
+  ('SELOS', 'selos'),
+  ('SELOU', 'selou'),
+  ('SENDO', 'sendo'),
+  ('SENIS', 'senis'),
+  ('SENTA', 'senta'),
+  ('SENTE', 'sente'),
+  ('SENTI', 'senti'),
+  ('SENTO', 'sento'),
+  ('SEQUE', 'seque'),
+  ('SERAS', 'serás'),
+  ('SEREI', 'serei'),
+  ('SERES', 'seres'),
+  ('SERIA', 'seria'),
+  ('SERRE', 'serre'),
+  ('SERVE', 'serve'),
+  ('SERVI', 'servi'),
+  ('SETAS', 'setas'),
+  ('SIGAM', 'sigam'),
+  ('SIGAS', 'sigas'),
+  ('SINOS', 'sinos'),
+  ('SINTA', 'sinta'),
+  ('SINTO', 'sinto'),
+  ('SIRVA', 'sirva'),
+  ('SIRVO', 'sirvo'),
+  ('SOAIS', 'soais'),
+  ('SOARA', 'soara'),
+  ('SOAVA', 'soava'),
+  ('SOBEM', 'sobem'),
+  ('SOBES', 'sobes'),
+  ('SOCAI', 'socai'),
+  ('SOCAM', 'socam'),
+  ('SOCAS', 'socas'),
+  ('SOCOU', 'socou'),
+  ('SODAS', 'sodas'),
+  ('SOEIS', 'soeis'),
+  ('SOFAS', 'sofás'),
+  ('SOFRI', 'sofri'),
+  ('SOFRO', 'sofro'),
+  ('SOLAS', 'solas'),
+  ('SOLTE', 'solte'),
+  ('SOMAI', 'somai'),
+  ('SOMAM', 'somam'),
+  ('SOMAS', 'somas'),
+  ('SOMEI', 'somei'),
+  ('SOMEM', 'somem'),
+  ('SOMES', 'somes'),
+  ('SOMOS', 'somos'),
+  ('SOMOU', 'somou'),
+  ('SONDE', 'sonde'),
+  ('SONDO', 'sondo'),
+  ('SONHA', 'sonha'),
+  ('SONHE', 'sonhe'),
+  ('SOPAS', 'sopas'),
+  ('SOPRA', 'sopra'),
+  ('SOPRE', 'sopre'),
+  ('SOROS', 'soros'),
+  ('SORVE', 'sorve'),
+  ('SORVI', 'sorvi'),
+  ('SOUBE', 'soube'),
+  ('SOVAI', 'sovai'),
+  ('SOVAM', 'sovam'),
+  ('SOVAS', 'sovas'),
+  ('SOVEI', 'sovei'),
+  ('SOVEM', 'sovem'),
+  ('SOVES', 'soves'),
+  ('SOVOU', 'sovou'),
+  ('SUADA', 'suada'),
+  ('SUAIS', 'suais'),
+  ('SUARA', 'suara'),
+  ('SUAVA', 'suava'),
+  ('SUBAM', 'subam'),
+  ('SUBAS', 'subas'),
+  ('SUBIA', 'subia'),
+  ('SUBIS', 'subis'),
+  ('SUBIU', 'subiu'),
+  ('SUCOS', 'sucos'),
+  ('SUEIS', 'sueis'),
+  ('SUGAI', 'sugai'),
+  ('SUGAM', 'sugam'),
+  ('SUGAS', 'sugas'),
+  ('SUGOU', 'sugou'),
+  ('SUGUE', 'sugue'),
+  ('SUJAI', 'sujai'),
+  ('SUJAM', 'sujam'),
+  ('SUJAS', 'sujas'),
+  ('SUJEI', 'sujei'),
+  ('SUJEM', 'sujem'),
+  ('SUJES', 'sujes'),
+  ('SUJOS', 'sujos'),
+  ('SUJOU', 'sujou'),
+  ('SULCA', 'sulca'),
+  ('SUMOS', 'sumos'),
+  ('SURGE', 'surge'),
+  ('SURGI', 'surgi'),
+  ('SURJA', 'surja'),
+  ('SURJO', 'surjo'),
+  ('TABUS', 'tabus'),
+  ('TACAS', 'taças'),
+  ('TACOS', 'tacos'),
+  ('TALAS', 'talas'),
+  ('TAPAI', 'tapai'),
+  ('TAPAM', 'tapam'),
+  ('TAPAS', 'tapas'),
+  ('TAPEI', 'tapei'),
+  ('TAPEM', 'tapem'),
+  ('TAPES', 'tapes'),
+  ('TAPOU', 'tapou'),
+  ('TARAS', 'taras'),
+  ('TARDA', 'tarda'),
+  ('TAXAI', 'taxai'),
+  ('TAXAM', 'taxam'),
+  ('TAXAS', 'taxas'),
+  ('TAXEI', 'taxei'),
+  ('TAXEM', 'taxem'),
+  ('TAXES', 'taxes'),
+  ('TAXOU', 'taxou'),
+  ('TECAM', 'teçam'),
+  ('TECAS', 'teças'),
+  ('TECEI', 'tecei'),
+  ('TECEM', 'tecem'),
+  ('TECES', 'teces'),
+  ('TECEU', 'teceu'),
+  ('TECIA', 'tecia'),
+  ('TEIAS', 'teias'),
+  ('TEIME', 'teime'),
+  ('TEIMO', 'teimo'),
+  ('TELAS', 'telas'),
+  ('TEMAM', 'temam'),
+  ('TEMAS', 'temas'),
+  ('TEMEI', 'temei'),
+  ('TEMEM', 'temem'),
+  ('TEMES', 'temes'),
+  ('TEMEU', 'temeu'),
+  ('TEMIA', 'temia'),
+  ('TEMOS', 'temos'),
+  ('TENDE', 'tende'),
+  ('TENDI', 'tendi'),
+  ('TENDO', 'tendo'),
+  ('TENHA', 'tenha'),
+  ('TENHO', 'tenho'),
+  ('TERAO', 'terão'),
+  ('TERAS', 'terás'),
+  ('TEREI', 'terei'),
+  ('TERIA', 'teria'),
+  ('TETOS', 'tetos'),
+  ('TEZES', 'tezes'),
+  ('TINAM', 'tinam'),
+  ('TINAS', 'tinas'),
+  ('TINEM', 'tinem'),
+  ('TINES', 'tines'),
+  ('TINGE', 'tinge'),
+  ('TINGI', 'tingi'),
+  ('TINIA', 'tinia'),
+  ('TINIS', 'tinis'),
+  ('TINIU', 'tiniu'),
+  ('TINJA', 'tinja'),
+  ('TINJO', 'tinjo'),
+  ('TIPOS', 'tipos'),
+  ('TIRAI', 'tirai'),
+  ('TIRAM', 'tiram'),
+  ('TIRAS', 'tiras'),
+  ('TIREI', 'tirei'),
+  ('TIREM', 'tirem'),
+  ('TIRES', 'tires'),
+  ('TIROS', 'tiros'),
+  ('TIROU', 'tirou'),
+  ('TIVER', 'tiver'),
+  ('TOCAI', 'tocai'),
+  ('TOCAM', 'tocam'),
+  ('TOCAS', 'tocas'),
+  ('TOCOS', 'tocos'),
+  ('TOCOU', 'tocou'),
+  ('TODAS', 'todas'),
+  ('TOJOS', 'tojos'),
+  ('TOLAS', 'tolas'),
+  ('TOLOS', 'tolos'),
+  ('TOMAI', 'tomai'),
+  ('TOMAM', 'tomam'),
+  ('TOMAS', 'tomas'),
+  ('TOMBE', 'tombe'),
+  ('TOMEI', 'tomei'),
+  ('TOMEM', 'tomem'),
+  ('TOMES', 'tomes'),
+  ('TOMOS', 'tomos'),
+  ('TOMOU', 'tomou'),
+  ('TOPAI', 'topai'),
+  ('TOPAM', 'topam'),
+  ('TOPAS', 'topas'),
+  ('TOPEI', 'topei'),
+  ('TOPEM', 'topem'),
+  ('TOPES', 'topes'),
+  ('TOPOU', 'topou'),
+  ('TORAS', 'toras'),
+  ('TORCI', 'torci'),
+  ('TORNE', 'torne'),
+  ('TOROS', 'toros'),
+  ('TORRO', 'torro'),
+  ('TOSSI', 'tossi'),
+  ('TRAEM', 'traem'),
+  ('TRAGA', 'traga'),
+  ('TRAIA', 'traía'),
+  ('TRAIO', 'traio'),
+  ('TRAIS', 'trais'),
+  ('TRAIU', 'traiu'),
+  ('TRAJA', 'traja'),
+  ('TRATA', 'trata'),
+  ('TRATE', 'trate'),
+  ('TREME', 'treme'),
+  ('TREMI', 'tremi'),
+  ('TREMO', 'tremo'),
+  ('TREPE', 'trepe'),
+  ('TREPO', 'trepo'),
+  ('TRINA', 'trina'),
+  ('TRINE', 'trine'),
+  ('TRIOS', 'trios'),
+  ('TROTA', 'trota'),
+  ('TROTO', 'troto'),
+  ('TUBOS', 'tubos'),
+  ('TUFOS', 'tufos'),
+  ('TUNAS', 'tunas'),
+  ('TURVA', 'turva'),
+  ('TURVE', 'turve'),
+  ('TUSSA', 'tussa'),
+  ('TUSSO', 'tusso'),
+  ('UIVAI', 'uivai'),
+  ('UIVAM', 'uivam'),
+  ('UIVAS', 'uivas'),
+  ('UIVEI', 'uivei'),
+  ('UIVEM', 'uivem'),
+  ('UIVES', 'uives'),
+  ('UIVOU', 'uivou'),
+  ('UNAIS', 'unais'),
+  ('UNHAI', 'unhai'),
+  ('UNHAM', 'unham'),
+  ('UNHEI', 'unhei'),
+  ('UNHEM', 'unhem'),
+  ('UNHES', 'unhes'),
+  ('UNHOU', 'unhou'),
+  ('UNIAM', 'uniam'),
+  ('UNIAS', 'unias'),
+  ('UNIDA', 'unida'),
+  ('UNIRA', 'unira'),
+  ('UNTAI', 'untai'),
+  ('UNTAM', 'untam'),
+  ('UNTAS', 'untas'),
+  ('UNTEI', 'untei'),
+  ('UNTEM', 'untem'),
+  ('UNTES', 'untes'),
+  ('UNTOU', 'untou'),
+  ('URDAM', 'urdam'),
+  ('URDAS', 'urdas'),
+  ('URDEM', 'urdem'),
+  ('URDES', 'urdes'),
+  ('URDIA', 'urdia'),
+  ('URDIS', 'urdis'),
+  ('URDIU', 'urdiu'),
+  ('URGEM', 'urgem'),
+  ('URGES', 'urges'),
+  ('URGIA', 'urgia'),
+  ('URGIS', 'urgis'),
+  ('URGIU', 'urgiu'),
+  ('URJAM', 'urjam'),
+  ('URJAS', 'urjas'),
+  ('URNAS', 'urnas'),
+  ('URRAI', 'urrai'),
+  ('URRAM', 'urram'),
+  ('URRAS', 'urras'),
+  ('URREI', 'urrei'),
+  ('URREM', 'urrem'),
+  ('URRES', 'urres'),
+  ('URROU', 'urrou'),
+  ('URSAS', 'ursas'),
+  ('URSOS', 'ursos'),
+  ('USADA', 'usada'),
+  ('USAIS', 'usais'),
+  ('USARA', 'usara'),
+  ('USAVA', 'usava'),
+  ('USEIS', 'useis'),
+  ('UTEIS', 'úteis'),
+  ('VACAS', 'vacas'),
+  ('VADES', 'vades'),
+  ('VADIE', 'vadie'),
+  ('VAGAI', 'vagai'),
+  ('VAGAM', 'vagam'),
+  ('VAGAS', 'vagas'),
+  ('VAGOS', 'vagos'),
+  ('VAGOU', 'vagou'),
+  ('VAGUE', 'vague'),
+  ('VAIAI', 'vaiai'),
+  ('VAIAM', 'vaiam'),
+  ('VAIAS', 'vaias'),
+  ('VAIEI', 'vaiei'),
+  ('VAIEM', 'vaiem'),
+  ('VAIES', 'vaies'),
+  ('VAIOU', 'vaiou'),
+  ('VALAS', 'valas'),
+  ('VALEM', 'valem'),
+  ('VALES', 'vales'),
+  ('VALHA', 'valha'),
+  ('VALHO', 'valho'),
+  ('VALSE', 'valse'),
+  ('VALSO', 'valso'),
+  ('VAMOS', 'vamos'),
+  ('VARAI', 'varai'),
+  ('VARAM', 'varam'),
+  ('VARAS', 'varas'),
+  ('VAREI', 'varei'),
+  ('VAREM', 'varem'),
+  ('VARES', 'vares'),
+  ('VAROU', 'varou'),
+  ('VARRA', 'varra'),
+  ('VARRE', 'varre'),
+  ('VARRI', 'varri'),
+  ('VARRO', 'varro'),
+  ('VASOS', 'vasos'),
+  ('VAZAI', 'vazai'),
+  ('VAZAM', 'vazam'),
+  ('VAZAS', 'vazas'),
+  ('VAZEI', 'vazei'),
+  ('VAZEM', 'vazem'),
+  ('VAZES', 'vazes'),
+  ('VAZOU', 'vazou'),
+  ('VEDAI', 'vedai'),
+  ('VEDAM', 'vedam'),
+  ('VEDAS', 'vedas'),
+  ('VEDEI', 'vedei'),
+  ('VEDEM', 'vedem'),
+  ('VEDES', 'vedes'),
+  ('VEDOU', 'vedou'),
+  ('VEIAS', 'veias'),
+  ('VEIOS', 'veios'),
+  ('VEJAM', 'vejam'),
+  ('VEJAS', 'vejas'),
+  ('VELAI', 'velai'),
+  ('VELAM', 'velam'),
+  ('VELAS', 'velas'),
+  ('VELEI', 'velei'),
+  ('VELEM', 'velem'),
+  ('VELES', 'veles'),
+  ('VELOU', 'velou'),
+  ('VEMOS', 'vemos'),
+  ('VENCA', 'vença'),
+  ('VENCE', 'vence'),
+  ('VENCI', 'venci'),
+  ('VENCO', 'venço'),
+  ('VENDE', 'vende'),
+  ('VENDI', 'vendi'),
+  ('VENDO', 'vendo'),
+  ('VENHA', 'venha'),
+  ('VENHO', 'venho'),
+  ('VENTE', 'vente'),
+  ('VEREI', 'verei'),
+  ('VERGO', 'vergo'),
+  ('VERIA', 'veria'),
+  ('VERTA', 'verta'),
+  ('VERTE', 'verte'),
+  ('VERTI', 'verti'),
+  ('VERTO', 'verto'),
+  ('VESTI', 'vesti'),
+  ('VETAI', 'vetai'),
+  ('VETAM', 'vetam'),
+  ('VETAS', 'vetas'),
+  ('VETEI', 'vetei'),
+  ('VETEM', 'vetem'),
+  ('VETES', 'vetes'),
+  ('VETOS', 'vetos'),
+  ('VETOU', 'vetou'),
+  ('VEXAI', 'vexai'),
+  ('VEXAM', 'vexam'),
+  ('VEXAS', 'vexas'),
+  ('VEXEI', 'vexei'),
+  ('VEXEM', 'vexem'),
+  ('VEXES', 'vexes'),
+  ('VEXOU', 'vexou'),
+  ('VEZES', 'vezes'),
+  ('VIAJA', 'viaja'),
+  ('VIAJE', 'viaje'),
+  ('VIAJO', 'viajo'),
+  ('VIBRA', 'vibra'),
+  ('VIBRE', 'vibre'),
+  ('VIBRO', 'vibro'),
+  ('VIDAS', 'vidas'),
+  ('VIGAS', 'vigas'),
+  ('VIGIE', 'vigie'),
+  ('VIGIO', 'vigio'),
+  ('VILAS', 'vilas'),
+  ('VIMES', 'vimes'),
+  ('VIMOS', 'vimos'),
+  ('VINGA', 'vinga'),
+  ('VINGO', 'vingo'),
+  ('VIRAI', 'virai'),
+  ('VIRAM', 'viram'),
+  ('VIRAO', 'virão'),
+  ('VIRAS', 'viras'),
+  ('VIREI', 'virei'),
+  ('VIREM', 'virem'),
+  ('VIRES', 'vires'),
+  ('VIRIA', 'viria'),
+  ('VIROU', 'virou'),
+  ('VISAI', 'visai'),
+  ('VISAM', 'visam'),
+  ('VISAS', 'visas'),
+  ('VISEI', 'visei'),
+  ('VISEM', 'visem'),
+  ('VISES', 'vises'),
+  ('VISOU', 'visou'),
+  ('VISSE', 'visse'),
+  ('VISTE', 'viste'),
+  ('VIVAM', 'vivam'),
+  ('VIVAS', 'vivas'),
+  ('VIVEI', 'vivei'),
+  ('VIVEM', 'vivem'),
+  ('VIVES', 'vives'),
+  ('VIVEU', 'viveu'),
+  ('VIVIA', 'vivia'),
+  ('VIVOS', 'vivos'),
+  ('VOADO', 'voado'),
+  ('VOAIS', 'voais'),
+  ('VOARA', 'voara'),
+  ('VOAVA', 'voava'),
+  ('VOCES', 'vocês'),
+  ('VOEIS', 'voeis'),
+  ('VOGAI', 'vogai'),
+  ('VOGAM', 'vogam'),
+  ('VOGAS', 'vogas'),
+  ('VOGOU', 'vogou'),
+  ('VOGUE', 'vogue'),
+  ('VOSSA', 'vossa'),
+  ('VOTAI', 'votai'),
+  ('VOTAM', 'votam'),
+  ('VOTAS', 'votas'),
+  ('VOTEI', 'votei'),
+  ('VOTEM', 'votem'),
+  ('VOTES', 'votes'),
+  ('VOTOS', 'votos'),
+  ('VOTOU', 'votou'),
+  ('VOZES', 'vozes'),
+  ('XALES', 'xales'),
+  ('ZANGO', 'zango'),
+  ('ZARPA', 'zarpa'),
+  ('ZARPE', 'zarpe'),
+  ('ZARPO', 'zarpo'),
+  ('ZELAI', 'zelai'),
+  ('ZELAM', 'zelam'),
+  ('ZELAS', 'zelas'),
+  ('ZELEI', 'zelei'),
+  ('ZELEM', 'zelem'),
+  ('ZELES', 'zeles'),
+  ('ZELOS', 'zelos'),
+  ('ZELOU', 'zelou'),
+  ('ZERAI', 'zerai'),
+  ('ZERAM', 'zeram'),
+  ('ZERAS', 'zeras'),
+  ('ZEREI', 'zerei'),
+  ('ZEREM', 'zerem'),
+  ('ZERES', 'zeres'),
+  ('ZEROS', 'zeros'),
+  ('ZEROU', 'zerou'),
+  ('ZOADO', 'zoado'),
+  ('ZOAIS', 'zoais'),
+  ('ZOARA', 'zoara'),
+  ('ZOAVA', 'zoava'),
+  ('ZOEIS', 'zoeis'),
+  ('ZOMBA', 'zomba'),
+  ('ZOMBE', 'zombe'),
+  ('ZOMBO', 'zombo'),
+  ('ZONAS', 'zonas'),
+  ('ZUMBE', 'zumbe'),
+  ('ZUNAM', 'zunam'),
+  ('ZUNAS', 'zunas'),
+  ('ZUNEM', 'zunem'),
+  ('ZUNES', 'zunes'),
+  ('ZUNIA', 'zunia'),
+  ('ZUNIS', 'zunis'),
+  ('ZUNIU', 'zuniu')
+ON CONFLICT (word_clean) DO NOTHING;
+
+
+--
+-- Hub Nacional (supabase-migration-hub-nacional.sql, 2026-12-21): token do hub, nome do clube
+-- no hub (hub_settings.club_name: MUDAR para o do clube), saída do ranking nacional e
+-- ranking_nacional(token), que o hub chama de hora a hora.
+--
+
+-- 1. TOKEN DO HUB -----------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS public.hub_tokens (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  token_hash text NOT NULL UNIQUE,            -- SHA-256 (hex) do token; o token em si nunca fica
+  created_at timestamptz NOT NULL DEFAULT now(),
+  created_by uuid REFERENCES public.profiles(id) ON DELETE SET NULL,
+  last_used_at timestamptz,
+  revoked_at timestamptz
+);
+ALTER TABLE public.hub_tokens ENABLE ROW LEVEL SECURITY;
+-- Sem políticas: só as funções abaixo (SECURITY DEFINER) lhe tocam.
+
+CREATE TABLE IF NOT EXISTS public.hub_settings (
+  id boolean PRIMARY KEY DEFAULT true CHECK (id),
+  club_name text NOT NULL DEFAULT 'Desbravadores de Abrantes',
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+ALTER TABLE public.hub_settings ENABLE ROW LEVEL SECURITY;
+INSERT INTO public.hub_settings (id) VALUES (true) ON CONFLICT (id) DO NOTHING;
+-- Enviar as fotos de perfil ao hub? Decide a coordenação (desligado por omissão).
+ALTER TABLE public.hub_settings ADD COLUMN IF NOT EXISTS enviar_fotos boolean NOT NULL DEFAULT false;
+
+-- 2. OPT-OUT DOS MEMBROS ------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS public.hub_optout (
+  user_id uuid PRIMARY KEY REFERENCES public.profiles(id) ON DELETE CASCADE,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+ALTER TABLE public.hub_optout ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "hub_optout_select_own" ON public.hub_optout;
+CREATE POLICY "hub_optout_select_own" ON public.hub_optout FOR SELECT USING (auth.uid() = user_id);
+DROP POLICY IF EXISTS "hub_optout_insert_own" ON public.hub_optout;
+CREATE POLICY "hub_optout_insert_own" ON public.hub_optout FOR INSERT WITH CHECK (auth.uid() = user_id);
+DROP POLICY IF EXISTS "hub_optout_delete_own" ON public.hub_optout;
+CREATE POLICY "hub_optout_delete_own" ON public.hub_optout FOR DELETE USING (auth.uid() = user_id);
+
+-- 3. GESTÃO DO TOKEN (só coordenação REAL) --------------------------------------------
+CREATE OR REPLACE FUNCTION public.hub_is_real_coordinator()
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+  SELECT EXISTS (SELECT 1 FROM public.profiles WHERE id = auth.uid() AND role = 'coordenador');
+$$;
+
+-- Gera um token novo (revoga o anterior) e devolve-o UMA vez.
+CREATE OR REPLACE FUNCTION public.hub_gerar_token()
+RETURNS text LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE
+  v_token text;
+BEGIN
+  IF NOT public.hub_is_real_coordinator() THEN
+    RAISE EXCEPTION 'Só a coordenação pode gerar o token do hub.' USING ERRCODE = '42501';
+  END IF;
+  v_token := 'hub_' || replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', '');
+  UPDATE public.hub_tokens SET revoked_at = now() WHERE revoked_at IS NULL;
+  INSERT INTO public.hub_tokens (token_hash, created_by)
+  VALUES (encode(sha256(convert_to(v_token, 'UTF8')), 'hex'), auth.uid());
+  RETURN v_token;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.hub_revogar_token()
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+BEGIN
+  IF NOT public.hub_is_real_coordinator() THEN
+    RAISE EXCEPTION 'Só a coordenação pode revogar o token do hub.' USING ERRCODE = '42501';
+  END IF;
+  UPDATE public.hub_tokens SET revoked_at = now() WHERE revoked_at IS NULL;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.hub_estado()
+RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public AS $$
+DECLARE
+  v_tok public.hub_tokens;
+BEGIN
+  IF NOT public.hub_is_real_coordinator() THEN
+    RAISE EXCEPTION 'Só a coordenação vê o estado do hub.' USING ERRCODE = '42501';
+  END IF;
+  SELECT * INTO v_tok FROM public.hub_tokens WHERE revoked_at IS NULL ORDER BY created_at DESC LIMIT 1;
+  RETURN jsonb_build_object(
+    'club_name', (SELECT club_name FROM public.hub_settings WHERE id),
+    'token_ativo', v_tok.id IS NOT NULL,
+    'token_criado_em', v_tok.created_at,
+    'token_ultimo_uso', v_tok.last_used_at,
+    'optout', (SELECT count(*) FROM public.hub_optout),
+    'enviar_fotos', (SELECT enviar_fotos FROM public.hub_settings WHERE id)
+  );
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.hub_definir_nome(p_nome text)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+BEGIN
+  IF NOT public.hub_is_real_coordinator() THEN
+    RAISE EXCEPTION 'Só a coordenação pode mudar o nome do clube no hub.' USING ERRCODE = '42501';
+  END IF;
+  IF p_nome IS NULL OR char_length(btrim(p_nome)) NOT BETWEEN 3 AND 80 THEN
+    RAISE EXCEPTION 'O nome tem de ter entre 3 e 80 letras.';
+  END IF;
+  UPDATE public.hub_settings SET club_name = btrim(p_nome), updated_at = now() WHERE id;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.hub_definir_fotos(p_enviar boolean)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+BEGIN
+  IF NOT public.hub_is_real_coordinator() THEN
+    RAISE EXCEPTION 'Só a coordenação pode decidir se as fotos vão para o hub.' USING ERRCODE = '42501';
+  END IF;
+  UPDATE public.hub_settings SET enviar_fotos = COALESCE(p_enviar, false), updated_at = now() WHERE id;
+END;
+$$;
+
+-- 4. RANKING NACIONAL ---------------------------------------------------------------
+-- Nome curto: primeiro nome + inicial do apelido ("Ana Costa" → "Ana C.").
+CREATE OR REPLACE FUNCTION public.hub_nome_curto(p_nome text)
+RETURNS text LANGUAGE sql IMMUTABLE AS $$
+  SELECT CASE
+    WHEN array_length(a, 1) > 1 THEN a[1] || ' ' || upper(left(a[array_length(a, 1)], 1)) || '.'
+    ELSE a[1]
+  END
+  FROM (SELECT regexp_split_to_array(btrim(p_nome), '\s+') AS a) x;
+$$;
+
+CREATE OR REPLACE FUNCTION public.ranking_nacional(p_token text)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  c_arca_max_dia constant int := 5;
+  v_hash text;
+  v_tok_id uuid;
+  v_year int := EXTRACT(year FROM now() AT TIME ZONE 'Europe/Lisbon')::int;
+  v_start_date date := make_date(EXTRACT(year FROM now() AT TIME ZONE 'Europe/Lisbon')::int, 1, 1);
+  v_start timestamptz := make_date(EXTRACT(year FROM now() AT TIME ZONE 'Europe/Lisbon')::int, 1, 1)::timestamp AT TIME ZONE 'Europe/Lisbon';
+  v_players jsonb;
+  v_leaders jsonb;
+  v_fotos boolean := COALESCE((SELECT enviar_fotos FROM public.hub_settings WHERE id), false);
+  v_eventos jsonb;
+BEGIN
+  IF p_token IS NULL OR p_token = '' THEN
+    RAISE EXCEPTION 'token_invalido' USING ERRCODE = '28000';
+  END IF;
+  v_hash := encode(sha256(convert_to(p_token, 'UTF8')), 'hex');
+  SELECT id INTO v_tok_id FROM public.hub_tokens WHERE token_hash = v_hash AND revoked_at IS NULL;
+  IF v_tok_id IS NULL THEN
+    RAISE EXCEPTION 'token_invalido' USING ERRCODE = '28000';
+  END IF;
+  UPDATE public.hub_tokens SET last_used_at = now() WHERE id = v_tok_id;
+
+  WITH elegiveis AS (
+    SELECT p.id, p.full_name, p.role::text AS papel, p.season_xp, p.avatar_url,
+           (CASE WHEN p.role = 'dirigente' THEN COALESCE(p.leadership_section, p.section) ELSE p.section END)::text AS classe
+      FROM public.profiles p
+     WHERE p.role IN ('desbravador', 'dirigente')
+       AND NOT public.is_hidden_from_ranking(p.full_name)
+       AND NOT EXISTS (SELECT 1 FROM public.hub_optout o WHERE o.user_id = p.id)
+       -- Os mesmos que o Ranking XP do site (vista leaderboard), menos quem saiu do hub.
+  ),
+  ultimo_xp AS (
+    -- Último dia com XP ganho: conta para "ativo nos últimos 30 dias" no hub.
+    SELECT pl.target_user_id AS uid, (max(pl.created_at) AT TIME ZONE 'Europe/Lisbon')::date AS dia
+      FROM public.points_log pl
+     WHERE pl.amount_xp > 0 AND pl.created_at >= v_start
+     GROUP BY pl.target_user_id
+  ),
+  ev AS (
+    -- Jogos a solo registados em game_plays (uma linha por jogo, membro, modo e dia).
+    SELECT gp.user_id AS uid,
+           replace(gp.game_id, '-', '_') AS tipo,
+           1 AS n, gp.play_date AS dia
+      FROM public.game_plays gp
+     WHERE gp.game_id IN ('vantur', 'vana-codigo', 'vana-sentinela')
+       AND gp.is_finished AND gp.play_date >= v_start_date
+    UNION ALL
+    SELECT r.user_id, 'vana_trilha', 1, r.run_date
+      FROM public.vanatrilha_daily_runs r
+     WHERE r.status IN ('completed', 'failed') AND r.run_date >= v_start_date
+    UNION ALL
+    SELECT a.user_id, 'vana_arca', LEAST(a.n, c_arca_max_dia)::int, a.run_date
+      FROM (
+        SELECT user_id, run_date, count(*) AS n
+          FROM public.vanaarca_runs
+         WHERE status = 'finished' AND run_date >= v_start_date
+         GROUP BY user_id, run_date
+      ) a
+    UNION ALL
+    SELECT q.profile_id, 'pergunta_semana', 1, (min(q.created_at) AT TIME ZONE 'Europe/Lisbon')::date
+      FROM public.vanacoro_answers q
+     WHERE q.profile_id IS NOT NULL AND q.created_at >= v_start
+     GROUP BY q.profile_id, q.question_id
+    -- Jogos ao vivo: 1 por sessão terminada (sem testes, bots nem convidados).
+    UNION ALL
+    SELECT qp.user_id, 'vana_quest', 1, (min(qs.created_at) AT TIME ZONE 'Europe/Lisbon')::date
+      FROM public.vana_quest_participants qp
+      JOIN public.vana_quest_sessions qs ON qs.id = qp.session_id
+     WHERE qs.status = 'finished' AND qp.user_id IS NOT NULL AND NOT COALESCE(qp.is_guest, false)
+       AND qs.created_at >= v_start
+     GROUP BY qp.user_id, qs.id
+    UNION ALL
+    SELECT pl.user_id, 'vana_espada', 1, (min(se.created_at) AT TIME ZONE 'Europe/Lisbon')::date
+      FROM public.vanaespada_players pl
+      JOIN public.vanaespada_sessions se ON se.id = pl.session_id
+     WHERE se.status = 'finished' AND pl.user_id IS NOT NULL AND NOT COALESCE(pl.is_guest, false)
+       AND se.created_at >= v_start
+     GROUP BY pl.user_id, se.id
+    UNION ALL
+    SELECT pl.user_id, 'vana_words', 1, (min(se.created_at) AT TIME ZONE 'Europe/Lisbon')::date
+      FROM public.vanawords_players pl
+      JOIN public.vanawords_sessions se ON se.id = pl.session_id
+     WHERE se.status = 'finished' AND NOT se.is_test_session
+       AND pl.user_id IS NOT NULL AND NOT COALESCE(pl.is_bot, false)
+       AND se.created_at >= v_start
+     GROUP BY pl.user_id, se.id
+    UNION ALL
+    SELECT pl.user_id, 'vana_sketch', 1, (min(se.created_at) AT TIME ZONE 'Europe/Lisbon')::date
+      FROM public.vanasketch_players pl
+      JOIN public.vanasketch_sessions se ON se.id = pl.session_id
+     WHERE se.status = 'finished' AND NOT se.is_test_session
+       AND pl.user_id IS NOT NULL AND NOT COALESCE(pl.is_bot, false)
+       AND se.created_at >= v_start
+     GROUP BY pl.user_id, se.id
+    UNION ALL
+    SELECT pl.user_id, 'vana_camp', 1, (min(se.created_at) AT TIME ZONE 'Europe/Lisbon')::date
+      FROM public.vanacamp_players pl
+      JOIN public.vanacamp_sessions se ON se.id = pl.session_id
+     WHERE se.status = 'finished' AND NOT se.is_test_session
+       AND pl.user_id IS NOT NULL AND NOT COALESCE(pl.is_bot, false)
+       AND se.created_at >= v_start
+     GROUP BY pl.user_id, se.id
+    UNION ALL
+    SELECT pl.profile_id, 'vana_coro', 1, (min(se.created_at) AT TIME ZONE 'Europe/Lisbon')::date
+      FROM public.vanacoro_players pl
+      JOIN public.vanacoro_sessions se ON se.id = pl.session_id
+     WHERE se.status = 'finished' AND NOT se.is_test_session
+       AND pl.profile_id IS NOT NULL AND NOT COALESCE(pl.is_bot, false)
+       AND se.created_at >= v_start
+     GROUP BY pl.profile_id, se.id
+  ),
+  por_tipo AS (
+    SELECT e.uid, e.tipo, SUM(e.n)::int AS n, max(e.dia) AS ultimo
+      FROM ev e JOIN elegiveis el ON el.id = e.uid
+     GROUP BY e.uid, e.tipo
+  ),
+  agg AS (
+    SELECT t.uid,
+           jsonb_object_agg(t.tipo, t.n) AS atividade,
+           max(t.ultimo) AS ultima
+      FROM por_tipo t GROUP BY t.uid
+  )
+  -- 'xp' = XP da época, igual ao Ranking XP do site (decide a posição no hub);
+  -- as contagens dos jogos seguem só como informação.
+  SELECT COALESCE(jsonb_agg(jsonb_build_object(
+           'id', el.id,
+           'nome', public.hub_nome_curto(el.full_name),
+           'classe', el.classe,
+           'papel', el.papel,
+           -- Foto de perfil só se a coordenação ligou "Enviar fotos ao hub".
+           'foto', CASE WHEN v_fotos THEN NULLIF(el.avatar_url, '') END,
+           'ultima_atividade', NULLIF(GREATEST(COALESCE(a.ultima, '-infinity'::date), COALESCE(u.dia, '-infinity'::date)), '-infinity'::date),
+           'atividade', COALESCE(a.atividade, '{}'::jsonb) || jsonb_build_object('xp', GREATEST(el.season_xp, 0))
+         ) ORDER BY el.id), '[]'::jsonb)
+    INTO v_players
+    FROM elegiveis el
+    LEFT JOIN agg a ON a.uid = el.id
+    LEFT JOIN ultimo_xp u ON u.uid = el.id;
+
+  -- Líderes (cargo real): só sub e papel, sem atividade nem nome.
+  SELECT COALESCE(jsonb_agg(jsonb_build_object('id', p.id, 'papel', p.role::text) ORDER BY p.id), '[]'::jsonb)
+    INTO v_leaders
+    FROM public.profiles p
+   WHERE p.role IN ('dirigente', 'coordenador')
+     AND NOT public.is_hidden_from_ranking(p.full_name);
+
+  -- Próximas atividades do clube (para quem o encontra no mapa do hub): só título, início
+  -- e se é online. Nunca o link online nem a descrição.
+  SELECT COALESCE(jsonb_agg(jsonb_build_object('titulo', e.title, 'inicio', e.start_at, 'online', e.is_online) ORDER BY e.start_at), '[]'::jsonb)
+    INTO v_eventos
+    FROM (
+      SELECT title, start_at, is_online FROM public.events
+       WHERE start_at > now() AND NOT is_finished
+       ORDER BY start_at LIMIT 3
+    ) e;
+
+  RETURN jsonb_build_object(
+    'versao_api', 1,
+    'proximas_atividades', v_eventos,
+    'nome_clube', (SELECT club_name FROM public.hub_settings WHERE id),
+    'epoca', v_year,
+    'gerado_em', now(),
+    'jogadores', v_players,
+    'lideres', v_leaders
+  );
+END;
+$$;
+
+-- 5. PERMISSÕES ---------------------------------------------------------------------
+REVOKE ALL ON FUNCTION public.hub_is_real_coordinator() FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.hub_gerar_token() FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.hub_revogar_token() FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.hub_estado() FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.hub_definir_nome(text) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.hub_definir_fotos(boolean) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.ranking_nacional(text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.hub_is_real_coordinator() TO authenticated;
+GRANT EXECUTE ON FUNCTION public.hub_gerar_token() TO authenticated;
+GRANT EXECUTE ON FUNCTION public.hub_revogar_token() TO authenticated;
+GRANT EXECUTE ON FUNCTION public.hub_estado() TO authenticated;
+GRANT EXECUTE ON FUNCTION public.hub_definir_nome(text) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.hub_definir_fotos(boolean) TO authenticated;
+-- O hub chama-a com a chave publishable do clube; é o token que a protege.
+GRANT EXECUTE ON FUNCTION public.ranking_nacional(text) TO anon, authenticated;
+
+
+--
+-- Loja partilhada no Hub Nacional (supabase-migration-hub-loja.sql, 2026-12-21): catálogo e
+-- reservas entre clubes. process_purchase e expire_unpaid_store_orders ficam nesta versão.
+--
+
+-- 1. COLUNAS -------------------------------------------------------------------------
+ALTER TABLE public.hub_settings ADD COLUMN IF NOT EXISTS loja_ativa boolean NOT NULL DEFAULT false;
+-- Máximo de reservas do hub por pagar ao mesmo tempo (contra reservas falsas que esgotam a loja).
+ALTER TABLE public.hub_settings ADD COLUMN IF NOT EXISTS loja_max_abertas integer NOT NULL DEFAULT 20;
+DO $$ BEGIN
+  ALTER TABLE public.hub_settings ADD CONSTRAINT hub_settings_loja_max_abertas_check CHECK (loja_max_abertas BETWEEN 1 AND 200);
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+
+ALTER TABLE public.store_products ADD COLUMN IF NOT EXISTS hub_visible boolean NOT NULL DEFAULT false;
+-- store_products tem permissões por coluna (cost_price escondido): a coluna nova tem de ser dada.
+GRANT SELECT (hub_visible) ON public.store_products TO anon, authenticated;
+
+-- Só artigos públicos vão para o hub: com nível mínimo ou só para algumas classes, sai sozinho.
+CREATE OR REPLACE FUNCTION public.store_product_hub_publico()
+RETURNS trigger LANGUAGE plpgsql SET search_path = public AS $$
+BEGIN
+  IF NEW.hub_visible AND NOT (COALESCE(NEW.min_level, 0) = 0 AND (NEW.restrictions IS NULL OR NEW.restrictions = '[]'::jsonb)) THEN
+    NEW.hub_visible := false;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+DROP TRIGGER IF EXISTS store_products_hub_publico ON public.store_products;
+CREATE TRIGGER store_products_hub_publico BEFORE INSERT OR UPDATE ON public.store_products
+  FOR EACH ROW EXECUTE FUNCTION public.store_product_hub_publico();
+UPDATE public.store_products SET hub_visible = false
+ WHERE hub_visible AND NOT (COALESCE(min_level, 0) = 0 AND (restrictions IS NULL OR restrictions = '[]'::jsonb));
+
+ALTER TABLE public.store_purchases
+  ADD COLUMN IF NOT EXISTS hub_reserva_id uuid,                 -- id da reserva no hub (evita duplicados)
+  ADD COLUMN IF NOT EXISTS hub_clube text,                      -- clube de quem reservou
+  ADD COLUMN IF NOT EXISTS hub_estado text,                     -- por_aceitar | aceite | recusada
+  ADD COLUMN IF NOT EXISTS hub_nota text,                       -- nota de quem reservou (ex.: "levanto no Campori")
+  ADD COLUMN IF NOT EXISTS hub_motivo text,                     -- motivo da recusa (vai para o hub)
+  ADD COLUMN IF NOT EXISTS hub_decidido_em timestamptz,
+  ADD COLUMN IF NOT EXISTS hub_decidido_por uuid REFERENCES public.profiles(id) ON DELETE SET NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS store_purchases_hub_reserva_id_key ON public.store_purchases (hub_reserva_id) WHERE hub_reserva_id IS NOT NULL;
+DO $$ BEGIN
+  ALTER TABLE public.store_purchases ADD CONSTRAINT store_purchases_hub_estado_check
+    CHECK (hub_estado IN ('por_aceitar', 'aceite', 'recusada'));
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+
+-- 2. GUARDA: uma reserva por aceitar não se paga nem se entrega ------------------------
+CREATE OR REPLACE FUNCTION public.store_purchase_hub_guard()
+RETURNS trigger LANGUAGE plpgsql SET search_path = public AS $$
+BEGIN
+  IF OLD.hub_estado = 'por_aceitar' AND NEW.hub_estado = 'por_aceitar'
+     AND (NEW.paid_at IS NOT NULL OR NEW.status = 'delivered') THEN
+    RAISE EXCEPTION 'Esta reserva veio do Hub Nacional: aceita-a ou recusa-a primeiro.';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+DROP TRIGGER IF EXISTS store_purchases_hub_guard ON public.store_purchases;
+CREATE TRIGGER store_purchases_hub_guard BEFORE UPDATE ON public.store_purchases
+  FOR EACH ROW EXECUTE FUNCTION public.store_purchase_hub_guard();
+
+-- 3. TOKEN DO HUB (o mesmo do ranking_nacional) ----------------------------------------
+CREATE OR REPLACE FUNCTION public.hub_token_valido(p_token text)
+RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE
+  v_id uuid;
+BEGIN
+  IF p_token IS NULL OR p_token = '' THEN RETURN false; END IF;
+  SELECT id INTO v_id FROM public.hub_tokens
+   WHERE token_hash = encode(sha256(convert_to(p_token, 'UTF8')), 'hex') AND revoked_at IS NULL;
+  IF v_id IS NULL THEN RETURN false; END IF;
+  UPDATE public.hub_tokens SET last_used_at = now() WHERE id = v_id;
+  RETURN true;
+END;
+$$;
+
+-- 4. CATÁLOGO PARA O HUB -----------------------------------------------------------------
+-- Só artigos ativos, partilhados, públicos, com preço e disponíveis (físicos com stock ou por
+-- encomenda ainda aberta; digitais com chaves por usar). O custo nunca sai daqui: só se diz se
+-- há desconto por quantidade. As chaves nunca saem daqui: só quantas há.
+CREATE OR REPLACE FUNCTION public.loja_nacional(p_token text)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE
+  v_artigos jsonb;
+BEGIN
+  IF NOT public.hub_token_valido(p_token) THEN
+    RAISE EXCEPTION 'token_invalido' USING ERRCODE = '28000';
+  END IF;
+  IF NOT COALESCE((SELECT loja_ativa FROM public.hub_settings WHERE id), false) THEN
+    RETURN jsonb_build_object('versao_api', 1, 'loja_ativa', false, 'artigos', '[]'::jsonb);
+  END IF;
+
+  SELECT COALESCE(jsonb_agg(jsonb_build_object(
+           'id', p.id,
+           'nome', p.name,
+           'descricao', left(COALESCE(p.description, ''), 500),
+           'preco_eur', p.price_eur,
+           'imagem', NULLIF(p.image_url, ''),
+           'tipo', CASE WHEN p.type = 'digital' THEN 'digital' ELSE 'fisico' END,
+           'stock', CASE WHEN p.type = 'digital' THEN (SELECT count(*) FROM public.digital_keys k WHERE k.product_id = p.id AND k.is_used = false)
+                         WHEN COALESCE(p.is_preorder, false) THEN NULL ELSE p.stock END,
+           'por_encomenda', COALESCE(p.is_preorder, false),
+           'prazo', p.preorder_deadline,
+           'desconto_quantidade', p.cost_price IS NOT NULL AND p.type = 'physical'
+         ) ORDER BY p.name), '[]'::jsonb)
+    INTO v_artigos
+    FROM public.store_products p
+   WHERE p.is_active AND p.hub_visible AND p.price_eur > 0
+     AND COALESCE(p.min_level, 0) = 0 AND (p.restrictions IS NULL OR p.restrictions = '[]'::jsonb)
+     AND CASE WHEN p.type = 'digital'
+              THEN EXISTS (SELECT 1 FROM public.digital_keys k WHERE k.product_id = p.id AND k.is_used = false)
+              WHEN COALESCE(p.is_preorder, false)
+              THEN p.ordered_at IS NULL AND (p.preorder_deadline IS NULL OR p.preorder_deadline > now())
+              ELSE p.stock > 0 END;
+
+  RETURN jsonb_build_object('versao_api', 1, 'loja_ativa', true, 'artigos', v_artigos);
+END;
+$$;
+
+-- 5. RESERVAR (chamado pelo hub) ----------------------------------------------------------
+-- Entra como compra de convidado: sem Gold, com o desconto por quantidade de sempre.
+-- Erros de negócio voltam em { ok: false, erro }; token inválido é exceção (28000).
+CREATE OR REPLACE FUNCTION public.hub_reservar(
+  p_token text,
+  p_reserva_id uuid,
+  p_produto_id uuid,
+  p_quantidade integer,
+  p_nome text,
+  p_clube text,
+  p_nota text DEFAULT NULL
+)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE
+  v_product record;
+  v_existing record;
+  v_qty integer := COALESCE(p_quantidade, 1);
+  v_nome text := left(NULLIF(btrim(COALESCE(p_nome, '')), ''), 60);
+  v_clube text := left(NULLIF(btrim(COALESCE(p_clube, '')), ''), 80);
+  v_nota text := left(NULLIF(btrim(COALESCE(p_nota, '')), ''), 300);
+  v_total numeric;
+  v_cost_total numeric;
+  v_volume_pct numeric := 0;
+  v_volume_eur numeric := 0;
+  v_due numeric;
+  v_abertas integer;
+  v_max integer;
+  v_ref text;
+BEGIN
+  IF NOT public.hub_token_valido(p_token) THEN
+    RAISE EXCEPTION 'token_invalido' USING ERRCODE = '28000';
+  END IF;
+  IF p_reserva_id IS NULL OR p_produto_id IS NULL THEN
+    RAISE EXCEPTION 'Reserva inválida.';
+  END IF;
+
+  -- O hub pode repetir o pedido (rede lenta): a mesma reserva não se cria duas vezes.
+  SELECT amount_due_eur, payment_ref INTO v_existing FROM public.store_purchases WHERE hub_reserva_id = p_reserva_id;
+  IF FOUND THEN
+    RETURN jsonb_build_object('ok', true, 'repetida', true, 'total_eur', v_existing.amount_due_eur, 'referencia', v_existing.payment_ref);
+  END IF;
+
+  IF NOT COALESCE((SELECT loja_ativa FROM public.hub_settings WHERE id), false) THEN
+    RAISE EXCEPTION 'Este clube fechou a loja no hub.';
+  END IF;
+  IF v_nome IS NULL OR v_clube IS NULL THEN
+    RAISE EXCEPTION 'Falta o nome ou o clube de quem reserva.';
+  END IF;
+  IF v_qty < 1 OR v_qty > 10 THEN
+    RAISE EXCEPTION 'Quantidade inválida (1 a 10 unidades por reserva).';
+  END IF;
+
+  SELECT id, name, type, price_eur, stock, is_preorder, preorder_deadline, ordered_at, cost_price
+    INTO v_product
+    FROM public.store_products
+   WHERE id = p_produto_id AND is_active AND hub_visible AND price_eur > 0
+     AND COALESCE(min_level, 0) = 0 AND (restrictions IS NULL OR restrictions = '[]'::jsonb)
+   FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Este artigo já não está na loja do hub.';
+  END IF;
+  -- Digital: uma chave por reserva.
+  IF v_product.type = 'digital' AND v_qty <> 1 THEN
+    RAISE EXCEPTION 'Artigos digitais reservam-se um de cada vez.';
+  END IF;
+
+  -- Limite de reservas do hub por pagar (o lock evita que duas passem ao mesmo tempo).
+  PERFORM pg_advisory_xact_lock(hashtext('store_unpaid:hub'));
+  SELECT COALESCE((SELECT loja_max_abertas FROM public.hub_settings WHERE id), 20) INTO v_max;
+  SELECT count(*) INTO v_abertas FROM public.store_purchases
+   WHERE hub_reserva_id IS NOT NULL AND status = 'pending' AND paid_at IS NULL;
+  IF v_abertas >= v_max THEN
+    RAISE EXCEPTION 'O clube tem muitas reservas do hub por tratar. Tenta mais tarde.';
+  END IF;
+
+  -- Preço: igual ao de um convidado (sem Gold), com o desconto por quantidade nunca abaixo do custo.
+  v_total := round(v_product.price_eur * v_qty, 2);
+  IF v_product.cost_price IS NOT NULL AND v_product.type = 'physical' THEN
+    v_cost_total := round(v_product.cost_price * v_qty, 2);
+    v_volume_pct := public.store_volume_discount_percent(v_qty);
+    v_volume_eur := LEAST(round(v_total * v_volume_pct / 100.0, 2), GREATEST(0, v_total - v_cost_total));
+    IF v_volume_eur <= 0 THEN
+      v_volume_eur := 0;
+      v_volume_pct := 0;
+    END IF;
+  END IF;
+  v_due := round(v_total - v_volume_eur, 2);
+
+  -- Disponibilidade (o stock fica guardado logo; volta se a reserva for recusada ou cancelada).
+  IF v_product.type = 'digital' THEN
+    -- Como no site: a chave só é atribuída quando a direção marca como pago.
+    IF NOT EXISTS (SELECT 1 FROM public.digital_keys WHERE product_id = p_produto_id AND is_used = false) THEN
+      RAISE EXCEPTION 'Já não há chaves deste artigo.';
+    END IF;
+  ELSIF COALESCE(v_product.is_preorder, false) THEN
+    IF v_product.ordered_at IS NOT NULL THEN
+      RAISE EXCEPTION 'Este artigo já foi encomendado ao fornecedor. Já não se pode reservar.';
+    END IF;
+    IF v_product.preorder_deadline IS NOT NULL AND now() > v_product.preorder_deadline THEN
+      RAISE EXCEPTION 'As reservas deste artigo já fecharam.';
+    END IF;
+  ELSE
+    IF v_product.stock < v_qty THEN
+      IF v_product.stock <= 0 THEN RAISE EXCEPTION 'Artigo esgotado.'; END IF;
+      RAISE EXCEPTION 'Só restam % unidades deste artigo.', v_product.stock;
+    END IF;
+    UPDATE public.store_products SET stock = stock - v_qty WHERE id = p_produto_id;
+  END IF;
+
+  INSERT INTO public.store_purchases (
+    user_id, buyer_name, product_id, status,
+    price_eur, discount_eur, amount_due_eur, gold_spent,
+    quantity, volume_discount_percent, volume_discount_eur,
+    hub_reserva_id, hub_clube, hub_estado, hub_nota
+  ) VALUES (
+    NULL, v_nome, p_produto_id, 'pending',
+    v_product.price_eur, 0, v_due, 0,
+    v_qty, v_volume_pct, v_volume_eur,
+    p_reserva_id, v_clube, 'por_aceitar', v_nota
+  )
+  RETURNING payment_ref INTO v_ref;
+
+  RETURN jsonb_build_object('ok', true, 'total_eur', v_due, 'desconto_quantidade_eur', v_volume_eur, 'referencia', v_ref);
+
+EXCEPTION
+  WHEN OTHERS THEN
+    IF SQLSTATE = '28000' THEN RAISE; END IF;
+    RETURN jsonb_build_object('ok', false, 'erro', SQLERRM);
+END;
+$$;
+
+-- 6. CANCELAR (chamado pelo hub, a pedido de quem reservou) ------------------------------
+-- Só enquanto não há dinheiro: depois de pago, fala-se com o clube que vende.
+CREATE OR REPLACE FUNCTION public.hub_cancelar_reserva(p_token text, p_reserva_id uuid)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE
+  v record;
+BEGIN
+  IF NOT public.hub_token_valido(p_token) THEN
+    RAISE EXCEPTION 'token_invalido' USING ERRCODE = '28000';
+  END IF;
+
+  SELECT sp.id, sp.status, sp.paid_at, sp.quantity, sp.product_id, p.type, p.is_preorder
+    INTO v
+    FROM public.store_purchases sp
+    JOIN public.store_products p ON p.id = sp.product_id
+   WHERE sp.hub_reserva_id = p_reserva_id
+   FOR UPDATE OF sp;
+
+  -- Já não existe ou já foi recusada/cancelada: para o hub está cancelada.
+  IF NOT FOUND OR v.status = 'refunded' THEN
+    RETURN jsonb_build_object('ok', true);
+  END IF;
+  IF v.status = 'delivered' OR v.paid_at IS NOT NULL THEN
+    RETURN jsonb_build_object('ok', false, 'erro', 'Esta reserva já foi paga. Fala com o clube que vende para a cancelar.');
+  END IF;
+
+  IF v.type = 'physical' AND NOT COALESCE(v.is_preorder, false) THEN
+    UPDATE public.store_products SET stock = stock + COALESCE(v.quantity, 1) WHERE id = v.product_id;
+  END IF;
+  DELETE FROM public.store_purchases WHERE id = v.id;
+  RETURN jsonb_build_object('ok', true);
+END;
+$$;
+
+-- 7. ESTADO DAS RESERVAS (chamado pelo hub) -----------------------------------------------
+-- Uma reserva que não aparece na resposta foi cancelada (ou apagada pela coordenação).
+CREATE OR REPLACE FUNCTION public.hub_reservas_estado(p_token text, p_ids uuid[])
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE
+  v_out jsonb;
+BEGIN
+  IF NOT public.hub_token_valido(p_token) THEN
+    RAISE EXCEPTION 'token_invalido' USING ERRCODE = '28000';
+  END IF;
+  SELECT COALESCE(jsonb_agg(jsonb_build_object(
+           'id', sp.hub_reserva_id,
+           'estado', CASE
+             WHEN sp.status = 'refunded' AND sp.hub_estado = 'recusada' THEN 'recusada'
+             WHEN sp.status = 'refunded' THEN 'cancelada'
+             WHEN sp.status = 'delivered' THEN 'entregue'
+             WHEN sp.hub_estado = 'por_aceitar' THEN 'por_aceitar'
+             WHEN sp.paid_at IS NOT NULL THEN 'paga'
+             ELSE 'aceite' END,
+           'motivo', sp.hub_motivo,
+           'total_eur', sp.amount_due_eur,
+           'referencia', sp.payment_ref
+         )), '[]'::jsonb)
+    INTO v_out
+    FROM public.store_purchases sp
+   WHERE sp.hub_reserva_id = ANY(COALESCE(p_ids[1:200], '{}'));
+  RETURN v_out;
+END;
+$$;
+
+-- Chave de um artigo digital, só depois de paga (o hub mostra-a a quem reservou).
+CREATE OR REPLACE FUNCTION public.hub_reserva_chave(p_token text, p_reserva_id uuid)
+RETURNS text LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE
+  v_chave text;
+BEGIN
+  IF NOT public.hub_token_valido(p_token) THEN
+    RAISE EXCEPTION 'token_invalido' USING ERRCODE = '28000';
+  END IF;
+  SELECT sp.digital_key_delivered INTO v_chave
+    FROM public.store_purchases sp
+   WHERE sp.hub_reserva_id = p_reserva_id AND sp.paid_at IS NOT NULL AND sp.status <> 'refunded';
+  RETURN v_chave;
+END;
+$$;
+
+-- 8. GESTÃO (só coordenação REAL, como a Loja) ---------------------------------------------
+CREATE OR REPLACE FUNCTION public.hub_loja_decidir(p_purchase_id uuid, p_aceitar boolean, p_motivo text DEFAULT NULL)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE
+  v record;
+BEGIN
+  IF NOT public.hub_is_real_coordinator() THEN
+    RAISE EXCEPTION 'Só a coordenação pode aceitar reservas do hub.' USING ERRCODE = '42501';
+  END IF;
+  SELECT sp.id, sp.hub_estado, sp.quantity, sp.product_id, p.type, p.is_preorder
+    INTO v
+    FROM public.store_purchases sp
+    JOIN public.store_products p ON p.id = sp.product_id
+   WHERE sp.id = p_purchase_id
+   FOR UPDATE OF sp;
+  IF NOT FOUND OR v.hub_estado IS DISTINCT FROM 'por_aceitar' THEN
+    RAISE EXCEPTION 'Esta reserva já foi tratada.';
+  END IF;
+
+  IF COALESCE(p_aceitar, false) THEN
+    UPDATE public.store_purchases
+       SET hub_estado = 'aceite', hub_decidido_em = now(), hub_decidido_por = auth.uid()
+     WHERE id = p_purchase_id;
+  ELSE
+    IF v.type = 'physical' AND NOT COALESCE(v.is_preorder, false) THEN
+      UPDATE public.store_products SET stock = stock + COALESCE(v.quantity, 1) WHERE id = v.product_id;
+    END IF;
+    UPDATE public.store_purchases
+       SET status = 'refunded', hub_estado = 'recusada',
+           hub_motivo = left(NULLIF(btrim(COALESCE(p_motivo, '')), ''), 300),
+           hub_decidido_em = now(), hub_decidido_por = auth.uid()
+     WHERE id = p_purchase_id;
+  END IF;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.hub_definir_loja(p_ativa boolean, p_max_abertas integer DEFAULT NULL)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+BEGIN
+  IF NOT public.hub_is_real_coordinator() THEN
+    RAISE EXCEPTION 'Só a coordenação pode mudar a loja no hub.' USING ERRCODE = '42501';
+  END IF;
+  IF p_max_abertas IS NOT NULL AND (p_max_abertas < 1 OR p_max_abertas > 200) THEN
+    RAISE EXCEPTION 'O máximo de reservas por pagar tem de estar entre 1 e 200.';
+  END IF;
+  UPDATE public.hub_settings
+     SET loja_ativa = COALESCE(p_ativa, false),
+         loja_max_abertas = COALESCE(p_max_abertas, loja_max_abertas),
+         updated_at = now()
+   WHERE id;
+END;
+$$;
+
+-- Estado da loja para a aba Hub Nacional.
+CREATE OR REPLACE FUNCTION public.hub_loja_estado()
+RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public AS $$
+BEGIN
+  IF NOT public.hub_is_real_coordinator() THEN
+    RAISE EXCEPTION 'Só a coordenação vê a loja do hub.' USING ERRCODE = '42501';
+  END IF;
+  RETURN jsonb_build_object(
+    'loja_ativa', (SELECT loja_ativa FROM public.hub_settings WHERE id),
+    'loja_max_abertas', (SELECT loja_max_abertas FROM public.hub_settings WHERE id),
+    'por_aceitar', (SELECT count(*) FROM public.store_purchases WHERE hub_estado = 'por_aceitar' AND status = 'pending'),
+    'artigos', (
+      SELECT COALESCE(jsonb_agg(jsonb_build_object(
+               'id', p.id, 'nome', p.name, 'tipo', p.type, 'ativo', p.is_active, 'preco_eur', p.price_eur
+             ) ORDER BY p.is_active DESC, p.name), '[]'::jsonb)
+        FROM public.store_products p
+       WHERE p.hub_visible
+    )
+  );
+END;
+$$;
+
+-- 9. COMPRA NORMAL E CADUCIDADE: as reservas do hub ficam à parte -------------------------
+-- Iguais às de supabase-migration-store-gifts.sql / store-security-fix.sql, com uma linha
+-- a mais em cada: as reservas do hub não contam para o limite de convidados do site e
+-- não caducam (pagam-se no encontro entre os clubes).
+
+DROP FUNCTION IF EXISTS public.process_purchase(uuid, numeric, text, integer);
+CREATE OR REPLACE FUNCTION public.process_purchase(
+  p_product_id uuid,
+  p_discount_eur numeric DEFAULT 0,
+  p_buyer_name text DEFAULT NULL,
+  p_quantity integer DEFAULT 1,
+  p_is_gift boolean DEFAULT false,         -- para oferecer: a direção escolhe quem recebe
+  p_gift_show_name boolean DEFAULT false   -- quem recebe pode saber quem ofereceu
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path TO 'public'
+AS $$
+DECLARE
+  v_user_id uuid := auth.uid();
+  v_product record;
+  v_user_gold integer := 0;
+  v_user_xp integer := 0;
+  v_rate integer;
+  v_discount numeric := COALESCE(round(p_discount_eur, 2), 0);
+  v_max_discount numeric;
+  v_gold_cost integer := 0;
+  v_amount_due numeric;
+  v_paid boolean;
+  v_key_id uuid;
+  v_key_value text;
+  v_status public.purchase_status;
+  v_purchase_id uuid;
+  v_cancel_token uuid;
+  v_payment_ref text;
+  v_buyer_name text := NULLIF(trim(COALESCE(p_buyer_name, '')), '');
+  v_qty integer := COALESCE(p_quantity, 1);
+  v_total numeric;
+  v_cost_total numeric;
+  v_volume_pct numeric := 0;
+  v_volume_eur numeric := 0;
+  v_after_volume numeric;
+  v_unpaid integer;
+  v_guest_limit integer;
+  v_due_text text;
+  v_gift boolean := COALESCE(p_is_gift, false);
+BEGIN
+  -- 1. Produto
+  SELECT id, name, price_eur, max_discount_percent, type, stock, min_level,
+         is_preorder, preorder_deadline, cost_price, ordered_at
+  INTO v_product
+  FROM public.store_products
+  WHERE id = p_product_id AND is_active = true;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Produto não encontrado ou inativo.';
+  END IF;
+
+  -- Quantidade: 1 a 10 unidades por encomenda; digitais sempre 1 (uma chave por compra).
+  IF v_qty < 1 OR v_qty > 10 THEN
+    RAISE EXCEPTION 'Quantidade inválida (1 a 10 unidades por encomenda).';
+  END IF;
+  IF v_product.type = 'digital' AND v_qty <> 1 THEN
+    RAISE EXCEPTION 'Artigos digitais compram-se um de cada vez.';
+  END IF;
+  -- Um artigo digital mostra a chave a quem compra: não dá para oferecer assim.
+  IF v_gift AND v_product.type = 'digital' THEN
+    RAISE EXCEPTION 'Os artigos digitais não se podem comprar para oferecer.';
+  END IF;
+  v_total := round(v_product.price_eur * v_qty, 2);
+
+  -- Desconto por quantidade: só físicos com custo definido, e nunca abaixo do custo.
+  IF v_product.cost_price IS NOT NULL THEN
+    v_cost_total := round(v_product.cost_price * v_qty, 2);
+    IF v_product.type <> 'digital' THEN
+      v_volume_pct := public.store_volume_discount_percent(v_qty);
+      v_volume_eur := LEAST(round(v_total * v_volume_pct / 100.0, 2), GREATEST(0, v_total - v_cost_total));
+      IF v_volume_eur <= 0 THEN
+        v_volume_eur := 0;
+        v_volume_pct := 0;
+      END IF;
+    END IF;
+  END IF;
+  v_after_volume := v_total - v_volume_eur;
+
+  -- 2. Comprador
+  IF v_user_id IS NULL THEN
+    -- Convidado: precisa de nome, não tem Gold, e artigos com nível mínimo
+    -- (mesmo Nível 1) são exclusivos de membros registados.
+    IF v_buyer_name IS NULL THEN
+      RAISE EXCEPTION 'Indica o teu nome para comprar sem conta.';
+    END IF;
+    IF v_discount > 0 THEN
+      RAISE EXCEPTION 'Apenas membros registados podem usar Gold como desconto.';
+    END IF;
+    IF COALESCE(v_product.min_level, 0) > 0 THEN
+      RAISE EXCEPTION 'Este artigo é exclusivo para membros de Nível %+. Regista-te e participa!', v_product.min_level;
+    END IF;
+  ELSE
+    SELECT current_gold, total_xp INTO v_user_gold, v_user_xp
+    FROM public.profiles WHERE id = v_user_id;
+
+    -- Membros começam no Nível 1 (floor(XP/1000)+1); min_level 1 = "só membros".
+    IF COALESCE(v_product.min_level, 0) > 0 AND (floor(v_user_xp / 1000) + 1) < v_product.min_level THEN
+      RAISE EXCEPTION 'Nível insuficiente. Precisas de Nível %!', v_product.min_level;
+    END IF;
+
+    -- 3. Desconto em Gold (taxa dinâmica do momento)
+    IF v_discount < 0 THEN
+      RAISE EXCEPTION 'Desconto inválido.';
+    END IF;
+
+    -- Teto: % máxima sobre o preço base, e só o que sobra acima do custo.
+    v_max_discount := round(v_total * v_product.max_discount_percent / 100.0, 2);
+    IF v_cost_total IS NOT NULL THEN
+      v_max_discount := LEAST(v_max_discount, GREATEST(0, v_after_volume - v_cost_total));
+    END IF;
+    IF v_discount > v_max_discount THEN
+      RAISE EXCEPTION 'O desconto máximo deste artigo é % €.', v_max_discount;
+    END IF;
+
+    IF v_discount > 0 THEN
+      v_rate := (public.get_gold_rate_info()->>'gold_per_euro')::integer;
+      v_gold_cost := CEIL(v_discount * v_rate)::integer;
+
+      IF v_user_gold < v_gold_cost THEN
+        RAISE EXCEPTION 'Gold insuficiente. Este desconto custa % 🪙 e tens % 🪙.', v_gold_cost, v_user_gold;
+      END IF;
+    END IF;
+  END IF;
+
+  v_amount_due := round(v_after_volume - v_discount, 2);
+  v_paid := v_amount_due <= 0;
+
+  -- 4. Limite de encomendas por pagar (contra encomendas falsas que esgotam a loja).
+  --    O lock evita que dois pedidos ao mesmo tempo passem os dois a contagem.
+  IF NOT v_paid THEN
+    IF v_user_id IS NULL THEN
+      PERFORM pg_advisory_xact_lock(hashtext('store_unpaid:guests'));
+      SELECT COALESCE((SELECT max_guest_unpaid_orders FROM public.store_settings WHERE id = true), 10)
+        INTO v_guest_limit;
+      SELECT count(*) INTO v_unpaid
+      FROM public.store_purchases
+      WHERE user_id IS NULL AND status = 'pending' AND paid_at IS NULL
+        AND hub_reserva_id IS NULL;   -- as reservas do hub têm o seu limite (hub_settings.loja_max_abertas)
+      IF v_unpaid >= v_guest_limit THEN
+        RAISE EXCEPTION 'Há muitas encomendas por pagar. Fala com a coordenação.';
+      END IF;
+    ELSE
+      PERFORM pg_advisory_xact_lock(hashtext('store_unpaid:' || v_user_id::text));
+      SELECT count(*) INTO v_unpaid
+      FROM public.store_purchases
+      WHERE user_id = v_user_id AND status = 'pending' AND paid_at IS NULL;
+      IF v_unpaid >= 3 THEN
+        RAISE EXCEPTION 'Já tens 3 encomendas por pagar. Paga ou cancela uma antes de fazeres outra.';
+      END IF;
+    END IF;
+  END IF;
+
+  -- 5. Disponibilidade
+  IF v_product.is_preorder THEN
+    -- Por encomenda: sem stock, só conta o prazo (e se já foi encomendado).
+    IF v_product.ordered_at IS NOT NULL THEN
+      RAISE EXCEPTION 'Este artigo já foi encomendado ao fornecedor. Já não se pode reservar.';
+    END IF;
+    IF v_product.preorder_deadline IS NOT NULL AND now() > v_product.preorder_deadline THEN
+      RAISE EXCEPTION 'As reservas deste artigo já fecharam.';
+    END IF;
+
+  ELSIF v_product.type = 'physical' THEN
+    UPDATE public.store_products SET stock = stock - v_qty
+    WHERE id = p_product_id AND stock >= v_qty;
+    IF NOT FOUND THEN
+      IF v_product.stock <= 0 THEN
+        RAISE EXCEPTION 'Produto esgotado.';
+      END IF;
+      RAISE EXCEPTION 'Só restam % unidades deste artigo.', v_product.stock;
+    END IF;
+
+  ELSIF v_product.type = 'digital' THEN
+    IF v_paid THEN
+      -- Paga já (toda com Gold): a chave é entregue agora.
+      SELECT id, key_value INTO v_key_id, v_key_value
+      FROM public.digital_keys
+      WHERE product_id = p_product_id AND is_used = false
+      LIMIT 1
+      FOR UPDATE SKIP LOCKED;
+
+      IF v_key_id IS NULL THEN
+        RAISE EXCEPTION 'Não existem chaves digitais disponíveis para este produto.';
+      END IF;
+
+      UPDATE public.digital_keys SET is_used = true WHERE id = v_key_id;
+    ELSE
+      -- Por pagar: não se reserva chave nenhuma (seria legível antes de pagar).
+      -- A chave é atribuída em mark_purchase_paid, quando o pagamento é confirmado.
+      IF NOT EXISTS (
+        SELECT 1 FROM public.digital_keys
+        WHERE product_id = p_product_id AND is_used = false
+      ) THEN
+        RAISE EXCEPTION 'Não existem chaves digitais disponíveis para este produto.';
+      END IF;
+    END IF;
+  END IF;
+
+  -- 6. Débito do Gold do desconto
+  IF v_gold_cost > 0 THEN
+    INSERT INTO public.points_log (target_user_id, awarded_by_user_id, amount_xp, amount_gold, description)
+    VALUES (v_user_id, v_user_id, 0, -v_gold_cost, 'Desconto na Loja: ' || v_product.name);
+  END IF;
+
+  -- 7. Registo da compra
+  -- Digital já pago fica entregue de imediato; tudo o resto aguarda pagamento/entrega.
+  v_status := CASE WHEN v_paid AND v_product.type = 'digital'
+                   THEN 'delivered'::public.purchase_status
+                   ELSE 'pending'::public.purchase_status END;
+
+  INSERT INTO public.store_purchases (
+    user_id, buyer_name, product_id, status, digital_key_delivered,
+    price_eur, discount_eur, amount_due_eur, gold_spent, gold_rate,
+    paid_at, delivered_at, quantity, volume_discount_percent, volume_discount_eur,
+    is_gift, gift_show_name
+  )
+  VALUES (
+    v_user_id, v_buyer_name, p_product_id, v_status, v_key_value,
+    v_product.price_eur, v_discount, v_amount_due, v_gold_cost, v_rate,
+    CASE WHEN v_paid THEN now() END,
+    CASE WHEN v_status = 'delivered' THEN now() END,
+    v_qty, v_volume_pct, v_volume_eur,
+    v_gift, v_gift AND COALESCE(p_gift_show_name, false)
+  )
+  RETURNING id, cancel_token, payment_ref INTO v_purchase_id, v_cancel_token, v_payment_ref;
+
+  v_due_text := to_char(v_amount_due, 'FM999990.00') || ' €';
+
+  RETURN jsonb_build_object(
+    'success', true,
+    'purchase_id', v_purchase_id,
+    'payment_ref', v_payment_ref,
+    -- Só o convidado precisa do token (o membro cancela pela conta).
+    'cancel_token', CASE WHEN v_user_id IS NULL THEN v_cancel_token END,
+    'amount_due_eur', v_amount_due,
+    'discount_eur', v_discount,
+    'volume_discount_percent', v_volume_pct,
+    'volume_discount_eur', v_volume_eur,
+    'gold_spent', v_gold_cost,
+    'paid', v_paid,
+    'quantity', v_qty,
+    'preorder', v_product.is_preorder,
+    'gift', v_gift,
+    'digital_key', CASE WHEN v_paid THEN v_key_value END,
+    'message', CASE
+      WHEN v_gift AND NOT v_paid
+        THEN 'Obrigado! Paga ' || v_due_text || ' em dinheiro a um coordenador do clube. Depois a direção escolhe quem recebe.'
+      WHEN v_gift
+        THEN 'Obrigado! Está pago com Gold. A direção escolhe quem recebe.'
+      WHEN v_product.is_preorder AND NOT v_paid
+        THEN 'Reserva registada! Paga ' || v_due_text || ' em dinheiro a um coordenador do clube. Levantas o artigo quando chegar.'
+      WHEN v_product.is_preorder
+        THEN 'Reserva paga com Gold! Levantas o artigo quando chegar.'
+      WHEN NOT v_paid AND v_product.type = 'digital'
+        THEN 'Pedido registado! Paga ' || v_due_text || ' em dinheiro a um coordenador do clube para receberes a chave.'
+      WHEN NOT v_paid
+        THEN 'Pedido registado! Paga ' || v_due_text || ' em dinheiro a um coordenador do clube para levantares o artigo.'
+      WHEN v_product.type = 'digital'
+        THEN 'Compra concluída!'
+      ELSE 'Pago com Gold! Levanta o artigo com um coordenador do clube.'
+    END
+  );
+
+EXCEPTION
+  WHEN OTHERS THEN
+    RETURN jsonb_build_object('success', false, 'error', SQLERRM);
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.expire_unpaid_store_orders()
+RETURNS integer
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path TO 'public'
+AS $$
+DECLARE
+  v_days integer;
+  v_count integer := 0;
+  r record;
+BEGIN
+  SELECT COALESCE((SELECT unpaid_expiry_days FROM public.store_settings WHERE id = true), 14)
+    INTO v_days;
+
+  FOR r IN
+    SELECT sp.id, sp.user_id, sp.product_id, sp.quantity, sp.gold_spent, p.name
+    FROM public.store_purchases sp
+    JOIN public.store_products p ON p.id = sp.product_id
+    WHERE sp.status = 'pending'
+      AND sp.paid_at IS NULL
+      AND p.type = 'physical'
+      AND NOT COALESCE(p.is_preorder, false)
+      AND sp.hub_reserva_id IS NULL   -- reservas do hub: pagam-se no encontro, não caducam
+      AND sp.created_at < now() - make_interval(days => v_days)
+    FOR UPDATE OF sp SKIP LOCKED
+  LOOP
+    IF r.gold_spent > 0 AND r.user_id IS NOT NULL THEN
+      INSERT INTO public.points_log (target_user_id, awarded_by_user_id, amount_xp, amount_gold, description)
+      VALUES (r.user_id, r.user_id, 0, r.gold_spent, 'Encomenda caducada (não foi paga): ' || COALESCE(r.name, 'artigo'));
+    END IF;
+
+    UPDATE public.store_products SET stock = stock + COALESCE(r.quantity, 1)
+    WHERE id = r.product_id;
+
+    DELETE FROM public.store_purchases WHERE id = r.id;
+    v_count := v_count + 1;
+  END LOOP;
+
+  RETURN v_count;
+END;
+$$;
+
+-- 10. PERMISSÕES ---------------------------------------------------------------------------
+REVOKE ALL ON FUNCTION public.store_purchase_hub_guard() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.hub_token_valido(text) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.loja_nacional(text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.hub_reservar(text, uuid, uuid, integer, text, text, text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.hub_cancelar_reserva(text, uuid) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.hub_reservas_estado(text, uuid[]) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.hub_loja_decidir(uuid, boolean, text) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.hub_definir_loja(boolean, integer) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.store_product_hub_publico() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.hub_reserva_chave(text, uuid) FROM PUBLIC;
+DROP FUNCTION IF EXISTS public.hub_loja_artigo(uuid, boolean);  -- versão de rascunho: agora escolhe-se no artigo
+REVOKE ALL ON FUNCTION public.hub_loja_estado() FROM PUBLIC, anon;
+-- O hub chama estas com a chave publishable do clube; é o token que as protege.
+GRANT EXECUTE ON FUNCTION public.loja_nacional(text) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.hub_reservar(text, uuid, uuid, integer, text, text, text) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.hub_cancelar_reserva(text, uuid) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.hub_reservas_estado(text, uuid[]) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.hub_loja_decidir(uuid, boolean, text) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.hub_definir_loja(boolean, integer) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.hub_reserva_chave(text, uuid) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.hub_loja_estado() TO authenticated;
+REVOKE ALL ON FUNCTION public.expire_unpaid_store_orders() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.expire_unpaid_store_orders() TO service_role;
+
+
+--
+-- Pontos dos jogos nacionais (supabase-migration-hub-jogos-nacionais.sql, 2026-12-23): o hub
+-- entrega os pontos já decididos pelo líder do núcleo. Usa hub_token_valido (loja do hub) e
+-- app_local_points_date / app_local_points_description (Vana Local), criadas acima.
+--
+
+-- 2. LOTES RECEBIDOS --------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS public.hub_lotes_pontos (
+  id           uuid PRIMARY KEY,                    -- dado pelo hub; é o que evita repetidos
+  jogo         text NOT NULL,                       -- vana-quest, ...
+  evento       text NOT NULL,
+  percentagem  integer NOT NULL CHECK (percentagem BETWEEN 10 AND 150),
+  jogado_em    timestamptz NOT NULL,
+  recebido_em  timestamptz NOT NULL DEFAULT now(),
+  conteudo     jsonb NOT NULL,                      -- o lote tal como o hub o enviou
+  aplicados    integer NOT NULL DEFAULT 0,          -- quantos membros receberam
+  ignorados    jsonb NOT NULL DEFAULT '[]'::jsonb   -- [{ id, nome, motivo }]
+);
+CREATE INDEX IF NOT EXISTS hub_lotes_pontos_recebido_idx ON public.hub_lotes_pontos (recebido_em DESC);
+COMMENT ON TABLE public.hub_lotes_pontos IS 'Pontos de jogos nacionais recebidos do Hub Nacional (um registo por jogo). Só hub_receber_pontos() escreve.';
+
+ALTER TABLE public.hub_lotes_pontos ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "Hub: coordenação real lê os lotes de pontos" ON public.hub_lotes_pontos;
+CREATE POLICY "Hub: coordenação real lê os lotes de pontos" ON public.hub_lotes_pontos
+  FOR SELECT USING (public.hub_is_real_coordinator());
+-- Sem políticas de escrita: ninguém escreve diretamente.
+REVOKE ALL ON public.hub_lotes_pontos FROM PUBLIC, anon, authenticated;
+GRANT SELECT ON public.hub_lotes_pontos TO authenticated;
+GRANT ALL ON public.hub_lotes_pontos TO service_role;
+
+-- 3. RECEBER UM LOTE (chamado pelo hub) ----------------------------------------------------
+-- Os erros de validação usam o código HUB01: só esses voltam em { ok: false, erro }.
+CREATE OR REPLACE FUNCTION public.hub_receber_pontos(p_token text, p_lote jsonb)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE
+  c_uuid constant text := '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$';
+  c_inteiro constant text := '^[0-9]{1,6}$';
+  c_max_membros constant int := 300;
+  c_max_pontos constant int := 1000;
+  v_id uuid;
+  v_jogo text;
+  v_rotulo text;
+  v_evento text;
+  v_pct int;
+  v_jogado timestamptz;
+  v_membros jsonb;
+  v_ignorados jsonb;
+  v_aplicados int;
+  v_lote public.hub_lotes_pontos%ROWTYPE;
+BEGIN
+  IF NOT public.hub_token_valido(p_token) THEN
+    RAISE EXCEPTION 'token_invalido' USING ERRCODE = '28000';
+  END IF;
+
+  -- Validar o lote todo antes de escrever.
+  IF p_lote IS NULL OR jsonb_typeof(p_lote) <> 'object' THEN
+    RAISE EXCEPTION 'Lote inválido.' USING ERRCODE = 'HUB01';
+  END IF;
+  IF COALESCE(p_lote->>'id', '') !~ c_uuid THEN
+    RAISE EXCEPTION 'O id do lote é inválido.' USING ERRCODE = 'HUB01';
+  END IF;
+  v_id := (p_lote->>'id')::uuid;
+
+  -- Repetido (o caso normal: o hub não recebeu a primeira resposta).
+  SELECT * INTO v_lote FROM public.hub_lotes_pontos WHERE id = v_id;
+  IF FOUND THEN
+    RETURN jsonb_build_object('ok', true, 'repetido', true, 'aplicados', v_lote.aplicados, 'ignorados', v_lote.ignorados);
+  END IF;
+
+  v_jogo := COALESCE(p_lote->>'jogo', '');
+  v_rotulo := public.ranking_game_label(v_jogo);
+  IF v_jogo !~ '^vana-[a-z]+$' OR v_rotulo = v_jogo THEN
+    RAISE EXCEPTION 'Este site não conhece o jogo do lote.' USING ERRCODE = 'HUB01';
+  END IF;
+  v_evento := btrim(regexp_replace(COALESCE(p_lote->>'evento', ''), '\s+', ' ', 'g'));
+  IF char_length(v_evento) NOT BETWEEN 1 AND 120 THEN
+    RAISE EXCEPTION 'O nome do evento é inválido.' USING ERRCODE = 'HUB01';
+  END IF;
+  IF jsonb_typeof(p_lote->'percentagem') IS DISTINCT FROM 'number' OR p_lote->>'percentagem' !~ c_inteiro
+     OR (p_lote->>'percentagem')::int NOT BETWEEN 10 AND 150 THEN
+    RAISE EXCEPTION 'A percentagem tem de ser um número inteiro entre 10 e 150.' USING ERRCODE = 'HUB01';
+  END IF;
+  v_pct := (p_lote->>'percentagem')::int;
+
+  -- A data traz sempre o fuso (Z ou +01:00), para não depender da hora do servidor.
+  BEGIN
+    IF COALESCE(p_lote->>'jogado_em', '') !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+(Z|[+-][0-9]{2}:?[0-9]{2})$' THEN
+      RAISE EXCEPTION 'A data do jogo é inválida.' USING ERRCODE = 'HUB01';
+    END IF;
+    v_jogado := (p_lote->>'jogado_em')::timestamptz;
+  EXCEPTION WHEN invalid_datetime_format OR datetime_field_overflow OR invalid_time_zone_displacement_value THEN
+    RAISE EXCEPTION 'A data do jogo é inválida.' USING ERRCODE = 'HUB01';
+  END;
+  -- Margem de 24 h para relógios desacertados (a mesma dos jogos da app Vana Local).
+  IF v_jogado > now() + interval '24 hours' THEN
+    RAISE EXCEPTION 'A data do jogo está no futuro.' USING ERRCODE = 'HUB01';
+  END IF;
+  -- Um relógio adiantado não pode pôr pontos com data futura.
+  v_jogado := LEAST(v_jogado, now());
+
+  v_membros := p_lote->'membros';
+  IF jsonb_typeof(v_membros) IS DISTINCT FROM 'array' OR jsonb_array_length(v_membros) = 0 THEN
+    RAISE EXCEPTION 'O lote não tem membros.' USING ERRCODE = 'HUB01';
+  END IF;
+  IF jsonb_array_length(v_membros) > c_max_membros THEN
+    RAISE EXCEPTION 'O lote tem membros a mais (máximo %).', c_max_membros USING ERRCODE = 'HUB01';
+  END IF;
+  IF EXISTS (
+    SELECT 1 FROM jsonb_array_elements(v_membros) AS m
+     WHERE jsonb_typeof(m) <> 'object' OR COALESCE(m->>'id', '') !~ c_uuid
+  ) THEN
+    RAISE EXCEPTION 'Há um membro com o id inválido.' USING ERRCODE = 'HUB01';
+  END IF;
+  IF EXISTS (
+    SELECT 1 FROM jsonb_array_elements(v_membros) AS m, unnest(ARRAY['lugar', 'xp', 'gold']) AS campo
+     WHERE jsonb_typeof(m->campo) IS DISTINCT FROM 'number' OR m->>campo !~ c_inteiro
+        OR (campo = 'lugar' AND m->>campo ~ '^0+$')
+  ) THEN
+    RAISE EXCEPTION 'O lugar, o XP e o Gold têm de ser números inteiros a partir de 0 (o lugar a partir de 1).' USING ERRCODE = 'HUB01';
+  END IF;
+  IF EXISTS (
+    SELECT 1 FROM jsonb_array_elements(v_membros) AS m
+     WHERE (m->>'xp')::int > c_max_pontos OR (m->>'gold')::int > c_max_pontos
+  ) THEN
+    RAISE EXCEPTION 'Há pontos acima do máximo por membro (%).', c_max_pontos USING ERRCODE = 'HUB01';
+  END IF;
+  IF (SELECT count(DISTINCT lower(m->>'id')) FROM jsonb_array_elements(v_membros) AS m) <> jsonb_array_length(v_membros) THEN
+    RAISE EXCEPTION 'O lote tem membros repetidos.' USING ERRCODE = 'HUB01';
+  END IF;
+
+  -- O registo entra ANTES dos pontos. Com dois pedidos ao mesmo tempo, o segundo espera aqui
+  -- pelo primeiro e já o encontra gravado.
+  INSERT INTO public.hub_lotes_pontos (id, jogo, evento, percentagem, jogado_em, conteudo)
+  VALUES (v_id, v_jogo, v_evento, v_pct, v_jogado, p_lote)
+  ON CONFLICT (id) DO NOTHING;
+  IF NOT FOUND THEN
+    SELECT * INTO v_lote FROM public.hub_lotes_pontos WHERE id = v_id;
+    RETURN jsonb_build_object('ok', true, 'repetido', true, 'aplicados', v_lote.aplicados, 'ignorados', v_lote.ignorados);
+  END IF;
+
+  -- O fecho da época espera por este lote (e este por ele): os pontos nunca caem numa época
+  -- que está a fechar neste momento.
+  PERFORM 1 FROM public.ranking_season_settings WHERE id = 1 FOR SHARE;
+
+  -- Quem não recebe, e porquê (cargo REAL: um ajudante continua a ser desbravador).
+  SELECT COALESCE(jsonb_agg(jsonb_build_object('id', x.id, 'nome', x.nome, 'motivo', x.motivo) ORDER BY x.lugar, x.id), '[]'::jsonb)
+    INTO v_ignorados
+    FROM (
+      SELECT (m->>'id')::uuid AS id,
+             left(NULLIF(btrim(COALESCE(m->>'nome', '')), ''), 80) AS nome,
+             (m->>'lugar')::int AS lugar,
+             CASE WHEN p.id IS NULL THEN 'A conta já não existe neste site.'
+                  WHEN p.role NOT IN ('desbravador', 'dirigente') THEN 'Já não é desbravador nem dirigente.'
+                  WHEN (m->>'xp')::int = 0 AND (m->>'gold')::int = 0 THEN 'Não tem pontos a receber.'
+             END AS motivo
+        FROM jsonb_array_elements(v_membros) AS m
+        LEFT JOIN public.profiles p ON p.id = (m->>'id')::uuid
+    ) x
+   WHERE x.motivo IS NOT NULL;
+
+  -- Sempre pela mesma ordem, para dois lotes ao mesmo tempo não se bloquearem um ao outro.
+  INSERT INTO public.points_log (target_user_id, awarded_by_user_id, amount_xp, amount_gold, description, created_at)
+  SELECT (m->>'id')::uuid, NULL, (m->>'xp')::int, (m->>'gold')::int,
+         public.app_local_points_description(
+           v_rotulo || ' nacional — ' || v_evento || ' (' || (m->>'lugar')::int || '.º lugar)', v_jogado),
+         public.app_local_points_date(v_jogado)
+    FROM jsonb_array_elements(v_membros) AS m
+   WHERE NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_ignorados) AS i WHERE (i->>'id')::uuid = (m->>'id')::uuid)
+   ORDER BY (m->>'id')::uuid;
+  GET DIAGNOSTICS v_aplicados = ROW_COUNT;
+
+  UPDATE public.hub_lotes_pontos SET aplicados = v_aplicados, ignorados = v_ignorados WHERE id = v_id;
+  RETURN jsonb_build_object('ok', true, 'repetido', false, 'aplicados', v_aplicados, 'ignorados', v_ignorados);
+
+EXCEPTION WHEN SQLSTATE 'HUB01' THEN
+  RETURN jsonb_build_object('ok', false, 'erro', SQLERRM);
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.hub_receber_pontos(text, jsonb) FROM PUBLIC;
+-- O hub chama-a com a chave publishable do clube; é o token que a protege.
+GRANT EXECUTE ON FUNCTION public.hub_receber_pontos(text, jsonb) TO anon, authenticated;
 
 -- ===========================================================================
 -- 2. AUTH: perfil criado no registo

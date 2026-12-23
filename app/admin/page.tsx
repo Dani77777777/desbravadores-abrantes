@@ -21,7 +21,7 @@ import { QuotasPanel, type QuotasData } from './components/quotas/QuotasPanel'
 import { SeasonsPanel } from './components/SeasonsPanel'
 import { RetrospectivePanel } from './components/RetrospectivePanel'
 import { VanaLocalPanel } from './components/VanaLocalPanel'
-import { HubPanel, type HubEstado, type HubLojaEstado } from './components/HubPanel'
+import { HubPanel, type HubEstado, type HubLojaEstado, type HubLotePontos } from './components/HubPanel'
 import { listDevices, type DeviceListItem } from '@/lib/app-local/server'
 import { listAssignableMembers, listRejectedBatches, listUnassigned } from '@/lib/app-local/results'
 import { processRankingSeasonReset } from '@/lib/ranking-seasons-server'
@@ -388,10 +388,18 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
   let hubEstado: HubEstado | null = null
   // Loja no hub (null = migração supabase-migration-hub-loja.sql por correr).
   let hubLoja: HubLojaEstado | null = null
+  // Pontos de jogos nacionais (null = migração supabase-migration-hub-jogos-nacionais.sql por correr).
+  let hubLotes: HubLotePontos[] | null = null
   if (activeTab === 'hub' && isRealCoordenador) {
-    const [{ data: hubData }, { data: lojaData }] = await Promise.all([supabase.rpc('hub_estado'), supabase.rpc('hub_loja_estado')])
+    const [{ data: hubData }, { data: lojaData }, { data: lotesData }] = await Promise.all([
+      supabase.rpc('hub_estado'),
+      supabase.rpc('hub_loja_estado'),
+      supabase.from('hub_lotes_pontos').select('id, jogo, evento, percentagem, jogado_em, recebido_em, aplicados, ignorados')
+        .order('recebido_em', { ascending: false }).limit(50),
+    ])
     hubEstado = (hubData as HubEstado | null) ?? null
     hubLoja = (lojaData as HubLojaEstado | null) ?? null
+    hubLotes = (lotesData as HubLotePontos[] | null) ?? null
   }
 
   // Disponibilidade dos jogos (aba "Jogos")
@@ -669,7 +677,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
         {activeTab === 'vana-local' && isRealCoordenador && <VanaLocalPanel devices={appLocalDevices} unassigned={appLocalUnassigned} rejected={appLocalRejected} members={appLocalMembers} />}
 
         {/* Audit tab */}
-        {activeTab === 'hub' && isRealCoordenador && <HubPanel estado={hubEstado} loja={hubLoja} />}
+        {activeTab === 'hub' && isRealCoordenador && <HubPanel estado={hubEstado} loja={hubLoja} lotes={hubLotes} />}
         {activeTab === 'audit' && isRealCoordenador && (
           <AuditPanel members={members || []} />
         )}
