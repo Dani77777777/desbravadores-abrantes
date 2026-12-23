@@ -1,10 +1,12 @@
 import Link from "next/link";
 import { displayFont } from "./fonts";
+import { natalAtual } from "@/components/natal/epoca";
 
 /** Rodapé partilhado pelas páginas públicas (landing e contactos). */
 export function SiteFooter() {
   return (
-    <footer className="bg-blue-950 py-12 text-blue-200/70">
+    // No Natal há mais espaço em baixo, para o interruptor não tapar o rodapé.
+    <footer className={`bg-blue-950 pt-12 text-blue-200/70 ${natalAtual() ? "pb-20" : "pb-12"}`}>
       <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-8 px-4 sm:px-6 md:flex-row lg:px-8">
         <div className="flex items-center gap-3">
           <img

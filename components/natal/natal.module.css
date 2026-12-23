@@ -1,0 +1,77 @@
+/* Ambiente de Natal. Nada disto apanha cliques, a não ser o interruptor. */
+
+/* Pendurada por baixo da barra do menu (h-16); sobe com a página ao fazer scroll. */
+.grinalda {
+  position: absolute;
+  top: 64px;
+  left: 0;
+  right: 0;
+  z-index: 40;
+  display: flex;
+  justify-content: center;
+  overflow: hidden;
+  pointer-events: none;
+  animation: descer .7s cubic-bezier(.2, .8, .2, 1) both;
+}
+.vao { flex: none; width: 130px; height: auto; }
+.brilho { opacity: .3; animation: cintilar 3.4s ease-in-out infinite; }
+.peca { transform-origin: 100px 26px; animation: baloicar 5s ease-in-out infinite; }
+
+.neve {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.interruptor {
+  position: fixed;
+  left: max(1rem, env(safe-area-inset-left));
+  bottom: max(1rem, env(safe-area-inset-bottom));
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  min-height: 44px;
+  padding: 0 .75rem;
+  border-radius: 999px;
+  background: #172554;
+  color: #fff;
+  font-size: .875rem;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, .22), 0 10px 25px -8px rgba(2, 6, 23, .6);
+}
+.interruptor:hover { background: #1e3a8a; }
+.interruptor:focus-visible { outline: 3px solid #facc15; outline-offset: 2px; }
+.interruptor svg { width: 18px; height: 18px; color: #94a3b8; }
+.interruptor[aria-checked='true'] svg { color: #facc15; }
+.interruptor[aria-checked='false'] { justify-content: center; width: 44px; padding: 0; }
+.calha { position: relative; width: 30px; height: 18px; border-radius: 999px; background: #16a34a; }
+.calha::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #fff;
+}
+
+@media (min-width: 768px) {
+  .vao { width: 170px; }
+}
+
+@keyframes descer { from { opacity: 0; transform: translateY(-40px); } to { opacity: 1; transform: none; } }
+@keyframes cintilar { 0%, 100% { opacity: .12; } 50% { opacity: .5; } }
+@keyframes baloicar { 0%, 100% { transform: rotate(-4deg); } 50% { transform: rotate(4deg); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .grinalda, .brilho, .peca { animation: none; }
+}
+@media print {
+  .grinalda, .neve, .interruptor { display: none; }
+}
