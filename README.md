@@ -429,6 +429,7 @@ Não há ferramenta de migrações: cada `supabase-*.sql` na raiz é corrido à 
 66. `-hub-nacional`
 67. `-hub-loja` (se voltares a correr a 57, corre esta outra vez)
 68. `-hub-jogos-nacionais` (precisa da 66 e da 46/47; testes em `supabase-teste-hub-jogos-nacionais.sql`)
+69. `-hub-perguntas` (precisa da 66 e da 31; testes em `supabase-teste-hub-perguntas.sql`)
 
 (`-x` = `supabase-migration-x.sql`.)
 </details>

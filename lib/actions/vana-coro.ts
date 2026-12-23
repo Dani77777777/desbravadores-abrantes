@@ -2,6 +2,7 @@
 
 import { revalidatePath } from 'next/cache'
 import { FORBIDDEN, requireCoordinator, type ServiceClient } from '@/lib/vana-coro/auth'
+import { LOANS, RESERVED_ERROR, isReservedError, loadLoans } from '@/lib/vana-coro/emprestimos'
 import {
   NORMAL_RHYTHM,
   TURBO_RHYTHM,
@@ -64,13 +65,15 @@ export async function getVanaCoroAdminData(): Promise<VanaCoroAdminData | null |
   if (!ctx) return null
   const { service } = ctx
 
-  const [settingsRes, questionsRes, statsRes] = await Promise.all([
+  const [settingsRes, questionsRes, statsRes, loans, boardRes] = await Promise.all([
     service.from(SETTINGS).select('invite_token, invite_rotated_at, cadence_days, open_days, turbo').eq('id', 1).maybeSingle(),
     service
       .from(QUESTIONS)
       .select('id, prompt, allow_guests, opens_at, closes_at, review_status, ready_at, used_at, created_at')
       .order('created_at', { ascending: true }),
     service.rpc('vanacoro_question_stats'),
+    loadLoans(service),
+    service.from('vanacoro_board_entries').select('question_id, label').order('rank'),
   ])
   if (settingsRes.error || questionsRes.error || !settingsRes.data) return 'missing'
 
@@ -83,11 +86,16 @@ export async function getVanaCoroAdminData(): Promise<VanaCoroAdminData | null |
     })
   }
 
+  const boards = new Map<string, string[]>()
+  for (const e of boardRes.data ?? []) boards.set(e.question_id, [...(boards.get(e.question_id) ?? []), e.label])
+
   return {
     settings: settingsRes.data as VanaCoroSettings,
     questions: ((questionsRes.data ?? []) as VanaCoroQuestion[]).map((q) => ({
       ...q,
       ...(stats.get(q.id) ?? { respondents: 0, answers: 0, guest_respondents: 0 }),
+      loan: loans ? (loans.get(q.id) ?? null) : undefined,
+      board: boards.get(q.id),
     })),
   }
 }
@@ -176,7 +184,30 @@ export async function deleteQuestion(id: string, confirmation?: string): Promise
     return { needsConfirmation: answers }
   }
   const { error } = await ctx.service.from(QUESTIONS).delete().eq('id', id)
-  if (error) return { error: 'Não foi possível apagar.' }
+  if (error) return { error: isReservedError(error) ? RESERVED_ERROR : 'Não foi possível apagar.' }
+  done()
+  return {}
+}
+
+/** Empresta (ou deixa de emprestar) uma pergunta pronta ao encontro nacional. */
+export async function setQuestionLoan(id: string, lend: boolean): Promise<ActionResult> {
+  const ctx = await requireCoordinator()
+  if (!ctx) return FORBIDDEN
+
+  if (lend) {
+    const question = await loadQuestion(ctx.service, id)
+    if (!question) return { error: 'Pergunta não encontrada.' }
+    if (questionStatus(question) !== 'ready') return { error: 'Só se emprestam perguntas prontas e por jogar.' }
+    const { error } = await ctx.service
+      .from(LOANS)
+      .upsert({ question_id: id, emprestada_por: ctx.user.id }, { onConflict: 'question_id', ignoreDuplicates: true })
+    if (error) return { error: 'Não foi possível emprestar.' }
+  } else {
+    const { error } = await ctx.service.from(LOANS).delete().eq('question_id', id).is('reservada_em', null)
+    if (error) return { error: 'Não foi possível guardar.' }
+    // Se ainda lá está, o hub reservou-a entretanto.
+    if ((await loadLoans(ctx.service))?.has(id)) return { error: RESERVED_ERROR }
+  }
   done()
   return {}
 }

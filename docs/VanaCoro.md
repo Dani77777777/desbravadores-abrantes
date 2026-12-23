@@ -452,6 +452,13 @@ Sem nenhuma estética de jogo.
 
 ---
 
+### 8.4 Emprestar ao encontro nacional
+
+Em `/admin/vana-coro`, cada pergunta pronta e por jogar pode ser emprestada ao encontro nacional. O hub reserva-a para um
+evento e depois dá-a como jogada. Tabela `hub_perguntas` e funções em `supabase-migration-hub-perguntas.sql`
+(`lib/vana-coro/emprestimos.ts` no código); regras em `docs/hub-nacional-ligar-clube.md`. Sem a migração, o botão não
+aparece e tudo funciona como antes. As reservadas não entram na lista do anfitrião nem contam no banco do clube.
+
 ## 9. Notificações push (Fase 4)
 - Quando uma pergunta abre, envia-se **1 push**: título "Pergunta da Semana", corpo = a pergunta, link `/perguntas`.
 - O envio atual é a Edge Function `supabase/functions/send-push`, chamada por trigger via `pg_net` quando há um comunicado.

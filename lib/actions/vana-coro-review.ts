@@ -2,6 +2,7 @@
 
 import { revalidatePath } from 'next/cache'
 import { FORBIDDEN, requireCoordinator, type ServiceClient } from '@/lib/vana-coro/auth'
+import { RESERVED_ERROR, isReservedError, loadLoans } from '@/lib/vana-coro/emprestimos'
 import { isAiEnabled } from '@/lib/vana-coro/ai'
 import { buildItems, clusterItems, type ClusteredGroup, type ClusterItem } from '@/lib/vana-coro/cluster'
 import { autoGroup, capitalize, isTypoOf, normalizeAnswer } from '@/utils/vana-coro/normalize'
@@ -90,7 +91,7 @@ export async function getQuestionReview(questionId: string): Promise<VanaCoroRev
   const groupsRes = await service.from(GROUPS).select('id').limit(1)
   if (groupsRes.error) return 'missing'
 
-  const [answers, groups, boardRes] = await Promise.all([
+  const [answers, groups, boardRes, loans] = await Promise.all([
     loadAnswers(service, questionId),
     loadGroups(service, questionId),
     service
@@ -98,6 +99,7 @@ export async function getQuestionReview(questionId: string): Promise<VanaCoroRev
       .select('rank, label, emoji, respondents, points')
       .eq('question_id', questionId)
       .order('rank'),
+    loadLoans(service),
   ])
 
   // Pseudónimos da página: contam-se pessoas sem mandar ao browser quem respondeu.
@@ -119,6 +121,7 @@ export async function getQuestionReview(questionId: string): Promise<VanaCoroRev
     groups,
     answers: reviewAnswers,
     board: (boardRes.data ?? []) as VanaCoroBoardEntryRow[],
+    loan: loans?.get(questionId) ?? null,
     aiEnabled: isAiEnabled(),
   }
 }
@@ -425,7 +428,7 @@ export async function markReady(questionId: string): Promise<ReviewResult> {
     p_question_id: questionId,
     p_entries: entries.map(({ rank, label, emoji, respondents, points }) => ({ rank, label, emoji, respondents, points })),
   })
-  if (error) return { error: 'Não foi possível congelar o quadro.' }
+  if (error) return { error: isReservedError(error) ? RESERVED_ERROR : 'Não foi possível congelar o quadro.' }
   done(questionId)
   return { message: 'Pronta! O quadro ficou congelado.' }
 }
@@ -435,6 +438,7 @@ export async function unfreezeBoard(questionId: string): Promise<ReviewResult> {
   if (!ctx) return FORBIDDEN
   const { error } = await ctx.service.rpc('vanacoro_unfreeze_board', { p_question_id: questionId })
   if (error) {
+    if (isReservedError(error)) return { error: RESERVED_ERROR }
     return { error: error.message.includes('already_played') ? 'Esta pergunta já foi jogada.' : 'Não foi possível descongelar.' }
   }
   done(questionId)

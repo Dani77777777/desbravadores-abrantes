@@ -18,6 +18,7 @@ import {
   QrCode,
   RefreshCw,
   RotateCcw,
+  Share2,
   Square,
   Trash2,
   Undo2,
@@ -33,13 +34,14 @@ import {
   reopenLowTurnoutQuestions,
   rotateInviteToken,
   scheduleQueueAction,
+  setQuestionLoan,
   setTurbo,
   unscheduleQuestion,
   updateQuestion,
   type ActionResult,
 } from '@/lib/actions/vana-coro'
 import { REOPEN_BATCH_SIZE, questionStatus, type QuestionStatus } from '@/utils/vana-coro/schedule'
-import { MIN_RESPONDENTS, QUESTIONS_PER_GAME, QUESTION_STATUS_LABELS } from '@/utils/vana-coro-labels'
+import { MIN_RESPONDENTS, QUESTIONS_PER_GAME, QUESTION_STATUS_LABELS, loanLabel } from '@/utils/vana-coro-labels'
 import type { VanaCoroQuestionWithStats, VanaCoroSettings } from '@/types/vana-coro'
 
 interface Props {
@@ -97,7 +99,9 @@ export function QuestionQueueAdmin({ settings, questions, inviteUrl }: Props) {
   }, [questions])
 
   const queuedCount = rows.filter((q) => q.status === 'queued').length
-  const readyCount = rows.filter((q) => q.status === 'ready').length
+  // As reservadas para o encontro nacional já não contam para os jogos do clube.
+  const readyCount = rows.filter((q) => q.status === 'ready' && !q.loan?.reserved).length
+  const reservedCount = rows.filter((q) => q.loan?.reserved).length
   const candidates = rows.filter((q) => q.status === 'review' && q.respondents >= MIN_RESPONDENTS).length
   // Quando já não há perguntas por fazer: reabrir as que ficaram abaixo do mínimo.
   const nothingPending = !rows.some((q) => q.status === 'queued' || q.status === 'scheduled' || q.status === 'open')
@@ -111,6 +115,7 @@ export function QuestionQueueAdmin({ settings, questions, inviteUrl }: Props) {
           <h2 className="text-lg font-semibold text-gray-800">Banco de perguntas</h2>
           <p className="text-sm text-slate-500">
             Tens <strong className="text-gray-900">{readyCount}</strong> pergunta{readyCount === 1 ? '' : 's'} pronta{readyCount === 1 ? '' : 's'} · um jogo precisa de ~8–9
+            {reservedCount > 0 && ` · ${reservedCount} reservada${reservedCount === 1 ? '' : 's'} para o encontro nacional`}
           </p>
         </div>
         <div className="mt-3 h-2.5 overflow-hidden rounded-full bg-stone-100">
@@ -307,10 +312,27 @@ function QuestionRow({
     })
   }
 
+  function toggleLoan() {
+    if (q.loan) {
+      run(`${q.id}:loan`, () => setQuestionLoan(q.id, false), 'Já não está emprestada')
+      return
+    }
+    const answers = (q.board ?? []).map((label) => `• ${label}`).join('\n')
+    const ok = window.confirm(
+      `Emprestar ao encontro nacional? Vão a pergunta e estas respostas do quadro:\n\n${answers}\n\nConfirma que nenhuma traz o nome de alguém. Se for escolhida para um encontro, já não a podem jogar no clube.`,
+    )
+    if (ok) run(`${q.id}:loan`, () => setQuestionLoan(q.id, true), 'Pergunta emprestada')
+  }
+
   return (
     <div className="rounded-xl border bg-white p-4">
       <div className="flex flex-wrap items-center gap-2">
         <span className={`rounded-full px-2 py-1 text-[10px] font-bold uppercase ${status.cls}`}>{status.label}</span>
+        {q.loan && (q.status === 'ready' || q.loan.played) && (
+          <span className={`inline-flex items-center gap-1 rounded-full px-2 py-1 text-[10px] font-bold uppercase ${loanLabel(q.loan).cls}`}>
+            <Share2 className="h-3 w-3" /> {loanLabel(q.loan).label}
+          </span>
+        )}
         {!q.allow_guests && (
           <span className="inline-flex items-center gap-1 rounded-full bg-stone-100 px-2 py-1 text-[10px] font-bold uppercase text-stone-600">
             <Lock className="h-3 w-3" /> Só membros
@@ -403,6 +425,14 @@ function QuestionRow({
                   run(`${q.id}:open`, () => openQuestionNow(q.id), 'Pergunta aberta')
                 }
               }}
+            />
+          )}
+          {q.status === 'ready' && q.loan !== undefined && !q.loan?.reserved && (
+            <RowButton
+              icon={Share2}
+              label={q.loan ? 'Deixar de emprestar' : 'Emprestar ao encontro nacional'}
+              disabled={busy}
+              onClick={toggleLoan}
             />
           )}
           {q.status === 'scheduled' && (

@@ -20,6 +20,7 @@ import {
   type Team,
 } from '@/utils/vana-coro/scoring'
 import { MIN_BOARD_GROUPS } from '@/utils/vana-coro/board'
+import { isReservedError, reservedQuestionIds } from '@/lib/vana-coro/emprestimos'
 import { checkinGuestEntryId } from '@/utils/checkin'
 import type { TeamsScreenState } from '@/utils/teams'
 import type {
@@ -102,13 +103,12 @@ export async function createCoroSession(isTest: boolean): Promise<{ id?: string;
   if (unavailable) return { error: unavailable }
 
   // Por omissão: as perguntas prontas mais antigas que ainda não foram jogadas.
-  const { data: ready } = await ctx.service
-    .from(QUESTIONS)
-    .select('id')
-    .eq('review_status', 'ready')
-    .is('used_at', null)
-    .order('ready_at', { ascending: true })
-    .limit(DEFAULT_ROUNDS)
+  // As reservadas para um encontro nacional ficam de fora.
+  const [{ data: ready }, reserved] = await Promise.all([
+    ctx.service.from(QUESTIONS).select('id').eq('review_status', 'ready').is('used_at', null).order('ready_at', { ascending: true }),
+    reservedQuestionIds(ctx.service),
+  ])
+  const questionIds = (ready ?? []).map((q) => q.id as string).filter((id) => !reserved.has(id)).slice(0, DEFAULT_ROUNDS)
 
   for (let attempt = 0; attempt < 8; attempt++) {
     const { data, error } = await ctx.service
@@ -117,7 +117,7 @@ export async function createCoroSession(isTest: boolean): Promise<{ id?: string;
         code: generateCode(),
         host_id: ctx.userId,
         is_test_session: isTest,
-        question_ids: (ready ?? []).map((q) => q.id),
+        question_ids: questionIds,
       })
       .select('id')
       .single()
@@ -130,16 +130,19 @@ export async function createCoroSession(isTest: boolean): Promise<{ id?: string;
   return { error: 'Não foi possível arranjar um código livre. Tenta outra vez.' }
 }
 
-/** Perguntas prontas para o anfitrião escolher (as já jogadas vêm marcadas). */
+/** Perguntas prontas para o anfitrião escolher (as já jogadas vêm marcadas; as reservadas não vêm). */
 export async function listReadyQuestions(): Promise<VanaCoroReadyQuestion[]> {
   const ctx = await requireHostRole()
   if (!ctx) return []
-  const { data } = await ctx.service
-    .from(QUESTIONS)
-    .select('id, prompt, ready_at, used_at, vanacoro_board_entries(count)')
-    .eq('review_status', 'ready')
-    .order('ready_at', { ascending: true })
-  return (data ?? []).map((q) => ({
+  const [{ data }, reserved] = await Promise.all([
+    ctx.service
+      .from(QUESTIONS)
+      .select('id, prompt, ready_at, used_at, vanacoro_board_entries(count)')
+      .eq('review_status', 'ready')
+      .order('ready_at', { ascending: true }),
+    reservedQuestionIds(ctx.service),
+  ])
+  return (data ?? []).filter((q) => !reserved.has(q.id)).map((q) => ({
     id: q.id,
     prompt: q.prompt,
     ready_at: q.ready_at,
@@ -515,7 +518,13 @@ export async function startCoroGame(sessionId: string): Promise<GameResult> {
       multiplier: roundMultiplier(i + 1, ids.length),
     })),
   )
-  if (roundsError) return { error: 'Não foi possível preparar as rondas.' }
+  if (roundsError) {
+    return {
+      error: isReservedError(roundsError)
+        ? 'Há perguntas escolhidas que ficaram reservadas para o encontro nacional. Atualiza a página e escolhe outras.'
+        : 'Não foi possível preparar as rondas.',
+    }
+  }
 
   await ensureCaptains(service, sessionId)
   const { error } = await service

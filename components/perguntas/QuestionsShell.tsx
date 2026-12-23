@@ -17,7 +17,7 @@ export function QuestionsShell({ children }: { children: ReactNode }) {
       </div>
       {children}
       <p className="mt-8 text-center text-xs text-stone-400">
-        As respostas são anónimas e podem ser mostradas, sem nomes, em atividades do JA.
+        As respostas são anónimas e podem ser mostradas, sem nomes, em atividades do JA e em encontros de Desbravadores.
       </p>
     </main>
   )

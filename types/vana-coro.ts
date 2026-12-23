@@ -28,6 +28,18 @@ export interface VanaCoroQuestionWithStats extends VanaCoroQuestion {
   respondents: number
   answers: number
   guest_respondents: number
+  /** Empréstimo ao encontro nacional: null = não emprestada; undefined = migração por correr. */
+  loan?: VanaCoroLoan | null
+  /** As respostas do quadro congelado, por ordem (só nas prontas). */
+  board?: string[]
+}
+
+/** Pergunta emprestada ao encontro nacional (hub_perguntas). */
+export interface VanaCoroLoan {
+  reserved: boolean
+  played: boolean
+  /** O evento para que está reservada ou em que foi jogada. */
+  event: string | null
 }
 
 export type VanaCoroGroupSource = 'auto' | 'ai' | 'manual'
@@ -67,6 +79,7 @@ export interface VanaCoroReviewData {
   answers: VanaCoroReviewAnswer[]
   /** Quadro congelado (só quando a pergunta está pronta). */
   board: VanaCoroBoardEntryRow[]
+  loan: VanaCoroLoan | null
   /** Há chave de IA configurada no servidor? */
   aiEnabled: boolean
 }

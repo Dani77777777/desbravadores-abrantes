@@ -43,7 +43,7 @@ import {
 } from '@/lib/actions/vana-coro-review'
 import { checkBoard } from '@/utils/vana-coro/board'
 import { questionStatus } from '@/utils/vana-coro/schedule'
-import { GROUP_SOURCE_LABELS, QUESTION_STATUS_LABELS } from '@/utils/vana-coro-labels'
+import { GROUP_SOURCE_LABELS, QUESTION_STATUS_LABELS, loanLabel } from '@/utils/vana-coro-labels'
 import type { VanaCoroGroup, VanaCoroReviewAnswer, VanaCoroReviewData } from '@/types/vana-coro'
 
 type Run = (key: string, action: () => Promise<ReviewResult>, success?: string) => void
@@ -54,7 +54,7 @@ interface GroupRow extends VanaCoroGroup {
 }
 
 export function QuestionReview({ data }: { data: VanaCoroReviewData }) {
-  const { question, groups, answers, board, aiEnabled } = data
+  const { question, groups, answers, board, loan, aiEnabled } = data
   const [pending, startTransition] = useTransition()
   const [busy, setBusy] = useState<string | null>(null)
   const [selected, setSelected] = useState<string[]>([])
@@ -140,6 +140,7 @@ export function QuestionReview({ data }: { data: VanaCoroReviewData }) {
       <section className="rounded-2xl border bg-white p-5">
         <div className="flex flex-wrap items-center gap-2">
           <span className={`rounded-full px-2 py-1 text-[10px] font-bold uppercase ${statusLabel.cls}`}>{statusLabel.label}</span>
+          {loan && (isReady || loan.played) && <span className={`rounded-full px-2 py-1 text-[10px] font-bold uppercase ${loanLabel(loan).cls}`}>{loanLabel(loan).label}</span>}
           <span className="text-sm text-slate-500">
             {respondents} pessoa{respondents === 1 ? '' : 's'} · {answers.length} resposta{answers.length === 1 ? '' : 's'}
             {freshCount > 0 && ` · ${freshCount} sem grupo`}
@@ -268,12 +269,14 @@ export function QuestionReview({ data }: { data: VanaCoroReviewData }) {
               </ul>
             )}
 
-            {isReady ? (
+            {isReady && loan?.reserved ? (
+              <p className="mt-4 text-xs text-slate-500">Reservada para o encontro nacional: o quadro já não se pode mudar.</p>
+            ) : isReady ? (
               <button
                 type="button"
                 disabled={pending}
                 onClick={() => {
-                  if (window.confirm('Descongelar? A pergunta deixa de estar pronta até a marcares outra vez.')) {
+                  if (window.confirm(`Descongelar? A pergunta deixa de estar pronta até a marcares outra vez.${loan ? ' Também deixa de estar emprestada ao encontro nacional.' : ''}`)) {
                     run('unfreeze', () => unfreezeBoard(question.id), 'Quadro descongelado')
                   }
                 }}

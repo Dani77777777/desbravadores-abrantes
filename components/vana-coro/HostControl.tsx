@@ -150,7 +150,7 @@ function LobbyPanel({
 }) {
   const [teamA, setTeamA] = useState(session.team_a_name)
   const [teamB, setTeamB] = useState(session.team_b_name)
-  const [selected, setSelected] = useState<string[]>(session.question_ids)
+  const [selected, setSelected] = useState<string[]>(() => session.question_ids.filter((id) => readyQuestions.some((q) => q.id === id)))
   const dirty = teamA !== session.team_a_name || teamB !== session.team_b_name || selected.join() !== session.question_ids.join()
 
   const save = () => updateLobby(session.id, { teamAName: teamA, teamBName: teamB, questionIds: selected })

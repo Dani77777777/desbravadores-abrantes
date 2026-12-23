@@ -15,6 +15,12 @@ O token e a ligação ficam os mesmos. Enquanto a migração não correr, nada s
 Com o código do site atualizado, os jogos recebidos aparecem em Gestão → Hub Nacional e a Auditoria mostra «Hub Nacional»
 como autor; sem ele, os pontos entram na mesma e a Auditoria mostra «Sistema».
 
+## Clube que já está ligado ao hub: emprestar perguntas ao encontro nacional
+
+1. **SQL Editor** → corre `supabase-migration-hub-perguntas.sql` (idempotente; precisa do VanaCoro). Não tem fuso para trocar.
+2. Opcional: corre `supabase-teste-hub-perguntas.sql`. Faz os testes todos e desfaz tudo no fim.
+3. Com o código atualizado, em Gestão → VanaCoro cada pergunta pronta passa a ter «Emprestar ao encontro nacional».
+
 ## 1. Supabase do clube
 
 1. **SQL Editor** → corre `supabase-migration-hub-nacional.sql` (idempotente).
@@ -56,6 +62,15 @@ Depois de o super-admin aprovar o pedido de adesão, o guia do clube pede:
 - As campanhas e os multiplicadores do clube não se aplicam. O mesmo jogo nunca entra duas vezes.
 - Contam na época em que o jogo foi jogado; se essa época já fechou, contam na atual e a descrição diz a data do jogo.
 - Um engano corrige-se na Auditoria do clube: depois de entregues, o hub já não os altera.
+
+## Perguntas emprestadas ao encontro nacional
+
+- Por omissão não se empresta nada: a coordenação escolhe uma a uma. As de teste («[Teste] …») nunca saem.
+- Só sai o quadro final (pergunta, número de pessoas, respostas do quadro e pontos), nunca as respostas de cada um.
+- `hub_perguntas_prontas(token)`, `hub_reservar_perguntas(token, ids, evento, nome)`,
+  `hub_libertar_perguntas(token, ids, evento)` e `hub_perguntas_jogadas(token, ids, evento)`. Todas se podem repetir.
+- Reservada, uma pergunta não se joga no clube, não se descongela nem se apaga (a base de dados recusa). Se o encontro
+  não a usar, o hub liberta-a; se a usar, fica «Jogada» também no clube.
 
 ## Scopes e privacidade
 
