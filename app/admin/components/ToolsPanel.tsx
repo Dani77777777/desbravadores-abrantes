@@ -1,5 +1,5 @@
 import Link from 'next/link'
-import { ChevronRight, MonitorPlay, Presentation, Shuffle, Tent, Timer, UsersRound, Wrench } from 'lucide-react'
+import { ChevronRight, MonitorPlay, PartyPopper, Presentation, Shuffle, Tent, Timer, UsersRound, Wrench } from 'lucide-react'
 import { Card, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 
 const TOOLS = [
@@ -53,9 +53,20 @@ const TOOLS = [
     href: '/admin/ferramentas/tendas',
     projectorHref: null,
   },
+  {
+    id: 'festividades',
+    title: 'Imagens festivas',
+    description:
+      'A imagem do clube a desejar um feliz Natal ou um feliz Ano Novo, com as fotos de perfil à volta do logo. Em quadrado para o grupo e em vertical para os estados.',
+    icon: PartyPopper,
+    color: 'from-red-500 to-rose-700',
+    href: '/admin/ferramentas/festividades',
+    projectorHref: null,
+    coordOnly: true,
+  },
 ]
 
-export function ToolsPanel() {
+export function ToolsPanel({ isCoordenador }: { isCoordenador: boolean }) {
   return (
     <div className="space-y-6">
       <Card>
@@ -68,7 +79,7 @@ export function ToolsPanel() {
       </Card>
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        {TOOLS.map((tool) => (
+        {TOOLS.filter((tool) => !tool.coordOnly || isCoordenador).map((tool) => (
           <div key={tool.id} className="flex flex-col overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm">
             <Link href={tool.href} className="group flex items-center gap-4 p-5 transition-colors hover:bg-gray-50">
               <div className={`flex h-16 w-16 flex-shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br ${tool.color}`}>

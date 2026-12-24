@@ -2,10 +2,11 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { Cake, Copy, Download, Loader2, Share2 } from 'lucide-react'
-import { toast } from 'sonner'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
+import { slug, toSmallDataUrl } from '@/components/share/imagem'
+import { useShareImage } from '@/components/share/useShareImage'
 import { ageAtNextBirthday, isBirthdayToday } from '@/utils/birth-date'
 import { shortDisplayName } from '@/utils/display-name'
 import { BIRTHDAY_SIZES, BirthdayCard, type BirthdayFormat } from './BirthdayCard'
@@ -32,29 +33,6 @@ const defaultMessage = (firstName: string, isToday: boolean) =>
     'Maranata! ⛺',
   ].join('\n')
 
-/**
- * Descarrega a imagem e devolve-a encolhida em data URL. Assim a captura não
- * depende da rede nem do CORS, e o Safari não a deixa em branco por ser pesada.
- */
-async function toSmallDataUrl(url: string, max: number, type: 'image/png' | 'image/jpeg'): Promise<string> {
-  const res = await fetch(url, { mode: 'cors' })
-  if (!res.ok) throw new Error('A imagem não carregou')
-  const objectUrl = URL.createObjectURL(await res.blob())
-  try {
-    const img = new Image()
-    img.src = objectUrl
-    await img.decode()
-    const ratio = Math.min(1, max / Math.min(img.naturalWidth, img.naturalHeight))
-    const canvas = document.createElement('canvas')
-    canvas.width = Math.round(img.naturalWidth * ratio)
-    canvas.height = Math.round(img.naturalHeight * ratio)
-    canvas.getContext('2d')!.drawImage(img, 0, 0, canvas.width, canvas.height)
-    return canvas.toDataURL(type, 0.92)
-  } finally {
-    URL.revokeObjectURL(objectUrl)
-  }
-}
-
 /** Parabéns em imagem para o WhatsApp e redes sociais. `member` a null = fechado. */
 export function BirthdayShareDialog({ member, onClose }: { member: BirthdayMember | null; onClose: () => void }) {
   return (
@@ -77,13 +55,6 @@ function ShareBody({ member }: { member: BirthdayMember }) {
   const [showAge, setShowAge] = useState(false)
   const [message, setMessage] = useState(() => defaultMessage(name.split(' ')[0], isToday))
   const [assets, setAssets] = useState<{ photo: string; logo: string; photoFailed: boolean } | null>(null)
-  const [images, setImages] = useState<Record<string, { dataUrl: string; file: File }>>({})
-  const [failedKey, setFailedKey] = useState<string | null>(null)
-
-  // Uma imagem por combinação; trocar e voltar atrás não gera outra vez.
-  const key = `${format}:${showAge}`
-  const image = images[key]
-  const failed = failedKey === key
 
   useEffect(() => {
     let cancelled = false
@@ -101,74 +72,14 @@ function ShareBody({ member }: { member: BirthdayMember }) {
     return () => { cancelled = true }
   }, [member.avatar_url])
 
-  // A imagem fica pronta antes do toque em «Partilhar»: o iPhone só abre a partilha
-  // se for chamada logo a seguir ao toque.
-  useEffect(() => {
-    if (!assets || image || failed) return
-    let cancelled = false
-    const generate = async () => {
-      try {
-        const { toPng } = await import('html-to-image')
-        await document.fonts?.ready
-        const node = cardRef.current
-        if (!node || cancelled) return
-        await Promise.allSettled(Array.from(node.querySelectorAll('img')).map((img) => img.decode()))
-        const options = { pixelRatio: 1, width: BIRTHDAY_SIZES[format].w, height: BIRTHDAY_SIZES[format].h }
-        // No Safari a primeira captura pode sair sem a foto; a segunda já a leva.
-        if (/^((?!chrome|android|crios).)*safari/i.test(navigator.userAgent) || /iPad|iPhone/.test(navigator.userAgent)) {
-          await toPng(node, options)
-        }
-        const dataUrl = await toPng(node, options)
-        const blob = await (await fetch(dataUrl)).blob()
-        if (cancelled) return
-        const slug = name.toLowerCase().normalize('NFD').replace(/\p{Diacritic}/gu, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
-        const file = new File([blob], `parabens-${slug}${format === 'story' ? '-vertical' : ''}.png`, { type: 'image/png' })
-        setImages((prev) => ({ ...prev, [key]: { dataUrl, file } }))
-      } catch (err) {
-        console.error('[BirthdayShareDialog]', err)
-        if (!cancelled) setFailedKey(key)
-      }
-    }
-    generate()
-    return () => { cancelled = true }
-  }, [assets, image, failed, key, format, name])
-
-  const download = () => {
-    if (!image) return
-    const a = document.createElement('a')
-    a.href = image.dataUrl
-    a.download = image.file.name
-    a.click()
-  }
-
-  const share = async () => {
-    if (!image) return
-    if (navigator.canShare?.({ files: [image.file] })) {
-      try {
-        await navigator.share({ files: [image.file], text: message })
-        return
-      } catch (err) {
-        if ((err as Error)?.name === 'AbortError') return
-      }
-    }
-    // Sem partilha de ficheiros (alguns computadores): descarrega e copia a mensagem.
-    download()
-    try {
-      await navigator.clipboard.writeText(message)
-      toast.success('Imagem descarregada e mensagem copiada. Agora é só enviar no grupo.')
-    } catch {
-      toast.success('Imagem descarregada. Agora é só enviar no grupo.')
-    }
-  }
-
-  const copyMessage = async () => {
-    try {
-      await navigator.clipboard.writeText(message)
-      toast.success('Mensagem copiada.')
-    } catch {
-      toast.error('Não foi possível copiar a mensagem.')
-    }
-  }
+  const { image, failed, retry, download, share, copyMessage } = useShareImage({
+    cardRef,
+    imageKey: `${format}:${showAge}`,
+    ready: !!assets,
+    width: BIRTHDAY_SIZES[format].w,
+    height: BIRTHDAY_SIZES[format].h,
+    fileName: `parabens-${slug(name)}${format === 'story' ? '-vertical' : ''}.png`,
+  })
 
   return (
     <>
@@ -201,7 +112,7 @@ function ShareBody({ member }: { member: BirthdayMember }) {
         ) : failed ? (
           <div className="text-center text-sm text-stone-600">
             <p>Não foi possível criar a imagem.</p>
-            <button type="button" onClick={() => setFailedKey(null)} className="mt-2 cursor-pointer font-bold text-blue-800 underline">
+            <button type="button" onClick={retry} className="mt-2 cursor-pointer font-bold text-blue-800 underline">
               Tentar outra vez
             </button>
           </div>
@@ -228,7 +139,7 @@ function ShareBody({ member }: { member: BirthdayMember }) {
       <div className="space-y-1.5">
         <div className="flex items-center justify-between">
           <label htmlFor="birthday-message" className="text-sm font-semibold text-stone-700">Mensagem</label>
-          <button type="button" onClick={copyMessage} className="flex cursor-pointer items-center gap-1 text-xs font-bold text-blue-800 hover:underline">
+          <button type="button" onClick={() => copyMessage(message)} className="flex cursor-pointer items-center gap-1 text-xs font-bold text-blue-800 hover:underline">
             <Copy className="h-3.5 w-3.5" /> Copiar
           </button>
         </div>
@@ -247,7 +158,7 @@ function ShareBody({ member }: { member: BirthdayMember }) {
         </button>
         <button
           type="button"
-          onClick={share}
+          onClick={() => share(message)}
           disabled={!image}
           className="flex cursor-pointer items-center justify-center gap-2 rounded-xl bg-blue-950 py-3 text-sm font-bold text-white transition-colors hover:bg-blue-900 disabled:cursor-not-allowed disabled:opacity-60"
         >

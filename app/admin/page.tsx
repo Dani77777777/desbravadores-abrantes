@@ -669,7 +669,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
         )}
 
         {/* Tools tab */}
-        {activeTab === 'tools' && <ToolsPanel />}
+        {activeTab === 'tools' && <ToolsPanel isCoordenador={isCoordenador} />}
 
         {/* Épocas do ranking e retrospetiva (só coordenação real) */}
         {activeTab === 'epocas' && isRealCoordenador && <SeasonsPanel />}

@@ -14,6 +14,7 @@ import { hasImplausibleBirthDate } from '@/utils/birth-date'
 import { displayFont } from '@/components/landing/fonts'
 import { SiteFooter } from '@/components/landing/SiteFooter'
 import { WeeklyQuestionCard } from '@/components/perguntas/WeeklyQuestionCard'
+import { FestividadeCard } from '@/components/festividades/FestividadeCard'
 import { latestOpenQuestionFor } from '@/lib/perguntas/data'
 import { QuotaCard } from '@/components/dashboard/QuotaCard'
 import { processQuotaSync } from '@/lib/quotas-server'
@@ -370,6 +371,8 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
           {weeklyQuestion && (
             <WeeklyQuestionCard question={weeklyQuestion.question} othersToAnswer={weeklyQuestion.othersToAnswer} displayClass={D} />
           )}
+
+          <FestividadeCard membro={{ nome: profile.full_name, avatarUrl: profile.avatar_url }} displayClass={D} />
 
           <div className="grid grid-cols-1 gap-8 lg:grid-cols-2">
             {/* Avisos */}
