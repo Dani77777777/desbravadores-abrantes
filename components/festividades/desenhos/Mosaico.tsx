@@ -1,5 +1,5 @@
-import { Bloco, DISPLAY, TAM, Texto, type DesenhoProps, type Pessoa } from './pecas'
-import { arrumar } from './arrumar'
+import { Bloco, DISPLAY, FotoCorda, TAM, Texto, type DesenhoProps, type Pessoa } from './pecas'
+import { arrumar, arrumarComDestaque } from './arrumar'
 
 /** Fotos de perfil à volta do logo e do título. Sem nomes nem idades. */
 export function Mosaico({
@@ -31,13 +31,27 @@ export function Mosaico({
     H = fim - y0
   const pw = v ? 640 : 520,
     ph = v ? 560 : 345
-  const r = arrumar(pessoas.length, W, H, pw, ph, v ? 330 : 240)
+  const max = v ? 330 : 240,
+    chefes = pessoas.filter((q) => q.destaque === 'coordenacao'),
+    dirigentes = pessoas.filter((q) => q.destaque === 'dirigente'),
+    membros = pessoas.filter((q) => !q.destaque),
+    ordem = [...chefes, ...dirigentes, ...membros]
+  const simples = membros.length === ordem.length ? arrumar(ordem.length, W, H, pw, ph, max) : null
+  const r = simples
+    ? { py: simples.py, pos: simples.pos.map((q) => ({ ...q, d: simples.d })) }
+    : arrumarComDestaque(chefes.length, dirigentes.length, membros.length, W, H, pw, ph, max)
   if (!r) return null
   return (
     <>
-      {pessoas.map((q, i) => {
-        const { x, y } = r.pos[i],
-          b = Math.max(4, r.d * 0.04)
+      {ordem.map((q, i) => {
+        const { x, y, d } = r.pos[i],
+          b = Math.max(4, d * (q.destaque ? 0.065 : 0.04))
+        if (q.destaque === 'coordenacao')
+          return (
+            <div key={q.id} style={{ position: 'absolute', left: mx + x, top: y0 + y, borderRadius: 999, boxShadow: '0 6px 18px rgba(5,10,35,0.45)' }}>
+              <FotoCorda src={q.src} iniciais={q.iniciais} d={d} />
+            </div>
+          )
         return (
           <div
             key={q.id}
@@ -45,11 +59,11 @@ export function Mosaico({
               position: 'absolute',
               left: mx + x,
               top: y0 + y,
-              width: r.d,
-              height: r.d,
+              width: d,
+              height: d,
               boxSizing: 'border-box',
               borderRadius: 999,
-              border: `${b}px solid ${aros[i % aros.length]}`,
+              border: `${b}px solid ${q.destaque ? '#f6b71a' : aros[i % aros.length]}`,
               background: '#172554',
               overflow: 'hidden',
               display: 'flex',
@@ -62,7 +76,7 @@ export function Mosaico({
               /* eslint-disable-next-line @next/next/no-img-element */
               <img src={q.src} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
             ) : (
-              <span style={{ fontFamily: DISPLAY, fontWeight: 800, fontSize: r.d * 0.38, color: '#f6ca16' }}>{q.iniciais}</span>
+              <span style={{ fontFamily: DISPLAY, fontWeight: 800, fontSize: d * 0.38, color: '#f6ca16' }}>{q.iniciais}</span>
             )}
           </div>
         )

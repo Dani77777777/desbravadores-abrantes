@@ -9,10 +9,17 @@ import { blobToSmallDataUrl, toSmallDataUrl } from '@/components/share/imagem'
 import { getMyClubFamily } from '@/lib/actions/club-families'
 import { shortDisplayName } from '@/utils/display-name'
 import { nomeDaFamilia, saudacao, type Festividade } from './epoca'
+import type { Foto } from './desenhos'
 import { Gerador, Opcoes, ROTULO } from './Gerador'
+import { iniciais } from './iniciais'
 
 type Assina = 'eu' | 'familia' | 'outro'
-type FotoEscolhida = 'sem' | 'perfil' | 'aparelho'
+type FotoEscolhida = 'sem' | 'perfil' | 'familia' | 'aparelho'
+
+interface FamiliaFestiva {
+  nome: string
+  pessoas: { id: string; name: string; avatarUrl: string | null }[]
+}
 
 export interface MembroFestivo {
   nome: string | null
@@ -23,7 +30,9 @@ export interface MembroFestivo {
 export default function GeradorMembro({ festividade, ano, membro, onClose }: { festividade: Festividade; ano: number; membro: MembroFestivo; onClose: () => void }) {
   const [assina, setAssina] = useState<Assina>('eu')
   const [outro, setOutro] = useState('')
-  const [familia, setFamilia] = useState<string | null>(null)
+  const [familia, setFamilia] = useState<FamiliaFestiva | null>(null)
+  // Data URL da foto de cada familiar; '' = falhou (ficam as iniciais).
+  const [fotosFamilia, setFotosFamilia] = useState<Record<string, string>>({})
   const [escolha, setEscolha] = useState<FotoEscolhida>('sem')
   const [perfil, setPerfil] = useState<string | null>(null) // null = ainda não carregou; '' = falhou
   const [aparelho, setAparelho] = useState<{ src: string; id: number; eixo: 'x' | 'y' | null } | null>(null)
@@ -33,7 +42,7 @@ export default function GeradorMembro({ festividade, ano, membro, onClose }: { f
   useEffect(() => {
     let cancelado = false
     getMyClubFamily()
-      .then(({ family }) => { if (!cancelado && family) setFamilia(nomeDaFamilia(family.name)) })
+      .then(({ family }) => { if (!cancelado && family) setFamilia({ nome: nomeDaFamilia(family.name), pessoas: family.members }) })
       .catch(() => {}) // sem rede: fica só sem a opção da família
     return () => { cancelado = true }
   }, [])
@@ -43,6 +52,23 @@ export default function GeradorMembro({ festividade, ano, membro, onClose }: { f
     if (perfil || !membro.avatarUrl) return
     setPerfil(null)
     setPerfil(await toSmallDataUrl(membro.avatarUrl, 900, 'image/jpeg').catch(() => ''))
+  }
+
+  const carregarFamilia = (pessoas: FamiliaFestiva['pessoas']) => {
+    for (const { id, avatarUrl } of pessoas) {
+      if (!avatarUrl || fotosFamilia[id]) continue
+      toSmallDataUrl(avatarUrl, 500, 'image/jpeg')
+        .catch(() => '')
+        .then((foto) => setFotosFamilia((prev) => (prev[id] ? prev : { ...prev, [id]: foto })))
+    }
+  }
+
+  const usarFamilia = () => {
+    if (!familia) return
+    setEscolha('familia')
+    // Com todos na imagem, o normal é assinar a família. Quem quiser muda.
+    if (assina === 'eu') setAssina('familia')
+    carregarFamilia(familia.pessoas)
   }
 
   // A foto fica no aparelho: serve só para desenhar a imagem e não é enviada para lado nenhum.
@@ -63,9 +89,24 @@ export default function GeradorMembro({ festividade, ano, membro, onClose }: { f
   }
 
   const eu = shortDisplayName(membro.nome, 'Desbravador')
-  const assinatura = assina === 'familia' && familia ? familia : assina === 'outro' ? outro.trim() : eu
+  const assinatura = assina === 'familia' && familia ? familia.nome : assina === 'outro' ? outro.trim() : eu
   const src = escolha === 'perfil' ? perfil : escolha === 'aparelho' ? aparelho?.src : ''
   const posicao = escolha === 'aparelho' && aparelho?.eixo ? (aparelho.eixo === 'x' ? `${centro}% 50%` : `50% ${centro}%`) : undefined
+
+  const comFamilia = escolha === 'familia' && familia !== null
+  const foto: Foto = comFamilia
+    ? { tipo: 'mosaico', pessoas: familia.pessoas.map((p) => ({ id: p.id, src: fotosFamilia[p.id] || undefined, iniciais: iniciais(p.name) })) }
+    : src
+      ? { tipo: 'perfil', src, posicao }
+      : null
+  const falhadas = comFamilia ? familia.pessoas.filter((p) => fotosFamilia[p.id] === '') : []
+  const fotoId =
+    escolha === 'aparelho'
+      ? `aparelho:${aparelho?.id}:${centro}`
+      : comFamilia
+        ? `familia:${familia.pessoas.map((p) => (fotosFamilia[p.id] ? 1 : 0)).join('')}`
+        : `${escolha}:${src ? 1 : 0}`
+  const pronto = comFamilia ? familia.pessoas.every((p) => !p.avatarUrl || fotosFamilia[p.id] !== undefined) : escolha !== 'perfil' || perfil !== null
 
   return (
     <Dialog open onOpenChange={(aberto) => { if (!aberto) onClose() }}>
@@ -79,10 +120,21 @@ export default function GeradorMembro({ festividade, ano, membro, onClose }: { f
           festividade={festividade}
           ano={ano}
           assinatura={assinatura}
-          foto={src ? { tipo: 'perfil', src, posicao } : null}
-          fotoId={escolha === 'aparelho' ? `aparelho:${aparelho?.id}:${centro}` : `${escolha}:${src ? 1 : 0}`}
-          pronto={escolha !== 'perfil' || perfil !== null}
-          aviso={escolha === 'perfil' && perfil === '' ? 'A tua foto não carregou: a imagem fica só com o desenho.' : undefined}
+          foto={foto}
+          fotoId={fotoId}
+          pronto={pronto}
+          aviso={
+            falhadas.length > 0 ? (
+              <>
+                Ficam as iniciais de {falhadas.map((p) => shortDisplayName(p.name)).join(', ')}, porque a foto não carregou.{' '}
+                <button type="button" onClick={() => carregarFamilia(falhadas)} className="cursor-pointer font-bold text-blue-800 underline">
+                  Tentar outra vez
+                </button>
+              </>
+            ) : escolha === 'perfil' && perfil === '' ? (
+              'A tua foto não carregou: a imagem fica só com o desenho.'
+            ) : undefined
+          }
           naJanela
         >
           <div className="space-y-1.5">
@@ -111,10 +163,12 @@ export default function GeradorMembro({ festividade, ano, membro, onClose }: { f
               <Opcoes<FotoEscolhida>
                 rotulo="Foto"
                 valor={escolha}
-                onChange={(v) => (v === 'perfil' ? usarPerfil() : setEscolha(v))}
+                onChange={(v) => (v === 'perfil' ? usarPerfil() : v === 'familia' ? usarFamilia() : setEscolha(v))}
                 opcoes={[
                   ['sem', 'Sem foto'],
                   ...(membro.avatarUrl ? [['perfil', 'A minha foto'] as [FotoEscolhida, string]] : []),
+                  // Sozinho na família, era a mesma coisa que «A minha foto».
+                  ...(familia && familia.pessoas.length > 1 ? [['familia', 'Fotos da família'] as [FotoEscolhida, string]] : []),
                   ...(aparelho ? [['aparelho', 'A que escolhi'] as [FotoEscolhida, string]] : []),
                 ]}
               />

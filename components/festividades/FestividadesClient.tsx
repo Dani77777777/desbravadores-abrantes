@@ -9,21 +9,26 @@ import { toSmallDataUrl } from '@/components/share/imagem'
 import { shortDisplayName } from '@/utils/display-name'
 import { SECTION_LABELS } from '@/utils/permissions'
 import { CLUBE } from './clube'
-import type { Foto } from './desenhos'
+import type { Foto, Pessoa } from './desenhos'
 import { FESTIVIDADES, assinaturaDoClube, type FestividadeId } from './epoca'
 import { Gerador, Opcoes, ROTULO } from './Gerador'
+import { iniciais } from './iniciais'
 
 export interface MembroDoMosaico {
   id: string
   full_name: string
   avatar_url: string | null
   section: string | null
+  role: string | null
 }
+
+/** Os ajudantes contam como membros: só o cargo a sério dá destaque. */
+const DESTAQUE: Record<string, Pessoa['destaque']> = { coordenador: 'coordenacao', dirigente: 'dirigente' }
+const CARGO: Record<string, string> = { coordenador: 'Coordenação', dirigente: 'Dirigente' }
 
 /** Quantas fotos se descarregam ao mesmo tempo. */
 const EM_PARALELO = 6
 
-const iniciais = (nome: string) => shortDisplayName(nome).split(' ').map((p) => p.charAt(0)).join('').slice(0, 2).toUpperCase()
 const semAcentos = (t: string) => t.toLowerCase().normalize('NFD').replace(/\p{Diacritic}/gu, '')
 
 /** Imagem do clube: as fotos de perfil à volta do logo e do título. Só para a coordenação. */
@@ -58,7 +63,7 @@ export function FestividadesClient({ membros, inicial, anos }: { membros: Membro
   const pronto = escolhidos.every((m) => !m.avatar_url || fotos[m.id] !== undefined)
   const falhadas = escolhidos.filter((m) => m.avatar_url && fotos[m.id] === '')
   const foto: Foto = escolhidos.length
-    ? { tipo: 'mosaico', pessoas: escolhidos.map((m) => ({ id: m.id, src: fotos[m.id] || undefined, iniciais: iniciais(m.full_name) })) }
+    ? { tipo: 'mosaico', pessoas: escolhidos.map((m) => ({ id: m.id, src: fotos[m.id] || undefined, iniciais: iniciais(m.full_name), destaque: DESTAQUE[m.role ?? ''] })) }
     : null
 
   const classes = Object.entries(SECTION_LABELS).filter(([s]) => membros.some((m) => m.section === s))
@@ -90,7 +95,7 @@ export function FestividadesClient({ membros, inicial, anos }: { membros: Membro
       <Card>
         <CardHeader>
           <CardTitle className="text-base">Imagem do clube</CardTitle>
-          <CardDescription>As fotos de perfil à volta do logo, para enviar no grupo ou pôr nas redes sociais. Não aparecem nomes.</CardDescription>
+          <CardDescription>As fotos de perfil à volta do logo, para enviar no grupo ou pôr nas redes sociais. A coordenação fica em destaque, seguida dos dirigentes. Não aparecem nomes.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
           <Opcoes<FestividadeId> rotulo="Festividade" valor={id} onChange={setId} opcoes={FESTIVIDADES.map((f) => [f.id, `${f.emoji} ${f.nome}`])} />
@@ -152,7 +157,7 @@ export function FestividadesClient({ membros, inicial, anos }: { membros: Membro
                       <span className="min-w-0 flex-1">
                         <span className="block truncate font-semibold text-stone-800">{m.full_name}</span>
                         <span className="block text-xs text-stone-500">
-                          {[m.section && SECTION_LABELS[m.section], !m.avatar_url && 'sem foto, aparecem as iniciais'].filter(Boolean).join(' · ')}
+                          {[CARGO[m.role ?? ''], m.section && SECTION_LABELS[m.section], !m.avatar_url && 'sem foto, aparecem as iniciais'].filter(Boolean).join(' · ')}
                         </span>
                       </span>
                     </label>

@@ -18,6 +18,8 @@ export interface Pessoa {
   /** Data URL. Sem foto, ficam as iniciais. */
   src?: string
   iniciais: string
+  /** Na imagem do clube, a coordenação fica em grande destaque e os dirigentes num mais leve. */
+  destaque?: 'coordenacao' | 'dirigente'
 }
 
 export type Foto =
@@ -49,8 +51,9 @@ export const Fundo = ({ w, h, children }: { w: number; h: number; children: Reac
   </svg>
 )
 
-/** Foto redonda com moldura de corda. */
-export function FotoCorda({ src, posicao, d, aro = RED }: { src: string; posicao?: string; d: number; aro?: string }) {
+/** Foto redonda com moldura de corda. Sem foto, ficam as iniciais. */
+export function FotoCorda({ src, iniciais, posicao, d, aro = RED }: { src?: string; iniciais?: string; posicao?: string; d: number; aro?: string }) {
+  const dentro: CSSProperties = { position: 'absolute', left: d * 0.09, top: d * 0.09, width: d * 0.82, height: d * 0.82, borderRadius: 999 }
   return (
     <div style={{ width: d, height: d, position: 'relative', flexShrink: 0 }}>
       <svg width={d} height={d} viewBox="0 0 560 560" style={{ position: 'absolute', inset: 0 }}>
@@ -61,21 +64,14 @@ export function FotoCorda({ src, posicao, d, aro = RED }: { src: string; posicao
         ))}
         <circle cx="280" cy="280" r="239" fill="none" stroke={YELLOW} strokeWidth="5" strokeDasharray="15 9" strokeLinecap="round" />
       </svg>
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img
-        src={src}
-        alt=""
-        style={{
-          position: 'absolute',
-          left: d * 0.09,
-          top: d * 0.09,
-          width: d * 0.82,
-          height: d * 0.82,
-          borderRadius: 999,
-          objectFit: 'cover',
-          objectPosition: posicao,
-        }}
-      />
+      {src ? (
+        /* eslint-disable-next-line @next/next/no-img-element */
+        <img src={src} alt="" style={{ ...dentro, objectFit: 'cover', objectPosition: posicao }} />
+      ) : (
+        <div style={{ ...dentro, background: '#172554', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+          <span style={{ fontFamily: DISPLAY, fontWeight: 800, fontSize: d * 0.32, color: YELLOW }}>{iniciais}</span>
+        </div>
+      )}
     </div>
   )
 }
@@ -192,11 +188,14 @@ export function Rodape({
   sombra?: string
 }) {
   const mosaico = p.foto?.tipo === 'mosaico'
+  // No mosaico, uma assinatura curta («Família Sousa») cabe numa linha e pode crescer; a do clube fica em duas.
+  const larg = Math.min(w, 800),
+    nome = Math.max(size * 1.12, Math.min(size * 1.8, larg / (p.assinatura.length * 0.6 || 1)))
   return (
     <Bloco x={x ?? (1080 - w) / 2} w={w} y={y} style={{ textShadow: sombra }}>
       {mosaico && (
-        <div style={{ fontFamily: DISPLAY, fontWeight: 800, fontSize: size * 1.12, lineHeight: 1.1, color, marginBottom: 8 }}>
-          <Linhas t={p.assinatura} max={Math.min(w, 800) / (size * 0.6)} />
+        <div style={{ fontFamily: DISPLAY, fontWeight: 800, fontSize: nome, lineHeight: 1.1, color, marginBottom: 8 }}>
+          <Linhas t={p.assinatura} max={larg / (nome * 0.535)} />
         </div>
       )}
       <div style={{ fontFamily: DISPLAY, fontWeight: 700, fontSize: size, lineHeight: 1.15, color }}>

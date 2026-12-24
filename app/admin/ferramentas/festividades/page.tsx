@@ -16,7 +16,7 @@ export default async function FestividadesPage() {
   // Os dirigentes também veem o separador Ferramentas, mas esta é só da coordenação.
   if (role !== 'coordenador') redirect(role === 'dirigente' ? '/admin?tab=tools' : '/')
 
-  const { data: membros } = await supabase.from('profiles').select('id, full_name, avatar_url, section').order('full_name')
+  const { data: membros } = await supabase.from('profiles').select('id, full_name, avatar_url, section, role').order('full_name')
 
   // As datas calculam-se aqui, para o servidor e o browser não discordarem à meia-noite.
   const agora = new Date()
