@@ -115,7 +115,7 @@ Plataforma *mobile-first* de gamificação e gestão do **Clube de Desbravadores
 | Cofre | coordenador real | quem tem dinheiro do clube, despesas, entradas (outra, donativo, juros), mudar tipo, estornos, relatório e Excel |
 | Quotas | coordenador real | separadores **Quotas** (mensais ou anuais), **Contribuições** (por evento) e **Inscrições** (eventos pagos): confirmar "Já paguei", registar pagamentos, perdoar e isentar |
 | Auditoria | coordenador real | auditoria de pontos, corrigir ou apagar movimentos e reset de fim de época |
-| Hub Nacional | coordenador real | nome do clube no hub, token, fotos, loja partilhada e **pontos recebidos de jogos nacionais** (evento, percentagem, quem recebeu e quem ficou de fora). Ver [docs/hub-nacional-ligar-clube.md](docs/hub-nacional-ligar-clube.md) |
+| Hub Nacional | coordenador real | nome do clube no hub, token, fotos, loja partilhada e **pontos recebidos de jogos nacionais** (evento, percentagem, quem recebeu e quem ficou de fora) e do **VanaDuelo** (resumo por dia). Ver [docs/hub-nacional-ligar-clube.md](docs/hub-nacional-ligar-clube.md) |
 | Vana Local | coordenador real | PCs com a app Vana Local ativada (versão, último contacto, expiração, **Revogar**); pontos de convidados **por atribuir** (com sugestão de membro); **lotes rejeitados** e o motivo |
 
 Cada jogo tem também uma página de gestão (`/admin/<jogo>`) para bancos de perguntas, versículos, palavras, packs e relatórios por sessão.
@@ -212,6 +212,7 @@ Pagam uma vez por modo (ou pack) por dia, com o multiplicador ativo. XP e Gold i
 - As descrições dos movimentos identificam a origem na Auditoria e na analítica: não se mudam sem atualizar essas contagens.
 - **Tetos dos jogos ao vivo:** VanaQuest e VanaEspada pagam no máximo 150 Gold + 300 XP por jogador por sessão. No VanaQuest o teto é da sessão (o 1.º recebe o máximo e os outros são reduzidos na mesma proporção); no VanaEspada é individual (quem fez menos recebe exatamente o que fez).
 - **Jogos nacionais:** os pontos chegam do Hub Nacional por `hub_receber_pontos()`, já com a percentagem escolhida pelo líder do clube, sem autor ("Hub Nacional" na Auditoria) e sem multiplicador de campanha. Cada jogo só entra uma vez (`hub_lotes_pontos`).
+- **VanaDuelo** (só existe na app Vana Local): chega pela mesma função, sempre a 100% e com os mesmos valores para todos os clubes. O hub decide quem ganha, com o `investido` que o `ranking_nacional()` lhe envia. No histórico fica «VanaDuelo (1.º lugar)».
 - **Prémios semanais do VanaArca** (top 3 e Disputa de Famílias): pagos pelo sistema (`awarded_by_user_id` vazio, "Sistema" na Auditoria), sem multiplicador de campanha; a tabela `vanaarca_weekly_payouts` garante que cada semana só se paga uma vez.
 - **Sorteio da Pergunta da Semana:** o prémio é definido pelo anfitrião; quem já ganhou um sorteio fica de fora dos seguintes, a não ser que todos os que responderam já tenham ganho.
 - **Taxa do Gold da loja** (`get_gold_rate_info`): o "Gold em circulação" soma só o Gold de desbravadores e dirigentes (cargo real), visíveis no ranking e com pelo menos um movimento no `points_log` nos últimos 90 dias. A referência ajusta-se em `store_settings.reference_total_gold` (Gestão → Loja).
@@ -356,7 +357,7 @@ Depois de correr o SQL:
 4. **Primeiro coordenador:** criar a conta no site, fazer o onboarding e correr o comando da secção 5.2 do ficheiro (põe `role = 'coordenador'`). A partir daí os cargos geram-se no painel.
 
 ### Migrações individuais (base existente)
-Não há ferramenta de migrações: cada `supabase-*.sql` na raiz é corrido à mão no SQL Editor e é idempotente. O `supabase-schema-completo.sql` é o resultado de as aplicar todas por esta ordem (os `supabase-teste-*.sql` são dados de teste do VanaCoro e os testes dos jogos nacionais; não entram):
+Não há ferramenta de migrações: cada `supabase-*.sql` na raiz é corrido à mão no SQL Editor e é idempotente. O `supabase-schema-completo.sql` é o resultado de as aplicar todas por esta ordem (os `supabase-teste-*.sql` são dados de teste do VanaCoro e os testes dos pontos e das perguntas do hub; não entram):
 
 <details>
 <summary>Ordem das migrações</summary>
@@ -430,6 +431,7 @@ Não há ferramenta de migrações: cada `supabase-*.sql` na raiz é corrido à 
 67. `-hub-loja` (se voltares a correr a 57, corre esta outra vez)
 68. `-hub-jogos-nacionais` (precisa da 66 e da 46/47; testes em `supabase-teste-hub-jogos-nacionais.sql`)
 69. `-hub-perguntas` (precisa da 66 e da 31; testes em `supabase-teste-hub-perguntas.sql`)
+70. `-hub-vanaduelo` (precisa da 66 e da 46/47, e traz a 68; se voltares a correr a 46, a 66 ou a 68, corre esta outra vez; testes em `supabase-teste-hub-vanaduelo.sql`)
 
 (`-x` = `supabase-migration-x.sql`.)
 </details>

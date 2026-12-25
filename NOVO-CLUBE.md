@@ -109,7 +109,7 @@ grep -rl "Europe/Lisbon" app components lib utils supabase-schema-completo.sql |
 ```
 
 > [!WARNING]
-> As migrações que se corram **depois**, uma a uma, também trazem `Europe/Lisbon`: nos Açores troca-se o fuso em cada ficheiro antes de o correr (ex.: `supabase-migration-hub-jogos-nacionais.sql`).
+> As migrações que se corram **depois**, uma a uma, também trazem `Europe/Lisbon`: nos Açores troca-se o fuso em cada ficheiro antes de o correr (ex.: `supabase-migration-hub-jogos-nacionais.sql` e `supabase-migration-hub-vanaduelo.sql`).
 
 Também há comentários que dizem "Lisboa"; não afetam o funcionamento.
 
@@ -210,7 +210,7 @@ grep -rniE "abrantes|Europe/Lisbon" app components lib utils public supabase/fun
 
 Opcional, e pode fazer-se mais tarde. O [Hub Nacional](docs/hub-nacional-ligar-clube.md) junta o ranking, a loja partilhada e os jogos dos vários núcleos.
 
-- O SQL do hub (ranking, loja e pontos dos jogos nacionais) já vem no `supabase-schema-completo.sql`: num projeto novo **não** se corre mais nada.
+- O SQL do hub (ranking, loja e pontos dos jogos nacionais e do VanaDuelo) já vem no `supabase-schema-completo.sql`: num projeto novo **não** se corre mais nada.
 - O resto (chaves assimétricas, OAuth Server, token do hub) está passo a passo em [`docs/hub-nacional-ligar-clube.md`](docs/hub-nacional-ligar-clube.md), a partir do ponto 2 do Supabase.
 - Confirmar em Gestão → **Hub Nacional** que o *Nome do clube no hub* é o do clube novo (ponto 2.1).
 

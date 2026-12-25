@@ -1,6 +1,6 @@
 # Ligar um clube ao Hub Nacional (passos manuais no clube)
 
-O hub recebe o XP da época (a ordem fica igual à do Ranking XP), as contagens dos jogos, o nome curto, a classe e, se a coordenação ligar «Enviar fotos ao hub», a foto de perfil. Nunca recebe Gold nem email.
+O hub recebe o XP da época (a ordem fica igual à do Ranking XP), as contagens dos jogos, o nome curto, a classe, se já é investido (depois da migração do VanaDuelo) e, se a coordenação ligar «Enviar fotos ao hub», a foto de perfil. Nunca recebe Gold nem email.
 Cada clube mantém os seus dados no seu Supabase.
 
 ## Clube que já está ligado ao hub: receber os pontos dos jogos nacionais
@@ -15,6 +15,19 @@ O token e a ligação ficam os mesmos. Enquanto a migração não correr, nada s
 Com o código do site atualizado, os jogos recebidos aparecem em Gestão → Hub Nacional e a Auditoria mostra «Hub Nacional»
 como autor; sem ele, os pontos entram na mesma e a Auditoria mostra «Sistema».
 
+## Clube que já está ligado ao hub: receber os pontos do VanaDuelo
+
+O VanaDuelo joga-se na app Vana Local, entre pessoas de vários clubes. Só há uma coisa a fazer, sem mexer no código do site:
+
+1. **SQL Editor** → corre `supabase-migration-hub-vanaduelo.sql` (idempotente). Traz também os pontos dos jogos nacionais:
+   quem ainda não correu essa migração não precisa dela. Nos Açores, troca antes `Europe/Lisbon` por `Atlantic/Azores` no ficheiro.
+2. Opcional: corre `supabase-teste-hub-vanaduelo.sql`. Faz os testes todos e desfaz tudo no fim.
+
+- O hub passa a saber quem é investido, porque só os investidos e os dirigentes ganham pontos.
+- Se voltares a correr as migrações do hub, dos jogos nacionais ou das épocas do ranking, corre esta outra vez a seguir.
+- Com o código do site atualizado, Gestão → Hub Nacional mostra um resumo por dia e a Auditoria mostra «Hub Nacional» como
+  autor; sem ele, os pontos entram na mesma e a Auditoria mostra «Sistema».
+
 ## Clube que já está ligado ao hub: emprestar perguntas ao encontro nacional
 
 1. **SQL Editor** → corre `supabase-migration-hub-perguntas.sql` (idempotente; precisa do VanaCoro). Não tem fuso para trocar.
@@ -27,7 +40,7 @@ como autor; sem ele, os pontos entram na mesma e a Auditoria mostra «Sistema».
    Para a loja partilhada, corre a seguir `supabase-migration-hub-loja.sql` (precisa da Loja com as
    compras para oferecer). Depois liga «Loja no hub» na Gestão → Hub Nacional e escolhe em cada artigo da Loja
    «Partilhar no Hub Nacional».
-   Para receber os pontos dos jogos nacionais, corre `supabase-migration-hub-jogos-nacionais.sql`.
+   Para receber os pontos dos jogos nacionais e do VanaDuelo, corre `supabase-migration-hub-vanaduelo.sql`.
    Num projeto criado com o `supabase-schema-completo.sql` atual já está tudo: salta para o ponto 2.
 2. **Project Settings → JWT Keys** → passa para **chaves assimétricas** (ES256 ou RS256).
    Com a chave HS256 por omissão o OAuth Server não consegue emitir o `id_token`.
@@ -62,6 +75,12 @@ Depois de o super-admin aprovar o pedido de adesão, o guia do clube pede:
 - As campanhas e os multiplicadores do clube não se aplicam. O mesmo jogo nunca entra duas vezes.
 - Contam na época em que o jogo foi jogado; se essa época já fechou, contam na atual e a descrição diz a data do jogo.
 - Um engano corrige-se na Auditoria do clube: depois de entregues, o hub já não os altera.
+
+## Pontos do VanaDuelo
+
+- Quem decide é o hub: quem ganha, os valores (iguais para todos os clubes) e os limites por dia. Não há percentagem do líder.
+- Entram pela mesma função dos jogos nacionais, com as mesmas garantias: cada jogo só entra uma vez e conta na época certa.
+- Quem muda de classe perde normalmente a investidura, e só volta a ganhar pontos no VanaDuelo depois de ser investido outra vez.
 
 ## Perguntas emprestadas ao encontro nacional
 

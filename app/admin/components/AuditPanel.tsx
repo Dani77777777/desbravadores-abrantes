@@ -15,6 +15,7 @@ import { toast } from 'sonner'
 import { useRouter } from 'next/navigation'
 import { LOCKED_CATEGORIES, MovementCorrectionDialog, type MovementCorrection } from './MovementCorrectionDialog'
 import { SECTION_LABELS, helperLabel } from '@/utils/permissions'
+import { vemDoHub } from '@/utils/hub-vanaduelo'
 import { ROLE_LABELS } from './member-constants'
 import { LegacyPointsSeasons } from './LegacyPointsSeasons'
 
@@ -76,11 +77,11 @@ function awarderRoleLabel(role?: string, realRole?: string, helperRole?: string,
   return r ? ROLE_LABELS[r] || r : ''
 }
 
-/** Quem atribuiu. Sem autor: os jogos nacionais vêm do Hub Nacional; o resto é automático. */
+/** Quem atribuiu. Sem autor: os jogos nacionais e o VanaDuelo vêm do Hub Nacional; o resto é automático. */
 function awarderName(r: { is_self?: boolean; awarded_by_user_id?: string | null; awarded_by_name?: string | null; description?: string | null }) {
   if (r.is_self) return 'O próprio'
   if (r.awarded_by_name) return r.awarded_by_name
-  return !r.awarded_by_user_id && /^Vana\S+ nacional — /.test(r.description ?? '') ? 'Hub Nacional' : 'Sistema'
+  return !r.awarded_by_user_id && vemDoHub(r.description) ? 'Hub Nacional' : 'Sistema'
 }
 
 /** Aplica os filtros à query da vista points_audit (usado na tabela e no CSV). */

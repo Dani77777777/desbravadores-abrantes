@@ -3,8 +3,9 @@
 import { useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
-import { Globe2, KeyRound, Copy, ShieldOff, AlertTriangle, ImageIcon, Store, Trophy } from 'lucide-react'
+import { Globe2, KeyRound, Copy, ShieldOff, AlertTriangle, ImageIcon, Store, Trophy, Zap } from 'lucide-react'
 import { GAMES } from '@/utils/games'
+import { DIAS_DUELOS, type DiaDuelos } from '@/utils/hub-vanaduelo'
 import { definirFotosHub, definirLojaHub, definirNomeClubeHub, gerarTokenHub, revogarTokenHub } from '@/lib/actions/hub'
 
 export type HubEstado = {
@@ -43,8 +44,11 @@ const nomeJogo = (id: string) => GAMES.find((g) => g.id === id)?.title ?? id
 const fmt = (iso: string | null) =>
   iso ? new Date(iso).toLocaleString('pt-PT', { timeZone: 'Europe/Lisbon', dateStyle: 'short', timeStyle: 'short' }) : '—'
 
+/** "2026-12-25" → "25/12/2026". */
+const fmtDia = (dia: string) => dia.split('-').reverse().join('/')
+
 /** Hub Nacional: nome do clube, token do hub (gerar/revogar) e passos de ligação. */
-export function HubPanel({ estado, loja, lotes }: { estado: HubEstado | null; loja: HubLojaEstado | null; lotes: HubLotePontos[] | null }) {
+export function HubPanel({ estado, loja, lotes, duelos }: { estado: HubEstado | null; loja: HubLojaEstado | null; lotes: HubLotePontos[] | null; duelos: DiaDuelos[] | null }) {
   const router = useRouter()
   const [pending, start] = useTransition()
   const [token, setToken] = useState<string | null>(null)
@@ -82,7 +86,7 @@ export function HubPanel({ estado, loja, lotes }: { estado: HubEstado | null; lo
         <h2 className="flex items-center gap-2 text-lg font-bold text-gray-900"><Globe2 className="w-5 h-5 text-blue-600" /> Hub Nacional dos Desbravadores</h2>
         <p className="mt-1 text-sm text-gray-600">
           O hub recebe o <strong>XP da época</strong> de cada membro (a ordem fica igual à do Ranking XP), o primeiro nome com a inicial do apelido,
-          a classe e, se ligares abaixo, a foto de perfil. Nunca recebe Gold, email nem datas de nascimento.
+          a classe, se já é investido e, se ligares abaixo, a foto de perfil. Nunca recebe Gold, email nem datas de nascimento.
           Entram os desbravadores e dirigentes do Ranking XP, sem quem escolheu sair
           ({estado.optout} {estado.optout === 1 ? 'membro saiu' : 'membros saíram'}). Os coordenadores não entram no ranking.
         </p>
@@ -212,6 +216,46 @@ export function HubPanel({ estado, loja, lotes }: { estado: HubEstado | null; lo
         <div className="rounded-2xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-900">
           <p className="font-semibold flex items-center gap-2"><Trophy className="w-4 h-4" /> Pontos de jogos nacionais</p>
           <p className="mt-1">Para o clube receber os pontos dos jogos nacionais, corre <code>supabase-migration-hub-jogos-nacionais.sql</code> no SQL Editor do Supabase deste clube.</p>
+        </div>
+      )}
+
+      {duelos ? (
+        <div className="rounded-2xl border bg-white p-5 shadow-sm space-y-3">
+          <div>
+            <h3 className="flex items-center gap-2 font-bold text-gray-900"><Zap className="w-4 h-4" /> Pontos do VanaDuelo</h3>
+            <p className="mt-1 text-sm text-gray-600">
+              Duelos na app Vana Local, dos últimos {DIAS_DUELOS} dias. O hub decide quem ganha e os valores são iguais para todos os
+              clubes. As campanhas e os multiplicadores do site não se aplicam a estes pontos.
+            </p>
+          </div>
+          {duelos.length === 0 ? (
+            <p className="text-sm text-gray-500">Não há duelos com pontos nos últimos {DIAS_DUELOS} dias.</p>
+          ) : (
+            <ul className="divide-y">
+              {duelos.map((d) => (
+                <li key={d.dia} className="py-3 first:pt-0 last:pb-0">
+                  <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                    <p className="text-sm font-semibold text-gray-900">{fmtDia(d.dia)}</p>
+                    <p className="text-xs text-gray-500">
+                      {d.jogos} {d.jogos === 1 ? 'jogo' : 'jogos'} · pontos dados {d.entradas} {d.entradas === 1 ? 'vez' : 'vezes'}
+                    </p>
+                  </div>
+                  {d.ignorados.length > 0 && (
+                    <ul className="mt-2 space-y-0.5 rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                      {d.ignorados.map((i) => (
+                        <li key={i.id + i.motivo}><strong>{i.nome ?? 'Sem nome'}</strong> não recebeu{i.vezes > 1 && ` em ${i.vezes} jogos`}: {i.motivo}</li>
+                      ))}
+                    </ul>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      ) : (
+        <div className="rounded-2xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-900">
+          <p className="font-semibold flex items-center gap-2"><Zap className="w-4 h-4" /> Pontos do VanaDuelo</p>
+          <p className="mt-1">Para o clube receber os pontos do VanaDuelo, corre <code>supabase-migration-hub-vanaduelo.sql</code> no SQL Editor do Supabase deste clube.</p>
         </div>
       )}
 

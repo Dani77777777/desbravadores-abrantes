@@ -9,8 +9,8 @@
 -- Realtime e os dados iniciais dos jogos.
 --
 -- É o estado final de todas as migrações supabase-*.sql e supabase/migrations/*
--- do repositório (até 2026-12-23, incluindo as quotas, as contribuições, as inscrições, as campanhas de pontos em fila, os eventos ligados à Juventude Adventista, o modo Infinito, as compras para oferecer, a app Vana Local: PCs ativados e pontos dos jogos sem internet, a classe Líder e o Hub Nacional: ranking, loja partilhada e pontos dos jogos nacionais), aplicadas por ordem cronológica. Não inclui
--- os ficheiros supabase-teste-*.sql (dados de teste do VanaCoro e testes dos jogos nacionais).
+-- do repositório (até 2026-12-25, incluindo as quotas, as contribuições, as inscrições, as campanhas de pontos em fila, os eventos ligados à Juventude Adventista, o modo Infinito, as compras para oferecer, a app Vana Local: PCs ativados e pontos dos jogos sem internet, a classe Líder e o Hub Nacional: ranking, loja partilhada, pontos dos jogos nacionais e pontos do VanaDuelo), aplicadas por ordem cronológica. Não inclui
+-- os ficheiros supabase-teste-*.sql (dados de teste do VanaCoro e testes dos pontos e das perguntas do hub).
 --
 -- Conteúdo: 7 enums · 129 tabelas · 5 vistas · 241 funções · 40 triggers
 --           92 índices · 205 políticas RLS (+ 9 no storage) · 2 triggers de perfil em auth.users
@@ -15616,6 +15616,7 @@ LANGUAGE sql IMMUTABLE AS $$
     WHEN 'vana-sketch' THEN 'VanaSketch'
     WHEN 'vana-camp' THEN 'VanaCamp'
     WHEN 'vana-coro' THEN 'VanaCoro'
+    WHEN 'vana-duelo' THEN 'VanaDuelo' -- só existe na app Vana Local
     ELSE p_game
   END;
 $$;
@@ -26221,7 +26222,7 @@ BEGIN
   UPDATE public.hub_tokens SET last_used_at = now() WHERE id = v_tok_id;
 
   WITH elegiveis AS (
-    SELECT p.id, p.full_name, p.role::text AS papel, p.season_xp, p.avatar_url,
+    SELECT p.id, p.full_name, p.role::text AS papel, p.season_xp, p.avatar_url, p.is_invested AS investido,
            (CASE WHEN p.role = 'dirigente' THEN COALESCE(p.leadership_section, p.section) ELSE p.section END)::text AS classe
       FROM public.profiles p
      WHERE p.role IN ('desbravador', 'dirigente')
@@ -26327,6 +26328,8 @@ BEGIN
            'nome', public.hub_nome_curto(el.full_name),
            'classe', el.classe,
            'papel', el.papel,
+           -- No VanaDuelo só ganham pontos os investidos e os dirigentes (quem decide é o hub).
+           'investido', el.investido,
            -- Foto de perfil só se a coordenação ligou "Enviar fotos ao hub".
            'foto', CASE WHEN v_fotos THEN NULLIF(el.avatar_url, '') END,
            'ultima_atividade', NULLIF(GREATEST(COALESCE(a.ultima, '-infinity'::date), COALESCE(u.dia, '-infinity'::date)), '-infinity'::date),
@@ -27139,6 +27142,8 @@ GRANT EXECUTE ON FUNCTION public.expire_unpaid_store_orders() TO service_role;
 -- Pontos dos jogos nacionais (supabase-migration-hub-jogos-nacionais.sql, 2026-12-23): o hub
 -- entrega os pontos já decididos pelo líder do núcleo. Usa hub_token_valido (loja do hub) e
 -- app_local_points_date / app_local_points_description (Vana Local), criadas acima.
+-- Já com o VanaDuelo (supabase-migration-hub-vanaduelo.sql, 2026-12-25), que também acrescentou
+-- o `investido` ao ranking_nacional e o nome do jogo ao ranking_game_label.
 --
 
 -- 2. LOTES RECEBIDOS --------------------------------------------------------------------
@@ -27218,6 +27223,10 @@ BEGIN
     RAISE EXCEPTION 'A percentagem tem de ser um número inteiro entre 10 e 150.' USING ERRCODE = 'HUB01';
   END IF;
   v_pct := (p_lote->>'percentagem')::int;
+  -- No VanaDuelo não há percentagem do líder: os valores são iguais para todos os clubes.
+  IF v_jogo = 'vana-duelo' AND v_pct <> 100 THEN
+    RAISE EXCEPTION 'No VanaDuelo a percentagem é sempre 100.' USING ERRCODE = 'HUB01';
+  END IF;
 
   -- A data traz sempre o fuso (Z ou +01:00), para não depender da hora do servidor.
   BEGIN
@@ -27299,7 +27308,8 @@ BEGIN
   INSERT INTO public.points_log (target_user_id, awarded_by_user_id, amount_xp, amount_gold, description, created_at)
   SELECT (m->>'id')::uuid, NULL, (m->>'xp')::int, (m->>'gold')::int,
          public.app_local_points_description(
-           v_rotulo || ' nacional — ' || v_evento || ' (' || (m->>'lugar')::int || '.º lugar)', v_jogado),
+           v_rotulo || CASE WHEN v_jogo = 'vana-duelo' THEN '' ELSE ' nacional — ' || v_evento END
+             || ' (' || (m->>'lugar')::int || '.º lugar)', v_jogado),
          public.app_local_points_date(v_jogado)
     FROM jsonb_array_elements(v_membros) AS m
    WHERE NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_ignorados) AS i WHERE (i->>'id')::uuid = (m->>'id')::uuid)
