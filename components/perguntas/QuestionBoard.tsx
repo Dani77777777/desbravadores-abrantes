@@ -5,6 +5,7 @@ import { toast } from 'sonner'
 import { CheckCircle2, Clock, Loader2, Send, Trash2 } from 'lucide-react'
 import type { PublicQuestion } from '@/lib/perguntas/types'
 import { obterConvidadoId } from './storage'
+import { CLUBE } from '@/clube.config'
 
 const MAX_ANSWERS = 3
 const MAX_LENGTH = 40
@@ -19,8 +20,8 @@ interface Props {
 function closesLabel(closesAt: string): string {
   const d = new Date(closesAt)
   const ms = d.getTime() - Date.now()
-  const day = d.toLocaleDateString('pt-PT', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Europe/Lisbon' })
-  const hour = d.toLocaleTimeString('pt-PT', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Lisbon' })
+  const day = d.toLocaleDateString('pt-PT', { weekday: 'long', day: 'numeric', month: 'long', timeZone: CLUBE.fuso })
+  const hour = d.toLocaleTimeString('pt-PT', { hour: '2-digit', minute: '2-digit', timeZone: CLUBE.fuso })
   if (ms < 60 * 60 * 1000) return 'Fecha daqui a pouco'
   if (ms < 24 * 60 * 60 * 1000) return `Fecha hoje às ${hour}`
   return `Aberta até ${day}, às ${hour}`

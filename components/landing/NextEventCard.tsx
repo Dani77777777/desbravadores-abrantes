@@ -6,10 +6,11 @@ import { ArrowRight, Clock, MapPin, Phone, Video } from "lucide-react";
 import { displayFont } from "./fonts";
 import { googleMapsUrl } from "@/utils/maps";
 import { isOnlineEvent } from "@/utils/online-event";
+import { CLUBE } from "@/clube.config";
 
 const D = displayFont.className;
 // Fuso fixo: o servidor e o browser formatam igual (sem avisos de hidratação)
-const TZ = "Europe/Lisbon";
+const TZ = CLUBE.fuso;
 
 export interface PublicEvent {
   id: string;

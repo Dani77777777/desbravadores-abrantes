@@ -4,6 +4,10 @@
 // a partir da data), para o clube poder comparar resultados.
 // Apenas letras A–Z e espaços (sem acentos) — a resposta é escrita
 // num teclado sem acentos.
+//
+// NÃO MUDAR a meio do dia: a palavra sai da posição na lista, por isso acrescentar, tirar ou
+// trocar a ordem muda logo o desafio de hoje, mesmo para quem já o começou. As listas estão
+// no código do site, não na base de dados.
 // =============================================
 
 import { lisbonDateParts } from './day';

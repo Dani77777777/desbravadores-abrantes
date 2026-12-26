@@ -20,7 +20,7 @@ export function isEndlessReady(gameId: string): gameId is EndlessGameId {
   return (ENDLESS_READY_GAMES as readonly string[]).includes(gameId)
 }
 
-/** Descrição no points_log de cada vitória (igual à de award_endless_win). */
+/** NÃO MUDAR sem mudar o SQL: descrição no points_log de cada vitória, igual à de award_endless_win. */
 export const ENDLESS_DESCRIPTIONS: Partial<Record<EndlessGameId, string>> = {
   vantur: 'Vantur (Infinito) - Vitória',
   'vana-codigo': 'VanaCódigo (Infinito) - Vitória',

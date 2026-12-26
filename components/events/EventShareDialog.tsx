@@ -9,6 +9,7 @@ import { displayFont } from '@/components/landing/fonts'
 import { isRsvpOpen } from '@/utils/event-rsvp'
 import { googleMapsUrl } from '@/utils/maps'
 import { isOnlineEvent, onlineLabel } from '@/utils/online-event'
+import { CLUBE } from '@/clube.config'
 
 interface Event {
   id: string
@@ -41,8 +42,8 @@ const SECTION_LABELS: Record<string, string> = {
   lideres: 'Líderes',
 }
 
-const SITE_URL = 'desbravadores-abrantes.vercel.app'
-const TZ = 'Europe/Lisbon'
+const SITE_URL = CLUBE.siteHost
+const TZ = CLUBE.fuso
 
 // Cores da marca (as mesmas da página inicial)
 const C = {
@@ -162,7 +163,7 @@ function PlaceRow({ e, size, max }: { e: Event; size: number; max: number }) {
 }
 
 async function fetchLogoAsDataUrl(): Promise<string> {
-  const url = window.location.origin + '/images/Logo%20Desbravadores.png'
+  const url = window.location.origin + CLUBE.imagens.logo
   const res = await fetch(url)
   if (!res.ok) throw new Error('logo fetch failed')
   const blob = await res.blob()
@@ -329,7 +330,7 @@ const WideCard = ({ event, logoDataUrl, qrDataUrl }: CardProps) => {
               <img src={logoDataUrl} alt="" style={{ height: 92, objectFit: 'contain', filter: 'drop-shadow(0 6px 14px rgba(0,0,0,0.4))' }} />
             )}
             <div style={{ fontFamily: DISPLAY, fontSize: 30, fontWeight: 800, lineHeight: 1.1 }}>
-              Desbravadores<br /><span style={{ color: C.yellow }}>Abrantes</span>
+              Desbravadores<br /><span style={{ color: C.yellow }}>{CLUBE.terraCurta}</span>
             </div>
           </div>
           <Kicker section={section} size={24} />
@@ -409,7 +410,7 @@ const SquareCard = ({ event, logoDataUrl }: CardProps) => {
                 <img src={logoDataUrl} alt="" style={{ height: 76, objectFit: 'contain', filter: 'drop-shadow(0 6px 14px rgba(0,0,0,0.4))' }} />
               )}
               <div style={{ fontFamily: DISPLAY, fontSize: 25, fontWeight: 800, lineHeight: 1.1 }}>
-                Desbravadores<br /><span style={{ color: C.yellow }}>Abrantes</span>
+                Desbravadores<br /><span style={{ color: C.yellow }}>{CLUBE.terraCurta}</span>
               </div>
             </div>
             <Kicker section={section} size={19} />

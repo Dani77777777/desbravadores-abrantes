@@ -4,6 +4,9 @@ Plataforma *mobile-first* de gamificação e gestão do **Clube de Desbravadores
 
 **Aventura • Amizade • Fé**
 
+> [!TIP]
+> **Vais mexer no código?** O nome, os contactos, o endereço, o fuso e as imagens do clube estão em [`clube.config.ts`](clube.config.ts). No código, `NÃO MUDAR` marca o que parte alguma coisa e `CLUBE NOVO:` o que se muda noutro clube. Ver [o que não se deve mudar sem cuidado](NOVO-CLUBE.md#9-o-que-não-se-deve-mudar-sem-cuidado).
+
 ---
 
 ## Índice
@@ -268,7 +271,7 @@ Pagam uma vez por modo (ou pack) por dia, com o multiplicador ativo. XP e Gold i
 ## 🚀 Instalação
 
 ### 1. Requisitos
-- Node.js 20+ (ou Bun)
+- Node.js 20+ e [Bun](https://bun.sh) (os testes correm com `bun test`)
 - Um projeto Supabase
 - Opcional: conta Gmail do clube com palavra-passe de aplicação (convites por email) e chave de uma API de IA (VanaCoro)
 
@@ -280,6 +283,7 @@ npm install
 ```
 
 ### 3. Variáveis de ambiente (`.env.local` e Vercel)
+Copiar [`.env.example`](.env.example) para `.env.local` e preencher.
 
 | Variável | Obrigatória | Para quê |
 | :--- | :---: | :--- |
@@ -288,7 +292,7 @@ npm install
 | `SUPABASE_SERVICE_ROLE_KEY` | ✅ | server actions que ignoram a RLS (só no servidor) |
 | `NEXT_PUBLIC_SITE_URL` | ✅ | URL público do site (QR codes, links dos emails) |
 | `NEXT_PUBLIC_VAPID_PUBLIC_KEY` | push | chave pública VAPID das notificações |
-| `VAPID_PRIVATE_KEY` | push | chave privada VAPID |
+| `VAPID_PRIVATE_KEY` | push | chave privada VAPID. Só nos segredos da Edge Function `send-push` (ver [Base de dados](#️-base-de-dados)); o site não a lê |
 | `NEXT_PUBLIC_SUPABASE_STORAGE_BUCKET` | — | bucket das imagens (por omissão `imagens`) |
 | `GMAIL_USER`, `GMAIL_APP_PASSWORD` | convites | envio dos convites por email (~500 destinatários/dia) |
 | `VANACORO_AI_API_KEY` | VanaCoro | agrupar respostas com IA |
@@ -448,6 +452,7 @@ Regras ao escrever uma migração nova:
 ## 📂 Estrutura do código e rotas
 
 ```text
+clube.config.ts dados do clube: nome, contactos, endereço, fuso, mapa, imagens (o teste ao lado confirma os ficheiros que não o leem)
 app/            rotas (páginas, server actions e route handlers)
   admin/        painel de gestão, ferramentas e gestão de cada jogo
   jogos/        um diretório por jogo (control / present / play / as)
@@ -458,7 +463,7 @@ utils/          regras puras e testáveis (pontuação, equipas, sorteio, check-
 types/          tipos de cada jogo
 supabase/       Edge Function send-push, modelos de email e migrações antigas
 docs/           especificações (Cofre, VanaArca, VanaCoro, VanaEspada, VanaTrilha)
-NOVO-CLUBE.md   guia para criar o site de outro clube
+NOVO-CLUBE.md   guia para criar o site de outro clube e o que não se deve mudar sem cuidado
 supabase-*.sql  setup e migrações; supabase-schema-completo.sql = tudo junto
 ```
 
@@ -475,7 +480,8 @@ Padrão dos módulos mais recentes: `types/` → `utils/` (regras puras com test
 ## 📏 Convenções
 
 - **A semana começa ao domingo** e acaba ao sábado. Em SQL nunca se usa `date_trunc('week')`.
-- O "dia" do clube é o de **Lisboa** (`Europe/Lisbon`); o servidor corre em UTC.
+- O "dia" do clube é o de **Lisboa**; o servidor corre em UTC. No código usa-se sempre `CLUBE.fuso` (`clube.config.ts`), nunca o fuso escrito à mão; no SQL está `Europe/Lisbon`, e os dois têm de ser iguais.
+- Nome, contactos e outros dados do clube vêm do `clube.config.ts`, nunca escritos numa página.
 - Interface em **português de Portugal**, com tom adventista (IASD). Nos jogos nunca se diz "apostar".
 - Só o plano gratuito da Vercel e do Supabase: sem workers pagos, e os telemóveis enviam por `httpSend` em vez de subscreverem canais com muito tráfego.
 - A **tradução automática do browser está bloqueada** (`translate="no"` e `notranslate` em `app/layout.tsx`): mexia no DOM e rebentava os ecrãs dos jogos.

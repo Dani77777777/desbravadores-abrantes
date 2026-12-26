@@ -6,6 +6,9 @@
 //   a mesma.
 // - Chave do DISPOSITIVO: gerada pela app; só a pública (32 bytes em base64) chega
 //   ao site. Assina os pedidos da app (pacote e, na fase 3, os resultados).
+//
+// NÃO MUDAR a chave do site com PCs já ativados: a app só aceita a que guardou na ativação, e
+// era preciso ativar todos os PCs outra vez.
 import { createPrivateKey, createPublicKey, sign, verify, type KeyObject } from 'node:crypto'
 import { canonicalJson, isFreshRequest } from '@/utils/app-local'
 

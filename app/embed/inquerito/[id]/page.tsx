@@ -5,6 +5,7 @@ import { useParams } from 'next/navigation'
 import { createClient } from '@/utils/supabase/client'
 import { QRCodeSVG } from 'qrcode.react'
 import { ClipboardList, CalendarClock, Users, Lock, EyeOff } from 'lucide-react'
+import { CLUBE } from '@/clube.config'
 
 interface EmbedOption {
   id: string
@@ -106,7 +107,7 @@ export default function SurveyEmbedPage() {
         {/* Header */}
         <div className="text-center space-y-3">
           <div className="flex items-center justify-center gap-2 text-blue-300 text-xs uppercase tracking-widest font-semibold">
-            <ClipboardList className="w-4 h-4" /> Inquérito · Desbravadores Abrantes
+            <ClipboardList className="w-4 h-4" /> Inquérito · {CLUBE.nomeCurto}
           </div>
           {survey.opened ? (
             <>

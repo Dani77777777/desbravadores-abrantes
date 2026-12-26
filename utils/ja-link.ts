@@ -8,6 +8,7 @@
 //   «Vais?» — a resposta é o RSVP normal do evento do clube.
 
 import type { JAEvent } from './ja-agenda'
+import { CLUBE } from '@/clube.config'
 
 export type JALinkedEvent = {
   id: string
@@ -50,7 +51,7 @@ function normalizeTitle(text: string): string {
 export function lisbonDay(iso: string): string {
   // As datas da agenda JA vêm sem fuso ("2027-02-06T00:00:00"): o dia é o que lá está.
   if (/^\d{4}-\d{2}-\d{2}T00:00:00$/.test(iso)) return iso.slice(0, 10)
-  return new Date(iso).toLocaleDateString('en-CA', { timeZone: 'Europe/Lisbon' })
+  return new Date(iso).toLocaleDateString('en-CA', { timeZone: CLUBE.fuso })
 }
 
 function sameTitle(a: string, b: string): boolean {

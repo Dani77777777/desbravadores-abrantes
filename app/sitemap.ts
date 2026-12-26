@@ -1,7 +1,8 @@
 import { MetadataRoute } from 'next'
+import { CLUBE } from '@/clube.config'
 
 export default function sitemap(): MetadataRoute.Sitemap {
-  const baseUrl = 'https://desbravadores-abrantes.vercel.app'
+  const baseUrl = CLUBE.siteUrl
 
   return [
     {

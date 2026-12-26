@@ -21,7 +21,7 @@
 --   pergunta_semana, vana_quest, vana_espada, vana_words, vana_sketch, vana_camp, vana_coro.
 -- ultima_atividade = último dia com XP ganho ou com um jogo (ativo = últimos 30 dias no hub).
 -- proximas_atividades = os 3 próximos eventos do clube (título, início, online), para o mapa do hub.
--- A morada vem de lib/club-info.ts, servida em /api/hub/clube (a mesma da página de Contactos).
+-- A morada vem de clube.config.ts, servida em /api/hub/clube (a mesma da página de Contactos).
 --
 -- Corre este ficheiro inteiro no SQL Editor do Supabase. É idempotente.
 -- ============================================

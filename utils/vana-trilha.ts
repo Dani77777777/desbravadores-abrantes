@@ -14,15 +14,16 @@ import {
   type VanaTrilhaDifficulty,
   type VanaTrilhaTile,
 } from '@/types/vana-trilha'
+import { CLUBE } from '@/clube.config'
 
 // ────────────────────────────────────────────────────────────────────
-// Datas (Europe/Lisbon)
+// Datas (fuso do clube, em clube.config.ts)
 // ────────────────────────────────────────────────────────────────────
 
 /** "Hoje" no fuso do clube, no formato YYYY-MM-DD (o servidor corre em UTC). */
 export function lisbonDateString(now: Date = new Date()): string {
   return new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'Europe/Lisbon',
+    timeZone: CLUBE.fuso,
     year: 'numeric',
     month: '2-digit',
     day: '2-digit',
@@ -38,6 +39,7 @@ function daysSinceEpoch(date: string): number {
 }
 
 /**
+ * NÃO MUDAR sem mudar o SQL.
  * Estação do dia — tem de coincidir exatamente com
  * public.vanatrilha_station_of_day em SQL (roda 1→7 a partir de 2026-01-01).
  * Aceita uma string YYYY-MM-DD (data de Lisboa) ou um Date (convertido para Lisboa).
@@ -51,7 +53,7 @@ export function stationOfDay(date: Date | string): number {
 /** Próxima meia-noite de Lisboa (para o contador "próxima etapa em…"). */
 export function msUntilLisbonMidnight(now: Date = new Date()): number {
   const parts = new Intl.DateTimeFormat('en-GB', {
-    timeZone: 'Europe/Lisbon',
+    timeZone: CLUBE.fuso,
     hour: '2-digit',
     minute: '2-digit',
     second: '2-digit',
@@ -202,7 +204,7 @@ export function isPerfect(status: string, mistakes: number): boolean {
   return status === 'completed' && mistakes === 0
 }
 
-/** Tem de coincidir com public.award_vanatrilha_daily_rewards. */
+/** NÃO MUDAR sem mudar o SQL: tem de coincidir com public.award_vanatrilha_daily_rewards. */
 export function dailyRewards(status: string, mistakes: number, bonusGold: number) {
   if (status !== 'completed') return { xp: 0, gold: 0, perfect: false, bonus_gold: 0 }
   const perfect = isPerfect(status, mistakes)

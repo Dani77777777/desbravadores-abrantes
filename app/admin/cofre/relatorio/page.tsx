@@ -8,6 +8,7 @@ import { KIND_ORDER, loadCofreReport, parsePeriod } from '@/lib/cofre-report'
 import { mandateSpanNote, mandatesForPeriod, type ClubMandate } from '@/lib/cofre-mandates'
 import { PrintButton } from './PrintButton'
 import { processRoleChanges } from '@/lib/role-changes-server'
+import { CLUBE } from '@/clube.config'
 
 export const metadata = { title: 'Relatório do Cofre' }
 
@@ -52,7 +53,7 @@ export default async function CofreReportPage({ searchParams }: { searchParams: 
   const thisMonth = monthRange(today)
   const lastMonth = monthRange(today, -1)
   const query = `from=${from}&to=${to}`
-  const generatedAt = new Date().toLocaleString('pt-PT', { dateStyle: 'long', timeStyle: 'short', timeZone: 'Europe/Lisbon' })
+  const generatedAt = new Date().toLocaleString('pt-PT', { dateStyle: 'long', timeStyle: 'short', timeZone: CLUBE.fuso })
 
   return (
     <main className="mx-auto max-w-5xl space-y-8 bg-white p-4 text-sm text-gray-900 sm:p-8 print:max-w-none print:px-[14mm] print:py-[12mm] print:text-[11px] print:[-webkit-box-decoration-break:clone] print:[box-decoration-break:clone]">
@@ -85,7 +86,7 @@ export default async function CofreReportPage({ searchParams }: { searchParams: 
 
       {/* Cabeçalho */}
       <header className="border-b-2 border-blue-950 pb-4">
-        <p className="text-xs font-extrabold uppercase tracking-[0.2em] text-emerald-700">Clube de Desbravadores de Abrantes · Cofre</p>
+        <p className="text-xs font-extrabold uppercase tracking-[0.2em] text-emerald-700">{CLUBE.nomeCompleto} · Cofre</p>
         <h1 className="mt-1 text-3xl font-extrabold text-blue-950 print:text-2xl">Relatório de {periodLabel(from, to)}</h1>
         <p className="mt-1 text-xs text-stone-500">
           Registo de controlo do dinheiro que passou pelo clube. Não é a contabilidade: a conta do clube é a da igreja.

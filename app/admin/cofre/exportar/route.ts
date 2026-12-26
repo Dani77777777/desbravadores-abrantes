@@ -4,6 +4,7 @@ import { createClient } from '@/utils/supabase/server'
 import { lisbonDateString } from '@/utils/vana-codigo/day'
 import { KIND_LABELS, METHOD_LABELS, periodLabel } from '@/lib/cofre'
 import { KIND_ORDER, loadCofreReport, parsePeriod } from '@/lib/cofre-report'
+import { CLUBE } from '@/clube.config'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -36,15 +37,15 @@ export async function GET(request: NextRequest) {
 
   const eur = (cents: number | null) => (cents === null ? null : cents / 100)
   const wb = new ExcelJS.Workbook()
-  wb.creator = 'Desbravadores Abrantes · Cofre'
+  wb.creator = `${CLUBE.nomeCurto} · Cofre`
   wb.created = new Date()
 
   // ── 1. Resumo ─────────────────────────────────────────────────────────────
   const resumo = wb.addWorksheet('Resumo')
   resumo.columns = [{ width: 34 }, { width: 16 }, { width: 16 }, { width: 16 }]
-  resumo.addRow(['Clube de Desbravadores de Abrantes — Cofre']).font = { bold: true, size: 14 }
+  resumo.addRow([`${CLUBE.nomeCompleto} — Cofre`]).font = { bold: true, size: 14 }
   resumo.addRow([`Período: ${periodLabel(from, to)} (${from} a ${to})`])
-  resumo.addRow([`Exportado a ${new Date().toLocaleString('pt-PT', { timeZone: 'Europe/Lisbon' })} por ${profile.full_name || 'coordenação'}`])
+  resumo.addRow([`Exportado a ${new Date().toLocaleString('pt-PT', { timeZone: CLUBE.fuso })} por ${profile.full_name || 'coordenação'}`])
   resumo.addRow(['Registo de controlo: não é a contabilidade. A conta do clube é a da igreja.']).font = { italic: true, color: { argb: 'FF6B7280' } }
   resumo.addRow([])
 
@@ -127,7 +128,7 @@ export async function GET(request: NextRequest) {
   mov.getRow(1).eachCell(c => { c.font = { bold: true, color: { argb: 'FFFFFFFF' } }; c.fill = HEADER_FILL })
   // Datas "locais": o Excel não tem fuso, por isso escrevemos a hora de Lisboa como se fosse UTC.
   const lisbonWallClock = (iso: string) => {
-    const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Lisbon', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+    const parts = new Intl.DateTimeFormat('en-CA', { timeZone: CLUBE.fuso, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
       .formatToParts(new Date(iso))
     const g = (t: string) => Number(parts.find(p => p.type === t)?.value)
     return new Date(Date.UTC(g('year'), g('month') - 1, g('day'), g('hour'), g('minute')))
@@ -149,11 +150,13 @@ export async function GET(request: NextRequest) {
   mov.autoFilter = { from: { row: 1, column: 1 }, to: { row: Math.max(1, report.movements.length + 1), column: 10 } }
 
   const buffer = await wb.xlsx.writeBuffer()
+  // Sem acentos nem espaços: vai num cabeçalho HTTP.
+  const fileClub = CLUBE.nomeCurto.normalize('NFD').replace(/\p{Diacritic}/gu, '').replace(/[^A-Za-z0-9]+/g, '-')
   const fileMonth = from.slice(0, 7) === to.slice(0, 7) ? from.slice(0, 7) : `${from}_a_${to}`
   return new NextResponse(buffer as ArrayBuffer, {
     headers: {
       'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-      'Content-Disposition': `attachment; filename="Cofre-Desbravadores-Abrantes-${fileMonth}.xlsx"`,
+      'Content-Disposition': `attachment; filename="Cofre-${fileClub}-${fileMonth}.xlsx"`,
       'Cache-Control': 'no-store',
     },
   })

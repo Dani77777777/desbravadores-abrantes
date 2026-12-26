@@ -4,6 +4,7 @@ import { forwardRef } from 'react'
 import { Flame } from 'lucide-react'
 import { PlayerAvatar } from './PlayerAvatar'
 import type { VanaQuestTheme } from './themes'
+import { CLUBE } from '@/clube.config'
 
 interface Participant {
   id: string
@@ -183,7 +184,7 @@ export const PodiumShareCard = forwardRef<HTMLDivElement, Props>(
 
         {/* Marca d'água */}
         <p className="text-white/30 text-xs font-bold tracking-widest mt-4 z-10">
-          DESBRAVADORES ABRANTES
+          {CLUBE.nomeCurto.toUpperCase()}
         </p>
       </div>
     )

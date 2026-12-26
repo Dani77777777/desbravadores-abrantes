@@ -24,7 +24,7 @@ import {
 } from '@/utils/app-local'
 import { parseSignedRequest, signedEnvelope, verifyDeviceSignature } from './signing'
 import { mapLimit, thumbnailDataUrl } from './thumbnails'
-import { APP_LOCAL_CLUB } from './club'
+import { CLUBE } from '@/clube.config'
 import type { AppLocalActivationCode, AppLocalActivationState, PacoteOficial, PacoteQuest, PacoteVerse, PedidoPacote } from '@/types/app-local'
 
 type Fail = { error: string; status: number }
@@ -265,7 +265,7 @@ async function buildPackage(device: AppLocalDeviceRow, siteUrl: string, nowMs: n
     device.activated_by
       ? db.from('profiles').select('full_name').eq('id', device.activated_by).maybeSingle()
       : Promise.resolve({ data: null }),
-    thumbnailDataUrl(`${siteUrl}${encodeURI(APP_LOCAL_CLUB.logoPath)}`, 256, 'contain'),
+    thumbnailDataUrl(`${siteUrl}${encodeURI(CLUBE.imagens.icone)}`, 256, 'contain'),
     // VanaEspada: o banco de versículos (Gestão → VanaEspada)
     db.from('vanaespada_verses').select('id, book_id, chapter, verse_start, verse_end, excerpt, translation, difficulty').eq('active', true),
     // VanaWords: o banco de palavras (Gestão → VanaWords). Com menos de 25, a app usa a lista do jogo, como o site.
@@ -301,7 +301,7 @@ async function buildPackage(device: AppLocalDeviceRow, siteUrl: string, nowMs: n
   return {
     versao: 1,
     apiVersion: APP_LOCAL_API_VERSION,
-    clube: { id: APP_LOCAL_CLUB.id, nome: APP_LOCAL_CLUB.nome, logoDataUrl },
+    clube: { id: CLUBE.id, nome: CLUBE.nome, logoDataUrl },
     membros: members.map((m, i) => ({ id: m.id, nome: m.full_name ?? '', avatarDataUrl: avatars[i] })),
     jogosAtivos,
     definicoes,

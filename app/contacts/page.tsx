@@ -5,7 +5,7 @@ import { MessageCircle, MapPin, Mail, Instagram, Youtube, ArrowUpRight, Navigati
 import { displayFont } from '@/components/landing/fonts'
 import { SiteFooter } from '@/components/landing/SiteFooter'
 import { CopyEmailButton } from '@/components/contacts/CopyEmailButton'
-import { CLUB_INFO } from '@/lib/club-info'
+import { CLUBE } from '@/clube.config'
 
 const D = displayFont.className
 
@@ -23,12 +23,16 @@ export default async function ContactsPage() {
     profile = data
   }
 
-  // Contactos em lib/club-info.ts (a morada também vai para o mapa do Hub Nacional).
-  const whatsappLink = CLUB_INFO.whatsapp
-  const instagramLink = CLUB_INFO.instagram
-  const youtubeLink = CLUB_INFO.youtube
-  const email = CLUB_INFO.email
-  const address = CLUB_INFO.address
+  // Contactos em clube.config.ts (a morada também vai para o mapa do Hub Nacional).
+  const whatsappLink = CLUBE.contactos.whatsapp
+  const instagramLink = CLUBE.contactos.instagram
+  const youtubeLink = CLUBE.contactos.youtube
+  // «@desbravadores.abrantes», tirado do endereço do Instagram.
+  const instagramHandle = `@${new URL(instagramLink).pathname.replaceAll('/', '')}`
+  const email = CLUBE.contactos.email
+  // Em ecrãs estreitos o email parte antes do último ponto do nome, não a meio de uma palavra.
+  const emailBreak = Math.max(0, email.lastIndexOf('.', email.indexOf('@')))
+  const address = CLUBE.contactos.morada
   const simpleMapsUrl = `https://www.google.com/maps?q=${encodeURIComponent(address)}&output=embed`
   const directionsUrl = `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(address)}`
 
@@ -134,7 +138,7 @@ export default async function ContactsPage() {
               Segue as nossas aventuras do dia a dia e vê as fotos do clube.
             </p>
             <span className="relative mt-7 inline-flex items-center justify-center gap-2 truncate rounded-xl bg-white px-4 py-3.5 font-extrabold text-pink-600 shadow-md transition-colors group-hover:bg-pink-50">
-              @desbravadores.abrantes
+              {instagramHandle}
             </span>
           </a>
 
@@ -176,7 +180,7 @@ export default async function ContactsPage() {
               Para assuntos administrativos ou parcerias institucionais.
             </p>
             <p className="relative mt-6 rounded-xl bg-blue-950/30 px-3 py-3 text-center text-sm font-bold wrap-anywhere select-all">
-              direcao.desbravadores<wbr />.abrantes@gmail.com
+              {email.slice(0, emailBreak)}<wbr />{email.slice(emailBreak)}
             </p>
             <div className="relative mt-3 grid grid-cols-2 gap-2">
               <a

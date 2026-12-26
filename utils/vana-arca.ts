@@ -3,6 +3,10 @@
 // Sem I/O: corre igual no browser (para jogar) e no servidor (para validar).
 // Ver docs/VanaArca.md (secções 2.4, 3 e 4).
 //
+// NÃO MUDAR: o servidor volta a jogar cada partida com este código para confirmar os pontos.
+// Uma diferença mínima recusa partidas honestas. As regras de prémio e as datas estão repetidas
+// no SQL (award_vanaarca_run_rewards, vanaarca_next_prize_at, vanaarca_open_period): mudam juntas.
+//
 // O MOTOR TEM DE SER DETERMINISTA EM QUALQUER BROWSER:
 //   • sem Math.random, sem Date, sem Math.sin;
 //   • só inteiros (posições em 1/60000 de casa, ângulos em centésimos de grau);
@@ -14,6 +18,7 @@
 // =============================================================================
 
 import type { VanaArcaEndReason, VanaArcaSettings } from '@/types/vana-arca'
+import { CLUBE } from '@/clube.config'
 
 // ─── Constantes do jogo ──────────────────────────────────────────────────────
 
@@ -40,7 +45,7 @@ export interface ArcaSpecies {
   weight: number
 }
 
-/** Valores iniciais aprovados (secção 2.3). A ordem conta: o PRNG escolhe pelo índice. */
+/** Valores iniciais aprovados (secção 2.3). NÃO MUDAR a ordem: o PRNG escolhe pelo índice. */
 export const ARCA_SPECIES: readonly ArcaSpecies[] = [
   { id: 'coelhos', name: 'coelhos', width: 1, weight: 1 },
   { id: 'pombas', name: 'pombas', width: 1, weight: 1 },
@@ -439,9 +444,9 @@ export function runRewardDescription(pares: number, multiplierLabel: string | nu
   return multiplierLabel ? `${base} ${multiplierLabel}` : base
 }
 
-// ─── Fuso horário (Europe/Lisbon) ────────────────────────────────────────────
+// ─── Fuso horário (o do clube) ────────────────────────────────────────────
 
-const TZ = 'Europe/Lisbon'
+const TZ = CLUBE.fuso
 
 /** "Hoje" em Lisboa, YYYY-MM-DD. */
 export function lisbonDateString(now: Date = new Date()): string {
@@ -467,7 +472,7 @@ function lisbonOffsetMinutes(atMs: number): number {
 
 /**
  * Hora local de Lisboa → instante. Mesmo comportamento do Postgres
- * (`timestamp AT TIME ZONE 'Europe/Lisbon'`): uma hora que não existe (salto da
+ * (`timestamp AT TIME ZONE '<fuso do clube>'`): uma hora que não existe (salto da
  * hora de verão) avança; uma hora repetida (fim da hora de verão) fica na de inverno.
  */
 export function lisbonLocalToDate(date: string, time: string): Date {

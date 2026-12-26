@@ -5,6 +5,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { AlertCircle, ArrowLeft, RefreshCcw, MailCheck } from 'lucide-react'
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
+import { CLUBE } from '@/clube.config'
 
 export default function AuthCodeErrorPage() {
   // Supabase passa mensagens no fragmento (#) do URL — só legível no cliente.
@@ -56,7 +57,7 @@ export default function AuthCodeErrorPage() {
             </Button>
 
             <p className="text-[10px] text-center text-gray-400 italic">
-              Clube de Desbravadores - Abrantes
+              Clube de Desbravadores - {CLUBE.terra}
             </p>
           </CardContent>
         </Card>
@@ -109,7 +110,7 @@ export default function AuthCodeErrorPage() {
           </div>
 
           <p className="text-[10px] text-center text-gray-400 italic">
-            Clube de Desbravadores - Abrantes
+            Clube de Desbravadores - {CLUBE.terra}
           </p>
         </CardContent>
       </Card>

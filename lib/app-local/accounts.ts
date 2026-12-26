@@ -25,7 +25,7 @@ import {
 } from '@/utils/app-local'
 import { parseSignedRequest, verifyDeviceSignature } from './signing'
 import { createSuggestion, listSharedQuests, type SharedQuest } from '@/lib/vana-quest-suggestions-server'
-import { APP_LOCAL_CLUB } from './club'
+import { CLUBE } from '@/clube.config'
 
 type Fail = { error: string; status: number }
 
@@ -257,7 +257,7 @@ export async function handleSuggestFromApp(body: unknown): Promise<{ ok: true; t
 export async function handleClubQuests(body: unknown): Promise<{ clube: { id: string; nome: string }; quests: SharedQuest[] } | Fail> {
   const v = await activeLink(body, 'quests-clube')
   if ('error' in v) return v
-  return { clube: { id: APP_LOCAL_CLUB.id, nome: APP_LOCAL_CLUB.nome }, quests: await listSharedQuests() }
+  return { clube: { id: CLUBE.id, nome: CLUBE.nome }, quests: await listSharedQuests() }
 }
 
 // ── 6. Perfil ────────────────────────────────────────────────────────

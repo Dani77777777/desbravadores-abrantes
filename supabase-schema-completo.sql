@@ -23,6 +23,17 @@
 --   Corre numa só transação: se algo falhar, nada fica criado a meio.
 --   Só para um projeto VAZIO (não é uma migração para a base de produção).
 --
+-- CLUBE NOVO (mudar ANTES de correr; ver NOVO-CLUBE.md, ponto 2.3)
+--   • Nos Açores: trocar 'Europe/Lisbon' por 'Atlantic/Azores' no ficheiro todo.
+--   • hub_settings.club_name: o valor por omissão é o nome de Abrantes.
+--   O teste clube.config.test.ts confirma as duas coisas contra o clube.config.ts.
+--
+-- NÃO MUDAR
+--   • Nunca correr este ficheiro numa base que já tenha dados: usam-se as migrações.
+--   • Não editar uma função só aqui: a mudança faz-se numa migração e depois junta-se a este
+--     ficheiro. Várias contas estão repetidas no código (procurar por «sem mudar o SQL»).
+--   • Não apagar REVOKE, GRANT nem POLICY: são eles que protegem os dados dos membros.
+--
 -- DEPOIS DE CORRER (fora do SQL; ver README.md → "Base de dados")
 --   1. Fazer deploy da Edge Function send-push e criar o Database Webhook
 --      "INSERT em public.announcements" → send-push (modelo na secção 5).

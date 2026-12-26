@@ -8,6 +8,7 @@ import { shortDisplayName } from '@/utils/display-name'
 import { normalizeText } from '@/utils/text-normalization'
 import { levenshtein } from '@/utils/vana-coro/normalize'
 import { vanaQuestAwards, type AwardRow, type UnassignedGuest } from '@/utils/vana-quest-awards'
+import { CLUBE } from '@/clube.config'
 
 /** Lote enviado pela app (`buildResultBatch` do módulo vana-quest da app). */
 export interface VanaQuestBatch {
@@ -84,7 +85,7 @@ export type RecomputeResult = { ok: true; data: RecomputedBatch } | { ok: false;
 
 /** Data curta em Lisboa ("18/12/2026"), para a descrição dos pontos. */
 export function lisbonShortDate(iso: string): string {
-  return new Date(iso).toLocaleDateString('pt-PT', { timeZone: 'Europe/Lisbon', day: '2-digit', month: '2-digit', year: 'numeric' })
+  return new Date(iso).toLocaleDateString('pt-PT', { timeZone: CLUBE.fuso, day: '2-digit', month: '2-digit', year: 'numeric' })
 }
 
 /** O membro de nome mais parecido com o do convidado (para sugerir em "Por atribuir"), ou null. */

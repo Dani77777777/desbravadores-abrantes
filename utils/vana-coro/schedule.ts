@@ -5,7 +5,9 @@
 // em UTC, por isso as contas de dias fazem-se no calendário de Lisboa (a hora
 // de verão muda o desvio, mas a pergunta abre sempre às 18:00 locais).
 
-const TZ = 'Europe/Lisbon'
+import { CLUBE } from '@/clube.config'
+
+const TZ = CLUBE.fuso
 export const OPEN_HOUR = 18
 
 export const NORMAL_RHYTHM = { cadence_days: 7, open_days: 7 } as const

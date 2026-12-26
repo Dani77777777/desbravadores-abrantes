@@ -14,6 +14,7 @@ import {
   type RetroFormat,
   type SeasonHighlights,
 } from '@/utils/ranking-seasons'
+import { CLUBE } from '@/clube.config'
 
 type Retro = { year: number; closed: boolean; started_at: string | null; ended_at: string; highlights: SeasonHighlights }
 
@@ -69,7 +70,7 @@ export function RetrospectivePanel() {
       // Por omissão, a última época fechada (ou a aberta, se ainda não há nenhuma).
       setYear(list.find((y) => y.closed)?.year ?? list[0].year)
     })
-    toDataUrl(window.location.origin + '/images/Logo%20Desbravadores.png').then(setLogoDataUrl).catch(() => setLogoDataUrl(''))
+    toDataUrl(window.location.origin + CLUBE.imagens.logo).then(setLogoDataUrl).catch(() => setLogoDataUrl(''))
     return () => { cancelled = true }
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 

@@ -2,6 +2,7 @@ import { forwardRef, type ReactNode } from 'react'
 import { Compass, Flag, Flame, Handshake, Sprout, Star, type LucideIcon } from 'lucide-react'
 import { displayFont } from '@/components/landing/fonts'
 import { CREAM, NAVY, NightCamp, RED, YELLOW } from '@/components/share/cenario'
+import { CLUBE } from '@/clube.config'
 
 /**
  * Cartão de parabéns para o grupo do clube: a foto numa moldura de corda com o
@@ -241,7 +242,7 @@ export const BirthdayCard = forwardRef<HTMLDivElement, BirthdayCardProps>(functi
           «O Senhor te abençoe e te guarde.»
         </div>
         <div style={{ fontSize: 21, fontWeight: 600, color: 'rgba(255,247,223,0.75)', marginTop: 8 }}>
-          Números 6:24 · Desbravadores de Abrantes
+          Números 6:24 · {CLUBE.nome}
         </div>
       </div>
     </div>

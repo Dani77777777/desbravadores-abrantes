@@ -11,6 +11,7 @@ import { VW, VW_SCREEN_STYLE, VW_PANEL_STYLE, VW_SOFT_PULSE, TEAM_GRADIENT, team
 import { TEAM_LABELS } from '@/types/vana-words'
 import { enterFullscreen } from '@/utils/fullscreen'
 import type { VanaWordsSession, VanaWordsPlayer, VanaWordsWord, VanaWordsGuess, TeamId } from '@/types/vana-words'
+import { CLUBE } from '@/clube.config'
 
 interface ProjectorViewProps {
   session: VanaWordsSession
@@ -553,7 +554,7 @@ export function ProjectorView({ session: initSession, initialPlayers }: Projecto
             <img src="/images/VanaWords.png" alt="VanaWords" className="h-[clamp(2.25rem,6vh,4rem)] w-auto object-contain rounded-2xl" />
             <div>
               <div className={`${vwSerif.className} text-[clamp(1.125rem,2.8vh,1.875rem)] font-semibold`}>VanaWords</div>
-              <div className="text-[clamp(0.65rem,1.4vh,0.875rem)]" style={{ color: VW.mut }}>Clube de Desbravadores de Abrantes</div>
+              <div className="text-[clamp(0.65rem,1.4vh,0.875rem)]" style={{ color: VW.mut }}>{CLUBE.nomeCompleto}</div>
             </div>
           </div>
 

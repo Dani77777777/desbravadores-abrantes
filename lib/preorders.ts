@@ -71,6 +71,7 @@ export function preorderStatus(product: PreorderProduct, purchases: PreorderPurc
 }
 
 /**
+ * NÃO MUDAR sem mudar o SQL.
  * Parte de uma reserva paga que é para o fornecedor (igual a cofre_record_sale):
  * custo × quantidade, sem passar do que se pagou. O resto é margem do clube.
  */

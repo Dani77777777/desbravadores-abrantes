@@ -43,6 +43,7 @@ import {
 import { REOPEN_BATCH_SIZE, questionStatus, type QuestionStatus } from '@/utils/vana-coro/schedule'
 import { MIN_RESPONDENTS, QUESTIONS_PER_GAME, QUESTION_STATUS_LABELS, loanLabel } from '@/utils/vana-coro-labels'
 import type { VanaCoroQuestionWithStats, VanaCoroSettings } from '@/types/vana-coro'
+import { CLUBE } from '@/clube.config'
 
 interface Props {
   settings: VanaCoroSettings
@@ -61,7 +62,7 @@ function formatDate(iso: string | null): string {
     month: 'short',
     hour: '2-digit',
     minute: '2-digit',
-    timeZone: 'Europe/Lisbon',
+    timeZone: CLUBE.fuso,
   })
 }
 

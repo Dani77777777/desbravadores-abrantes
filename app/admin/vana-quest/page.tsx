@@ -9,6 +9,7 @@ import { isAdminRole } from '@/utils/permissions'
 import { GameAvailabilityBanner } from '../components/GameAvailabilityBanner'
 import { SuggestionsReview } from '@/components/vana-quest/SuggestionsReview'
 import { listPendingSuggestions } from '@/lib/vana-quest-suggestions-server'
+import { CLUBE } from '@/clube.config'
 
 export default async function VanaQuestAdminPage() {
   const supabase = await createClient()
@@ -35,7 +36,7 @@ export default async function VanaQuestAdminPage() {
     title: quest.title,
     description: quest.description,
     theme: quest.theme ?? 'normal',
-    createdLabel: new Date(quest.created_at).toLocaleDateString('pt-PT', { timeZone: 'Europe/Lisbon' }),
+    createdLabel: new Date(quest.created_at).toLocaleDateString('pt-PT', { timeZone: CLUBE.fuso }),
     questionCount: (quest.vana_quest_questions as any)?.[0]?.count ?? 0,
     sessionCount: (quest.vana_quest_sessions as any)?.[0]?.count ?? 0,
     // undefined = migração das sugestões por correr (o botão Partilhar não aparece)

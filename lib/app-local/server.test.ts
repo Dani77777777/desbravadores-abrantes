@@ -1,6 +1,7 @@
 // Fluxo completo da ativação e do pacote da app Vana Local, com um Supabase falso em memória.
 import { beforeAll, describe, expect, mock, test } from 'bun:test'
 import { generateKeyPairSync, createPublicKey, sign, verify } from 'node:crypto'
+import { CLUBE } from '@/clube.config'
 
 type Row = Record<string, unknown>
 const tables: Record<string, Row[]> = {
@@ -152,7 +153,7 @@ describe('Vana Local: ativação e pacote', () => {
     expect(verify(null, Buffer.from(res.dados), key, Buffer.from(res.assinatura, 'base64'))).toBe(true)
 
     const p = JSON.parse(res.dados)
-    expect(p.clube.nome).toBe('Desbravadores de Abrantes')
+    expect(p.clube.nome).toBe(CLUBE.nome)
     expect(p.membros.map((m: { nome: string }) => m.nome).sort()).toEqual(['Ana Costa', 'Daniel Coordenador', 'Rui Dirigente'])
     expect(p.membros.find((m: { nome: string }) => m.nome === 'Ana Costa').avatarDataUrl).toContain('data:image/webp')
     expect(p.conteudo['vana-quest']).toHaveLength(1) // a quest vazia não vai
@@ -490,7 +491,7 @@ describe('Fase 6: sugestões de VanaQuests e quests do clube', () => {
     expect(await s.setQuestShared('nao-existe', true)).toMatchObject({ status: 404 })
     const res = await a.handleClubQuests(signed('quests-clube', linkId))
     if ('error' in res) throw new Error(res.error)
-    expect(res.clube.id).toBe('abrantes')
+    expect(res.clube.id).toBe(CLUBE.id)
     expect(res.quests.map((q) => q.id)).toEqual(['q1'])
     expect(res.quests[0].questions.map((q) => q.question_order)).toEqual([0, 1])
     await a.unlinkMyPc(linkId, RUI)

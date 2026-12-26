@@ -2,6 +2,7 @@ import type { CSSProperties } from 'react'
 import Image from 'next/image'
 import { displayFont } from '@/components/landing/fonts'
 import { ClubBackdrop } from './ClubBackdrop'
+import { CLUBE } from '@/clube.config'
 
 const D = displayFont.className
 const delay = (ms: number) => ({ '--d': `${ms}ms` }) as CSSProperties
@@ -14,7 +15,7 @@ export function LogoStage() {
       <div className="lp-rise relative" style={delay(0)}>
         <div aria-hidden className="cs-glow absolute inset-[8%] rounded-full bg-yellow-400/25 blur-[7vh]" />
         <Image
-          src="/images/Logo Desbravadores.png"
+          src={CLUBE.imagens.logo}
           alt="Desbravadores"
           width={640}
           height={664}
@@ -26,7 +27,7 @@ export function LogoStage() {
         Desbravadores
       </p>
       <h1 className={`${D} lp-rise relative mt-[1vh] text-[11vh] font-extrabold leading-none tracking-tight`} style={delay(300)}>
-        Abrantes
+        {CLUBE.terraCurta}
       </h1>
     </div>
   )

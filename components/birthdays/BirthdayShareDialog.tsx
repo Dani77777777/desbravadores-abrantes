@@ -10,6 +10,7 @@ import { useShareImage } from '@/components/share/useShareImage'
 import { ageAtNextBirthday, isBirthdayToday } from '@/utils/birth-date'
 import { shortDisplayName } from '@/utils/display-name'
 import { BIRTHDAY_SIZES, BirthdayCard, type BirthdayFormat } from './BirthdayCard'
+import { CLUBE } from '@/clube.config'
 
 export interface BirthdayMember {
   id: string
@@ -28,7 +29,7 @@ const defaultMessage = (firstName: string, isToday: boolean) =>
   [
     `🎉 Parabéns, ${firstName}! 🎂`,
     '',
-    `${isToday ? 'Hoje é o teu dia! ' : ''}O Clube de Desbravadores de Abrantes deseja-te um dia muito feliz. Que Deus te abençoe em mais um ano de vida! 🙏`,
+    `${isToday ? 'Hoje é o teu dia! ' : ''}O ${CLUBE.nomeCompleto} deseja-te um dia muito feliz. Que Deus te abençoe em mais um ano de vida! 🙏`,
     '',
     'Maranata! ⛺',
   ].join('\n')
@@ -60,7 +61,7 @@ function ShareBody({ member }: { member: BirthdayMember }) {
     let cancelled = false
     Promise.allSettled([
       member.avatar_url ? toSmallDataUrl(member.avatar_url, 900, 'image/jpeg') : Promise.resolve(''),
-      toSmallDataUrl('/images/Logo%20Desbravadores.png', 400, 'image/png'),
+      toSmallDataUrl(CLUBE.imagens.logo, 400, 'image/png'),
     ]).then(([photo, logo]) => {
       if (cancelled) return
       setAssets({

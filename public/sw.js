@@ -1,5 +1,8 @@
 // Service Worker for Web Push Notifications
-// Desbravadores Abrantes
+//
+// CLUBE NOVO: mudar o nome do clube em `const title` (mais abaixo). Os ficheiros de public/ não
+// leem o clube.config.ts; o teste clube.config.test.ts avisa se ficar diferente.
+// NÃO MUDAR o nome nem o sítio deste ficheiro: os telemóveis já subscritos procuram-no em /sw.js.
 
 self.addEventListener('push', (event) => {
   console.log('[SW] Push received:', event);
@@ -19,7 +22,7 @@ self.addEventListener('push', (event) => {
   const title = data.title || 'Desbravadores Abrantes';
   const options = {
     body: data.message || data.body || '',
-    icon: '/images/desbravadores.png', // This one exists
+    icon: '/images/desbravadores.png', // NÃO apagar esta imagem: só é usada aqui
     badge: '/images/desbravadores.png',
     tag: 'announcement-' + (data.id || Date.now()),
     data: {

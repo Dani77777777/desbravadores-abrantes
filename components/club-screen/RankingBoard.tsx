@@ -24,6 +24,7 @@ import {
   type RankingView,
 } from '@/utils/ranking'
 import { ClubBackdrop } from './ClubBackdrop'
+import { CLUBE } from '@/clube.config'
 
 const D = displayFont.className
 const delay = (ms: number) => ({ '--d': `${ms}ms` }) as CSSProperties
@@ -199,7 +200,7 @@ export function RankingBoard({ settings }: { settings: RankingSettings }) {
       {/* Cabeçalho fixo */}
       <header className="absolute inset-x-0 top-0 z-20 flex items-center justify-between gap-[3vh] bg-gradient-to-b from-blue-950 via-blue-950/85 to-transparent px-[5vh] pb-[4vh] pt-[2.5vh]">
         <div className="flex min-w-0 items-center gap-[2vh]">
-          <Image src="/images/Logo Desbravadores.png" alt="" width={160} height={166} className="h-[7vh] w-auto" />
+          <Image src={CLUBE.imagens.logo} alt="" width={160} height={166} className="h-[7vh] w-auto" />
           <div className="min-w-0">
             <p className="flex items-center gap-[1vh] text-[1.7vh] font-semibold uppercase tracking-[0.3em] text-yellow-300">
               <Trophy className="h-[1.8vh] w-[1.8vh]" /> Ranking
@@ -292,7 +293,7 @@ export function RankingBoard({ settings }: { settings: RankingSettings }) {
               )}
 
               <div className="mt-[6vh] flex items-center justify-center gap-[1.5vh] text-[2vh] font-semibold uppercase tracking-[0.3em] text-blue-200/40">
-                <ViewIcon className="h-[2vh] w-[2vh]" /> Desbravadores Abrantes
+                <ViewIcon className="h-[2vh] w-[2vh]" /> {CLUBE.nomeCurto}
               </div>
             </div>
           )}

@@ -2,6 +2,8 @@
 // Os adultos entram nas contas das crianças da mesma família; as crianças não entram em
 // conta nenhuma. Funções puras, partilhadas pelo servidor, pelo perfil e pela administração.
 
+import { CLUBE } from '@/clube.config'
+
 export type FamilyKind = 'adult' | 'child'
 
 export type ClubFamilyMember = {
@@ -27,8 +29,8 @@ export const ADULT_AGE = 18
 export const FAMILY_INVITE_HOURS = 48
 export const FAMILY_CODE_LENGTH = 8
 export const FAMILY_JOIN_PATH = '/familia'
-/** Domínio dos emails internos dos perfis criados pela família (não recebem nada). */
-export const MANAGED_EMAIL_DOMAIN = 'family.desbravadores-abrantes.invalid'
+/** Domínio dos emails internos dos perfis criados pela família (não recebem nada). NÃO MUDAR com perfis já criados: ver clube.config.ts. */
+export const MANAGED_EMAIL_DOMAIN = CLUBE.dominioPerfisCrianca
 
 export function ageOn(birthDate: string | null | undefined, today: Date = new Date()): number | null {
   if (!birthDate || !/^\d{4}-\d{2}-\d{2}/.test(birthDate)) return null

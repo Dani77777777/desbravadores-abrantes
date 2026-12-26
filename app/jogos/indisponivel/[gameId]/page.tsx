@@ -6,11 +6,12 @@ import { createClient } from '@/utils/supabase/server'
 import { Navbar } from '@/components/layout/Navbar'
 import { fetchGameSetting, gameVisibilityFor, getGame } from '@/utils/games'
 import { effectiveRole } from '@/utils/permissions'
+import { CLUBE } from '@/clube.config'
 
 export const dynamic = 'force-dynamic'
 
 export const metadata: Metadata = {
-  title: 'Jogo indisponível — Desbravadores de Abrantes',
+  title: `Jogo indisponível — ${CLUBE.nome}`,
   robots: { index: false },
 }
 

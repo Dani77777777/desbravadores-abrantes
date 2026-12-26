@@ -20,7 +20,9 @@ serve(async (req) => {
       Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
     )
 
-    // Configure web-push VAPID keys
+    // CLUBE NOVO: definir o segredo VAPID_EMAIL (o email abaixo é só o de reserva, de Abrantes).
+    // NÃO MUDAR o par de chaves com o site em uso: quem já ativou as notificações deixa de as receber.
+    // A pública tem de ser a mesma de NEXT_PUBLIC_VAPID_PUBLIC_KEY na Vercel.
     webpush.setVapidDetails(
       'mailto:' + (Deno.env.get('VAPID_EMAIL') || 'admin@desbravadoresabrantes.pt'),
       Deno.env.get('VAPID_PUBLIC_KEY')!,

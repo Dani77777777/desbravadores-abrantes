@@ -144,7 +144,7 @@ export function parseEurInput(raw: string): number | null {
   return cents > 0 ? cents : null
 }
 
-/** Sinal de um movimento no "em mão" (igual a public.cofre_sign). */
+/** NÃO MUDAR sem mudar o SQL: sinal de um movimento no "em mão", igual a public.cofre_sign. */
 export function movementSign(kind: CashMovementKind, reversedKind?: CashMovementKind | null): number {
   const base = (k: CashMovementKind | null | undefined) =>
     k === 'venda' || k === 'entrada_outra' || k === 'abertura' || k === 'passagem_entrada' || k === 'sobra_fornecedor'

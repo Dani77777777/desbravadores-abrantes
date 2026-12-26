@@ -18,7 +18,7 @@ interface Props {
   station: VanaTrilhaStation
   rewards: VanaTrilhaRewards | null
   playerName: string | null
-  /** Ex.: "desbravadores-abrantes.vercel.app" */
+  /** Ex.: "desbravadores-angra.vercel.app" */
   siteHost: string
 }
 

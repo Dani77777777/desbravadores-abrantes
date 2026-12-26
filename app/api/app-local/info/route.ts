@@ -1,11 +1,12 @@
 import { NextResponse } from 'next/server'
 import { APP_LOCAL_API_VERSION, APP_LOCAL_MIN_APP_VERSION } from '@/utils/app-local'
-import { APP_LOCAL_CLUB } from '@/lib/app-local/club'
+import { CLUBE } from '@/clube.config'
 import { AppLocalConfigError, sitePublicKey } from '@/lib/app-local/signing'
 import type { AppLocalInfo } from '@/types/app-local'
 
 // App Vana Local: quem é este clube e com que chave assina o pacote oficial.
 // Público (a app pergunta antes de ativar, e "Outro clube" valida o endereço aqui).
+// NÃO MUDAR os nomes dos campos: é o que as apps já instaladas leem.
 export const dynamic = 'force-dynamic'
 
 export async function GET() {
@@ -14,7 +15,7 @@ export async function GET() {
       app: 'vana-local',
       apiVersion: APP_LOCAL_API_VERSION,
       versaoMinimaApp: APP_LOCAL_MIN_APP_VERSION,
-      clube: { id: APP_LOCAL_CLUB.id, nome: APP_LOCAL_CLUB.nome },
+      clube: { id: CLUBE.id, nome: CLUBE.nome },
       chavePublica: sitePublicKey(),
     }
     return NextResponse.json(info, { headers: { 'Cache-Control': 'no-store' } })

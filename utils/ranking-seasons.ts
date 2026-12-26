@@ -1,7 +1,9 @@
 // Épocas do ranking: tipos dos destaques (JSON de ranking_season_highlights),
 // datas em hora de Lisboa e a divisão da retrospetiva em imagens. Lógica pura.
 
-const TZ = 'Europe/Lisbon'
+import { CLUBE } from '@/clube.config'
+
+const TZ = CLUBE.fuso
 
 // ── Datas (hora de Lisboa) ─────────────────────────────────────────────
 

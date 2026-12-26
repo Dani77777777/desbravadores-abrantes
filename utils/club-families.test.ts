@@ -3,6 +3,7 @@ import {
   ageOn, canEnterAccount, cleanFamilyName, cleanOwnEmail, defaultFamilyKind, familyKindLabel, isGrownChild, isManagedEmail,
   normalizeFamilyCode, sortFamilyMembers, suggestedFamilyName,
 } from './club-families'
+import { CLUBE } from '@/clube.config'
 
 const today = new Date(2026, 10, 1) // 1 de novembro de 2026
 
@@ -38,7 +39,7 @@ test('criança que já fez 18 anos fica assinalada', () => {
 })
 
 test('emails internos dos perfis da família', () => {
-  expect(isManagedEmail('family-123@family.desbravadores-abrantes.invalid')).toBe(true)
+  expect(isManagedEmail(`family-123@${CLUBE.dominioPerfisCrianca}`)).toBe(true)
   expect(isManagedEmail('pri@gmail.com')).toBe(false)
   expect(isManagedEmail(null)).toBe(false)
 })
@@ -72,5 +73,5 @@ test('email próprio: limpo, válido e nunca o domínio interno', () => {
   expect(cleanOwnEmail('sem-arroba')).toBeNull()
   expect(cleanOwnEmail('a b@gmail.com')).toBeNull()
   expect(cleanOwnEmail('x@gmail')).toBeNull()
-  expect(cleanOwnEmail('family-1@family.desbravadores-abrantes.invalid')).toBeNull()
+  expect(cleanOwnEmail(`family-1@${CLUBE.dominioPerfisCrianca}`)).toBeNull()
 })

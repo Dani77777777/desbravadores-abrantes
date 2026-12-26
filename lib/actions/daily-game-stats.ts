@@ -8,7 +8,7 @@ export type DailyPlayersStats = {
 
 /**
  * Conta jogadores distintos que tiveram uma sessão atualizada no dia do clube
- * (Europe/Lisbon). Os jogos diários mantêm uma sessão por utilizador e modo,
+ * (fuso em clube.config.ts). Os jogos diários mantêm uma sessão por utilizador e modo,
  * por isso contamos `user_id`, e não o número de sessões/modos.
  */
 export async function getDailyPlayersStats(table: 'vantur_sessions' | 'vana_codigo_sessions'): Promise<DailyPlayersStats> {

@@ -2,6 +2,7 @@
 
 import { forwardRef } from 'react'
 import type { VanaCampSide } from '@/types/vana-camp'
+import { CLUBE } from '@/clube.config'
 
 interface Winner {
   id: string
@@ -141,7 +142,7 @@ export const VanaCampVictoryCard = forwardRef<HTMLDivElement, Props>(
 
         {/* Marca d'água */}
         <p className="text-white/40 text-sm font-bold tracking-[0.3em] z-10">
-          DESBRAVADORES ABRANTES &middot; {date}
+          {CLUBE.nomeCurto.toUpperCase()} &middot; {date}
         </p>
       </div>
     )

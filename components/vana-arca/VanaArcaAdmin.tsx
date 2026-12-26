@@ -11,6 +11,7 @@ import { processPayoutsNow, saveVanaArcaSettings, type VanaArcaAdminPreview } fr
 import { WEEKDAY_NAMES, formatAverage, nextPrizeAt, normalizePrizeTime } from '@/utils/vana-arca'
 import type { VanaArcaPayoutRow, VanaArcaSettings } from '@/types/vana-arca'
 import { prizeDateLabel } from './ArcaBoards'
+import { CLUBE } from '@/clube.config'
 
 interface Props {
   initialSettings: VanaArcaSettings
@@ -65,7 +66,7 @@ function NumberField({ id, label, value, onChange, hint }: { id: string; label: 
 }
 
 const fmtShort = (iso: string) =>
-  new Date(iso).toLocaleString('pt-PT', { timeZone: 'Europe/Lisbon', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+  new Date(iso).toLocaleString('pt-PT', { timeZone: CLUBE.fuso, day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
 
 export default function VanaArcaAdmin({ initialSettings, preview, history }: Props) {
   const router = useRouter()

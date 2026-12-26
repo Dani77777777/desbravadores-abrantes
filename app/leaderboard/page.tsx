@@ -9,6 +9,7 @@ import { Podium, RankList, delay, sortRanking, type RankingRow, type RankingType
 import { NationalPosition } from '@/components/leaderboard/NationalPosition'
 import { SeasonHistory } from '@/components/leaderboard/SeasonHistory'
 import { loadSeasonHistory, loadSeasonSettings, processRankingSeasonReset } from '@/lib/ranking-seasons-server'
+import { CLUBE } from '@/clube.config'
 
 const D = displayFont.className
 
@@ -48,7 +49,7 @@ async function getLeaderboardData(): Promise<RankingRow[]> {
 }
 
 const lisbonDateTime = new Intl.DateTimeFormat('pt-PT', {
-  day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Lisbon',
+  day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: CLUBE.fuso,
 })
 
 export default async function LeaderboardPage() {

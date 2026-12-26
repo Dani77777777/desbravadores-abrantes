@@ -8,6 +8,7 @@ import { assignAppLocalPoints, discardAppLocalPoints, revokeAppLocalDevice } fro
 import type { RejectedBatch, UnassignedItem } from '@/lib/app-local/results'
 import { DEVICE_STATUS_LABELS, deviceStatus, type DeviceStatus } from '@/utils/app-local'
 import type { DeviceListItem } from '@/lib/app-local/server'
+import { CLUBE } from '@/clube.config'
 
 const STATUS_COLORS: Record<DeviceStatus, string> = {
   active: 'bg-green-100 text-green-700',
@@ -16,7 +17,7 @@ const STATUS_COLORS: Record<DeviceStatus, string> = {
 }
 
 function fmt(iso: string | null) {
-  return iso ? new Date(iso).toLocaleString('pt-PT', { timeZone: 'Europe/Lisbon', dateStyle: 'short', timeStyle: 'short' }) : '—'
+  return iso ? new Date(iso).toLocaleString('pt-PT', { timeZone: CLUBE.fuso, dateStyle: 'short', timeStyle: 'short' }) : '—'
 }
 
 /** Pontos de um convidado que não escolheu a quem doar: atribuir a um membro ou descartar. */

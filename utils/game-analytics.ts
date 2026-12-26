@@ -3,6 +3,7 @@
 // jogo + jogador + modo + dia do clube. Sem React nem Supabase: só contas.
 
 import { lisbonDateString } from '@/utils/vana-codigo/day'
+import { CLUBE } from '@/clube.config'
 
 export const SINGLEPLAYER_GAMES = ['vantur', 'vana-trilha', 'vana-codigo', 'vana-sentinela', 'vana-arca'] as const
 export type SingleplayerGameId = (typeof SINGLEPLAYER_GAMES)[number]
@@ -164,7 +165,7 @@ function pointsPerPlay(list: GamePlay[]): number | null {
 
 function lisbonHour(iso: string): number {
   return Number(
-    new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Lisbon', hour: '2-digit', hourCycle: 'h23' }).format(new Date(iso)),
+    new Intl.DateTimeFormat('en-GB', { timeZone: CLUBE.fuso, hour: '2-digit', hourCycle: 'h23' }).format(new Date(iso)),
   )
 }
 

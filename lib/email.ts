@@ -9,8 +9,9 @@
 
 import crypto from 'crypto'
 import nodemailer from 'nodemailer'
+import { CLUBE } from '@/clube.config'
 
-const CLUB_NAME = 'Desbravadores de Abrantes'
+const CLUB_NAME = CLUBE.nome
 
 export function isEmailConfigured() {
   return !!process.env.GMAIL_USER && !!process.env.GMAIL_APP_PASSWORD
@@ -36,6 +37,7 @@ export function fromAddress() {
 
 // ── Deixar de receber ────────────────────────────────────────
 // O link leva o id do membro assinado com HMAC, para funcionar sem sessão iniciada.
+// NÃO MUDAR o texto assinado (`invites:<id>`): os links dos emails já enviados deixavam de servir.
 // A chave é a service role (já é segredo do servidor); se for rodada, os links
 // antigos deixam de funcionar, o que é aceitável.
 
@@ -61,7 +63,7 @@ function esc(value: string) {
 }
 
 function lisbon(iso: string, opts: Intl.DateTimeFormatOptions) {
-  return new Date(iso).toLocaleString('pt-PT', { timeZone: 'Europe/Lisbon', ...opts })
+  return new Date(iso).toLocaleString('pt-PT', { timeZone: CLUBE.fuso, ...opts })
 }
 
 export type InviteEvent = {

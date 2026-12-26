@@ -2,8 +2,9 @@ import Link from 'next/link'
 import { MailX, CheckCircle2 } from 'lucide-react'
 import { isValidUnsubscribeToken } from '@/lib/email'
 import { displayFont } from '@/components/landing/fonts'
+import { CLUBE } from '@/clube.config'
 
-export const metadata = { title: 'Convites por email · Desbravadores de Abrantes' }
+export const metadata = { title: `Convites por email · ${CLUBE.nome}` }
 
 export default async function UnsubscribePage({ searchParams }: { searchParams: Promise<{ u?: string; t?: string; ok?: string }> }) {
   const { u = '', t = '', ok } = await searchParams

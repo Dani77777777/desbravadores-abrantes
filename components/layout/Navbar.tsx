@@ -18,6 +18,7 @@ import { createClient } from '@/utils/supabase/client'
 import { usePathname, useRouter } from 'next/navigation'
 import { isAdminRole, isHelper, helperLabel } from '@/utils/permissions'
 import { displayFont } from '@/components/landing/fonts'
+import { CLUBE } from '@/clube.config'
 
 interface NavbarProps {
   user: any
@@ -145,14 +146,14 @@ export function Navbar({ user, profile }: NavbarProps) {
         <div className="flex h-16 items-center justify-between gap-4">
           <Link href="/" className="group flex shrink-0 items-center gap-2.5">
             <img
-              src="/images/Logo Desbravadores.png"
+              src={CLUBE.imagens.logo}
               alt="Logo"
               className="h-9 w-auto drop-shadow-[0_2px_8px_rgba(250,204,21,.25)] transition-transform duration-300 group-hover:-rotate-6 group-hover:scale-110"
             />
             <span className={`${displayFont.className} text-lg font-extrabold leading-none tracking-tight sm:text-xl`}>
-              <span className={user ? 'xl:hidden' : 'sm:hidden'}>DBV <span className="text-yellow-400">Abrantes</span></span>
+              <span className={user ? 'xl:hidden' : 'sm:hidden'}>DBV <span className="text-yellow-400">{CLUBE.terraCurta}</span></span>
               <span className={user ? 'hidden xl:inline' : 'hidden sm:inline'}>
-                Desbravadores <span className="text-yellow-400">Abrantes</span>
+                Desbravadores <span className="text-yellow-400">{CLUBE.terraCurta}</span>
               </span>
             </span>
           </Link>

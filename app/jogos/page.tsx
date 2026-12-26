@@ -8,6 +8,7 @@ import { GameModeHeader } from '@/components/games/GameModeHeader';
 import { effectiveRole } from '@/utils/permissions';
 import { displayFont } from '@/components/landing/fonts';
 import { SiteFooter } from '@/components/landing/SiteFooter';
+import { CLUBE } from '@/clube.config';
 
 const D = displayFont.className;
 
@@ -248,7 +249,7 @@ export default async function GamesHubPage() {
                           <p className="mt-3 flex items-center gap-1.5 text-xs font-bold text-amber-300">
                             <Sparkles className="h-3 w-3" />
                             Pontos a {game.bonus.multiplier === 2 ? 'dobrar' : `×${formatMultiplier(game.bonus.multiplier)}`}
-                            {game.bonus.endsAt && ` até ${game.bonus.endsAt.toLocaleString('pt-PT', { timeZone: 'Europe/Lisbon', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}`}
+                            {game.bonus.endsAt && ` até ${game.bonus.endsAt.toLocaleString('pt-PT', { timeZone: CLUBE.fuso, day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}`}
                           </p>
                         )}
 
@@ -256,7 +257,7 @@ export default async function GamesHubPage() {
                           <p className="mt-3 flex items-center gap-1.5 text-xs font-semibold text-amber-300/80">
                             <Sparkles className="h-3 w-3" />
                             Pontos a {game.upcomingBonus.configured === 2 ? 'dobrar' : `×${formatMultiplier(game.upcomingBonus.configured)}`}
-                            {` a partir de ${game.upcomingBonus.startsAt.toLocaleString('pt-PT', { timeZone: 'Europe/Lisbon', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}`}
+                            {` a partir de ${game.upcomingBonus.startsAt.toLocaleString('pt-PT', { timeZone: CLUBE.fuso, day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}`}
                           </p>
                         )}
 

@@ -5,7 +5,7 @@ import { Copy, Download, Loader2, Share2 } from 'lucide-react'
 import { Textarea } from '@/components/ui/textarea'
 import { slug, toSmallDataUrl } from '@/components/share/imagem'
 import { useShareImage } from '@/components/share/useShareImage'
-import { CLUBE } from './clube'
+import { CLUBE } from '@/clube.config'
 import { DESENHOS, TAM, type Formato, type Foto } from './desenhos'
 import { mensagemPadrao, saudacao, type DesenhoId, type Festividade } from './epoca'
 
@@ -80,7 +80,7 @@ export function Gerador({ festividade, ano, assinatura, nomeFicheiro = assinatur
 
   useEffect(() => {
     let cancelado = false
-    toSmallDataUrl(CLUBE.logo, 400, 'image/png')
+    toSmallDataUrl(CLUBE.imagens.logo, 400, 'image/png')
       .catch(() => '')
       .then((l) => { if (!cancelado) setLogo(l) })
     return () => { cancelado = true }

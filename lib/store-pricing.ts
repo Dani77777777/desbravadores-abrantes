@@ -16,7 +16,7 @@
 // ---------------------------------------------------------------------------
 
 // Escalões do desconto por quantidade (por encomenda, unidades do mesmo artigo).
-// ATENÇÃO: manter igual a public.store_volume_discount_percent no Supabase.
+// NÃO MUDAR sem mudar o SQL: manter igual a public.store_volume_discount_percent no Supabase.
 export const VOLUME_DISCOUNT_TIERS: readonly { minQty: number; percent: number }[] = [
   { minQty: 5, percent: 5 },
   { minQty: 10, percent: 10 },

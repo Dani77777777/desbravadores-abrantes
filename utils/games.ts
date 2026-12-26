@@ -4,6 +4,10 @@
 // e pelo middleware. Não importar nada de React/servidor aqui: o middleware também
 // usa este ficheiro. Para adicionar um jogo novo basta acrescentar uma entrada a GAMES.
 //
+// NÃO MUDAR os `id` nem os `href`: o id está gravado na base de dados (game_settings, game_plays,
+// campanhas de pontos) e o href em links e QR codes já partilhados. Título, descrição, imagem e
+// cor podem mudar à vontade. Para esconder um jogo usa-se Gestão → Jogos, não se apaga daqui.
+//
 // A disponibilidade vive na tabela `game_settings` (supabase-migration-game-settings.sql).
 // Um jogo sem linha na tabela (ou se a tabela ainda não existir) conta como ativo para todos,
 // salvo se a entrada em GAMES tiver `defaultAccess` (jogos-surpresa que nascem escondidos).

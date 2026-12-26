@@ -12,6 +12,7 @@ import { useDrawerRaffle, DrawerRaffleReel } from './raffle'
 import { CinematicPodium } from '@/components/game-podium/CinematicPodium'
 import { VS, VS_SCREEN_STYLE, vsHand, vsSans } from './theme'
 import { Pencil, Users } from 'lucide-react'
+import { CLUBE } from '@/clube.config'
 
 interface ProjectorViewProps {
   session: VanaSketchSession
@@ -215,7 +216,7 @@ function ProjectorLobby({ session, players, joinUrl }: { session: VanaSketchSess
       <div className="flex flex-wrap items-center justify-center gap-8">
         <div className="text-center">
           <p className="text-sm font-bold uppercase tracking-widest" style={{ color: VS.mut }}>
-            Entra em <span className="text-white">desbravadores-abrantes</span> → Jogos → VanaSketch
+            Entra em <span className="text-white">{CLUBE.siteHost.replace(/\.vercel\.app$/, '')}</span> → Jogos → VanaSketch
           </p>
           <p className="mt-3 font-mono text-8xl font-black tracking-[0.3em]" style={{ color: VS.amber }}>
             {session.code}

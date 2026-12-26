@@ -1,6 +1,8 @@
 // Confirmação de presença ("Vou / Não vou") nos eventos que a pedem.
 // É só a intenção do membro — a presença real é validada pela liderança (event_attendance).
 
+import { CLUBE } from '@/clube.config'
+
 export type RsvpEvent = {
   id: string
   start_at: string
@@ -57,7 +59,7 @@ export function rsvpRank(answer: boolean | undefined): number {
 /** "sáb., 12/10 às 18:00" */
 export function fmtRsvpDeadline(iso: string): string {
   const d = new Date(iso)
-  const day = d.toLocaleDateString('pt-PT', { weekday: 'short', day: '2-digit', month: '2-digit', timeZone: 'Europe/Lisbon' })
-  const time = d.toLocaleTimeString('pt-PT', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Lisbon' })
+  const day = d.toLocaleDateString('pt-PT', { weekday: 'short', day: '2-digit', month: '2-digit', timeZone: CLUBE.fuso })
+  const time = d.toLocaleTimeString('pt-PT', { hour: '2-digit', minute: '2-digit', timeZone: CLUBE.fuso })
   return `${day} às ${time}`
 }

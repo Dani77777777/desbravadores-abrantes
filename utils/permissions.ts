@@ -5,6 +5,12 @@
 // acesso de gestão de um dirigente/coordenador. Estas funções calculam o cargo
 // EFETIVO a usar no gating de UI no cliente/servidor (as RLS já tratam disto na BD).
 
+//
+// NÃO MUDAR: isto só decide o que se MOSTRA. Quem protege os dados são as regras (RLS) da base
+// de dados; mudar aqui não dá nem tira acesso a ninguém.
+
+// As chaves (rebentos, ticoes…) são os valores do enum da base de dados: NÃO MUDAR. Os nomes à
+// direita podem mudar, mas estão repetidos noutros ficheiros (procurar por SECTION_LABELS).
 export const SECTION_LABELS: Record<string, string> = {
   rebentos: 'Rebentos',
   ticoes: 'Tições',

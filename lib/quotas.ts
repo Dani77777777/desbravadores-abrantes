@@ -8,6 +8,7 @@
 // =============================================
 
 import { toCents, type PaymentMethod } from './cofre'
+import { CLUBE } from '@/clube.config'
 
 export type QuotaPeriodicity = 'mensal' | 'anual'
 export type QuotaPaymentStatus = 'a_confirmar' | 'confirmado' | 'recusado' | 'cancelado' | 'anulado'
@@ -276,7 +277,7 @@ const addMonths = (iso: string, n: number) => {
   return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-01`
 }
 
-/** Último dia de um período que começa em `startsOn` (igual a public.quota_period_end). */
+/** NÃO MUDAR sem mudar o SQL: último dia de um período que começa em `startsOn`, igual a public.quota_period_end. */
 export function quotaPeriodEnd(startsOn: string, periodicity: QuotaPeriodicity): string {
   const next = new Date(Date.UTC(Number(startsOn.slice(0, 4)), Number(startsOn.slice(5, 7)) - 1 + (periodicity === 'anual' ? 12 : 1), 0))
   return `${next.getUTCFullYear()}-${String(next.getUTCMonth() + 1).padStart(2, '0')}-${String(next.getUTCDate()).padStart(2, '0')}`
@@ -395,4 +396,4 @@ export const chargeKind = (c: Pick<QuotaCharge, 'kind' | 'period_id'>): ChargeKi
 
 /** Dia de Lisboa (YYYY-MM-DD) de um timestamp. */
 export const lisbonDay = (iso: string) =>
-  new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Lisbon', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(iso))
+  new Intl.DateTimeFormat('en-CA', { timeZone: CLUBE.fuso, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(iso))

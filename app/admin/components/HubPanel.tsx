@@ -7,6 +7,7 @@ import { Globe2, KeyRound, Copy, ShieldOff, AlertTriangle, ImageIcon, Store, Tro
 import { GAMES } from '@/utils/games'
 import { DIAS_DUELOS, type DiaDuelos } from '@/utils/hub-vanaduelo'
 import { definirFotosHub, definirLojaHub, definirNomeClubeHub, gerarTokenHub, revogarTokenHub } from '@/lib/actions/hub'
+import { CLUBE } from '@/clube.config'
 
 export type HubEstado = {
   club_name: string
@@ -42,7 +43,7 @@ export type HubLotePontos = {
 const nomeJogo = (id: string) => GAMES.find((g) => g.id === id)?.title ?? id
 
 const fmt = (iso: string | null) =>
-  iso ? new Date(iso).toLocaleString('pt-PT', { timeZone: 'Europe/Lisbon', dateStyle: 'short', timeStyle: 'short' }) : '—'
+  iso ? new Date(iso).toLocaleString('pt-PT', { timeZone: CLUBE.fuso, dateStyle: 'short', timeStyle: 'short' }) : '—'
 
 /** "2026-12-25" → "25/12/2026". */
 const fmtDia = (dia: string) => dia.split('-').reverse().join('/')

@@ -1,7 +1,7 @@
 import type { CSSProperties, ReactNode } from 'react'
 import { displayFont } from '@/components/landing/fonts'
 import { RED, YELLOW } from '@/components/share/cenario'
-import { CLUBE } from '../clube'
+import { CLUBE } from '@/clube.config'
 import type { Frase } from '../epoca'
 
 /**

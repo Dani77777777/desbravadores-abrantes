@@ -13,6 +13,7 @@ import {
 import { Button } from '@/components/ui/button'
 import { Printer, Download, Eye, FileText, Share2, QrCode } from 'lucide-react'
 import { toast } from 'sonner'
+import { CLUBE } from '@/clube.config'
 
 interface QrPrintDialogProps {
   code: string
@@ -128,7 +129,7 @@ export function QrPrintDialog({ code, title }: QrPrintDialogProps) {
         </head>
         <body>
           <div class="container">
-            <div class="club-name">Desbravadores Abrantes</div>
+            <div class="club-name">${CLUBE.nomeCurto}</div>
             <div class="qr-wrapper">
               ${qrSvg}
             </div>
@@ -197,7 +198,7 @@ export function QrPrintDialog({ code, title }: QrPrintDialogProps) {
             ref={printRef}
             className="bg-white p-8 rounded-3xl shadow-xl border border-blue-50 flex flex-col items-center space-y-4 animate-in fade-in zoom-in duration-300"
           >
-            <div className="text-blue-900 font-black text-lg tracking-tighter uppercase mb-2">Desbravadores Abrantes</div>
+            <div className="text-blue-900 font-black text-lg tracking-tighter uppercase mb-2">{CLUBE.nomeCurto}</div>
             
             <div className="relative p-4 bg-white border-4 border-blue-900 rounded-2xl">
                 <QRCodeSVG
@@ -206,7 +207,7 @@ export function QrPrintDialog({ code, title }: QrPrintDialogProps) {
                 level="H"
                 includeMargin={false}
                 imageSettings={{
-                    src: "/images/Logo Desbravadores.png",
+                    src: CLUBE.imagens.logo,
                     x: undefined,
                     y: undefined,
                     height: 50,

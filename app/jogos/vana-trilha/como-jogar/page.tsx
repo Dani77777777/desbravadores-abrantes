@@ -14,15 +14,16 @@ import {
 } from '@/components/vana-trilha/how-to-play-content'
 import { STATION_THEME } from '@/utils/vana-trilha-labels'
 import { VANATRILHA_STATIONS } from '@/types/vana-trilha'
+import { CLUBE } from '@/clube.config'
 
 const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL && !process.env.NEXT_PUBLIC_SITE_URL.includes('localhost')
   ? process.env.NEXT_PUBLIC_SITE_URL
-  : 'https://desbravadores-abrantes.vercel.app'
+  : CLUBE.siteUrl
 ).replace(/\/$/, '')
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
-  title: 'Como jogar o VanaTrilha — Desbravadores de Abrantes',
+  title: `Como jogar o VanaTrilha — ${CLUBE.nome}`,
   description:
     'Responde a perguntas da Bíblia e leva o teu peão do Egito até à Terra Prometida. Uma etapa nova todos os dias.',
   alternates: { canonical: '/jogos/vana-trilha/como-jogar' },
@@ -30,7 +31,7 @@ export const metadata: Metadata = {
     title: 'VanaTrilha — A Rota da Promessa',
     description: 'O novo desafio bíblico diário do clube. Vê aqui como se joga.',
     url: '/jogos/vana-trilha/como-jogar',
-    siteName: 'Desbravadores de Abrantes',
+    siteName: CLUBE.nome,
     locale: 'pt_PT',
     images: [
       {

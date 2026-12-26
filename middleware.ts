@@ -8,6 +8,9 @@ export async function middleware(request: NextRequest) {
 export const config = {
   matcher: [
     /*
+     * NÃO MUDAR sem testar com e sem sessão: o que passar por aqui e não estiver na lista de
+     * páginas públicas (utils/supabase/middleware.ts) é mandado para o /login.
+     *
      * Match all request paths except for the ones starting with:
      * - _next/static (static files)
      * - _next/image (image optimization files)

@@ -2,6 +2,8 @@
 // A pesquisa usa o Nominatim (OpenStreetMap): grátis e sem chave, mas com regras —
 // no máximo 1 pedido por segundo e nunca a cada tecla (só ao carregar em "Procurar").
 
+import { CLUBE } from '@/clube.config'
+
 export type EventPlace = {
   location?: string | null
   location_lat?: number | null
@@ -10,8 +12,8 @@ export type EventPlace = {
 
 export type Coords = { lat: number; lng: number }
 
-/** Centro por defeito do mapa (Abrantes). */
-export const DEFAULT_CENTER: Coords = { lat: 39.4636, lng: -8.1975 }
+/** Centro por defeito do mapa (clube.config.ts). */
+export const DEFAULT_CENTER: Coords = CLUBE.centroDoMapa
 
 export function placeCoords(e: EventPlace): Coords | null {
   return e.location_lat != null && e.location_lng != null ? { lat: e.location_lat, lng: e.location_lng } : null

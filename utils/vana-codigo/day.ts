@@ -1,5 +1,5 @@
 // =============================================
-// VanaCódigo — o "dia" é o dia do clube (Europe/Lisbon)
+// VanaCódigo — o "dia" é o dia do clube (CLUBE.fuso)
 //
 // O servidor corre em UTC. Sem isto, no horário de verão o desafio do dia só
 // mudava à 01:00 e as sessões da última hora da noite contavam para o dia
@@ -7,7 +7,9 @@
 // arrastar o módulo desse jogo para aqui.
 // =============================================
 
-const TZ = 'Europe/Lisbon';
+import { CLUBE } from '@/clube.config'
+
+const TZ = CLUBE.fuso;
 
 /** "Hoje" no fuso do clube, em YYYY-MM-DD. */
 export function lisbonDateString(now: Date = new Date()): string {

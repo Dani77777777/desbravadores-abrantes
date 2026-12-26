@@ -6,6 +6,7 @@ import { displayFont } from '@/components/landing/fonts'
 import { getCoroShareRounds, type CoroShareRound } from '@/lib/actions/vana-coro-game'
 import { teamName } from './useCoroLive'
 import type { VanaCoroPlayer, VanaCoroSession, VanaCoroTeam } from '@/types/vana-coro'
+import { CLUBE } from '@/clube.config'
 
 /**
  * Imagem dos vencedores para partilhar no grupo (1080×1080), como no VanaQuest e no
@@ -418,7 +419,7 @@ const WinnersCard = forwardRef<HTMLDivElement, CardProps>(({ session, players, w
         className="absolute bottom-0 left-0 right-0 flex items-center justify-between"
         style={{ padding: '24px 60px', background: 'rgba(0,0,0,.25)', borderTop: '1px solid rgba(255,255,255,.12)' }}
       >
-        <p style={{ fontSize: 24, fontWeight: 800, color: GOLD }}>🎤 Desbravadores de Abrantes</p>
+        <p style={{ fontSize: 24, fontWeight: 800, color: GOLD }}>🎤 {CLUBE.nome}</p>
         <p style={{ fontSize: 22, fontWeight: 700 }}>Vem ao próximo JA! 🙌</p>
       </div>
     </div>

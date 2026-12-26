@@ -1,6 +1,8 @@
 // Utilitários partilhados pela gestão de eventos e pela visão geral.
 
-export const TZ = 'Europe/Lisbon'
+import { CLUBE } from '@/clube.config'
+
+export const TZ = CLUBE.fuso
 
 export const SECTION_LABELS: Record<string, string> = {
   rebentos: 'Rebentos',

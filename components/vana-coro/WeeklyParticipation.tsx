@@ -6,6 +6,7 @@ import { BarChart3, CheckCircle2, Copy, UserX, Users } from 'lucide-react'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { SECTIONS, SECTION_COLORS, SECTION_LABELS, isSection } from '@/utils/ranking'
 import type { ParticipationMember, WeeklyParticipation as Data } from '@/lib/actions/vana-coro-participation'
+import { CLUBE } from '@/clube.config'
 
 function formatDate(iso: string): string {
   return new Date(iso).toLocaleString('pt-PT', {
@@ -14,7 +15,7 @@ function formatDate(iso: string): string {
     month: 'short',
     hour: '2-digit',
     minute: '2-digit',
-    timeZone: 'Europe/Lisbon',
+    timeZone: CLUBE.fuso,
   })
 }
 

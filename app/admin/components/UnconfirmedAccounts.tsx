@@ -4,6 +4,7 @@ import { useEffect, useSyncExternalStore } from 'react'
 import { useRouter } from 'next/navigation'
 import { Hourglass, MailWarning } from 'lucide-react'
 import type { UnconfirmedAccount } from '@/lib/unconfirmed-accounts'
+import { CLUBE } from '@/clube.config'
 
 // Relógio partilhado que muda a cada 15 s (o valor é arredondado para o
 // useSyncExternalStore ver o mesmo número entre ticks). No servidor é 0: aí
@@ -17,7 +18,7 @@ const getNow = () => Math.floor(Date.now() / TICK) * TICK
 const getServerNow = () => 0
 
 const timeFmt = new Intl.DateTimeFormat('pt-PT', {
-  timeZone: 'Europe/Lisbon', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit',
+  timeZone: CLUBE.fuso, day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit',
 })
 
 function remainingLabel(expiresAt: string, now: number) {

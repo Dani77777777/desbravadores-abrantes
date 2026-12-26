@@ -44,6 +44,7 @@ export function isTestAccountName(name: string | null | undefined): boolean {
 
 /**
  * Fica fora do ranking: conta de teste, ou que ainda só tem o email (ou nenhum nome).
+ * NÃO MUDAR sem mudar o SQL.
  * Igual a `is_hidden_from_ranking` no SQL (supabase-migration-ranking-hide-tests.sql).
  */
 export function isHiddenFromRanking(name: string | null | undefined): boolean {

@@ -5,9 +5,10 @@ import { Trophy, Coins, ArrowLeft, Calendar, TrendingUp, TrendingDown, ListCheck
 import Link from 'next/link'
 import { displayFont } from '@/components/landing/fonts'
 import { SiteFooter } from '@/components/landing/SiteFooter'
+import { CLUBE } from '@/clube.config'
 
 const D = displayFont.className
-const TZ = 'Europe/Lisbon'
+const TZ = CLUBE.fuso
 
 export default async function PointsHistoryPage() {
   const supabase = await createClient()

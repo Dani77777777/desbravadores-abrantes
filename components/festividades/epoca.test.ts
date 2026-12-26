@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { FESTIVIDADES, anoDaFestividade, assinaturaDoClube, festividadeAtual, festividadeSeguinte, festividadesEm, mensagemPadrao, nomeDaFamilia, saudacao } from './epoca'
+import { CLUBE } from '@/clube.config'
 
 const natal = FESTIVIDADES.find((f) => f.id === 'natal')!
 const anoNovo = FESTIVIDADES.find((f) => f.id === 'ano-novo')!
@@ -59,7 +60,7 @@ test('a Gestão abre na que está em curso ou na próxima', () => {
 test('textos', () => {
   expect(saudacao(natal, 2026)).toBe('Feliz Natal!')
   expect(saudacao(anoNovo, 2027)).toBe('Feliz 2027!')
-  expect(assinaturaDoClube(anoNovo, 2027)).toBe('Os Desbravadores de Abrantes desejam-te um feliz 2027!')
+  expect(assinaturaDoClube(anoNovo, 2027)).toBe(`Os ${CLUBE.nome} desejam-te um feliz 2027!`)
   expect(mensagemPadrao(anoNovo, 2027, anoNovo.frases[0], 'Rita Sousa')).toBe('🎆 Feliz 2027!\n\n«O Senhor te abençoe e te guarde.» (Números 6:24)\n\nRita Sousa')
 })
 

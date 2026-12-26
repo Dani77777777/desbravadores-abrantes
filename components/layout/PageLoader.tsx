@@ -1,4 +1,5 @@
 import { displayFont } from '@/components/landing/fonts'
+import { CLUBE } from '@/clube.config'
 
 /**
  * Ecrã de carregamento do site (logo a pulsar + barra a correr).
@@ -32,7 +33,7 @@ export function PageLoader({
       <div className="relative">
         <span aria-hidden className="absolute inset-0 animate-ping rounded-full bg-yellow-400/20" />
         <img
-          src="/images/Logo Desbravadores.png"
+          src={CLUBE.imagens.logo}
           alt=""
           className="relative h-20 w-auto animate-pulse drop-shadow-[0_4px_20px_rgba(250,204,21,.45)]"
         />

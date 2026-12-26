@@ -55,6 +55,8 @@ const entries = sorted.map(([clean, display]) => `  "${clean}": "${display}"`).j
 const output = `// Palavras portuguesas de 5 letras — gerado automaticamente a partir de:
 // https://github.com/fserb/pt-br  (em vendor/pt-br)
 // Chave: forma limpa (sem acentos) — Valor: forma original (com acentos)
+// NÃO MUDAR à mão: o que se escrever aqui perde-se ao regenerar. As palavras secretas do jogo
+// gerem-se em /admin/vantur; esta lista só diz que palpites são aceites.
 // Para regenerar: bun run scripts/generate-wordlist.ts
 // Para atualizar o repositório: git -C vendor/pt-br pull
 export const WORD_LIST: Record<string, string> = {

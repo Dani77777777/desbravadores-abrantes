@@ -24,6 +24,7 @@ import { ReverseDialog } from './ReverseDialog'
 import { TransferDialog, type TransferPreset } from './TransferDialog'
 import { ReclassifyDialog, type PaidOrderOption } from './ReclassifyDialog'
 import { coordinatorName, type Coordinator } from './fields'
+import { CLUBE } from '@/clube.config'
 
 const D = displayFont.className
 
@@ -520,7 +521,7 @@ function MovementRow({ m, cents, reversed, holder, createdBy, onReceipt, onRever
           )}
         </div>
         <p className={`mt-1 text-sm text-gray-800 ${reversed ? 'line-through decoration-stone-400' : ''}`}>{m.description}</p>
-        <p className="text-[10px] text-stone-400">Registado por {createdBy} · {new Date(m.created_at).toLocaleString('pt-PT', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Europe/Lisbon' })}</p>
+        <p className="text-[10px] text-stone-400">Registado por {createdBy} · {new Date(m.created_at).toLocaleString('pt-PT', { dateStyle: 'short', timeStyle: 'short', timeZone: CLUBE.fuso })}</p>
       </div>
       <div className="flex shrink-0 flex-col items-end gap-1">
         <span className={`font-extrabold tabular-nums ${reversed ? 'text-stone-400 line-through' : cents > 0 ? 'text-emerald-700' : cents < 0 ? 'text-rose-600' : 'text-stone-500'}`}>

@@ -7,8 +7,9 @@ import { Check, ChevronDown, ChevronRight, Lightbulb, X } from 'lucide-react'
 import { approveVanaQuestSuggestion, rejectVanaQuestSuggestion } from '@/lib/actions/vana-quest-suggestions'
 import { SUGGESTION_DEFAULT_XP, SUGGESTION_MAX_XP } from '@/utils/vana-quest-suggestions'
 import type { PendingSuggestion } from '@/lib/vana-quest-suggestions-server'
+import { CLUBE } from '@/clube.config'
 
-const fmt = (iso: string) => new Date(iso).toLocaleDateString('pt-PT', { day: 'numeric', month: 'short', timeZone: 'Europe/Lisbon' })
+const fmt = (iso: string) => new Date(iso).toLocaleDateString('pt-PT', { day: 'numeric', month: 'short', timeZone: CLUBE.fuso })
 
 /** Gestão do VanaQuest: sugestões dos membros por rever (aprovar com XP ou recusar com nota). */
 export function SuggestionsReview({ suggestions }: { suggestions: PendingSuggestion[] }) {

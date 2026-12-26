@@ -3,10 +3,11 @@
 import { useState } from 'react'
 import { Coins, History, Star, Trophy } from 'lucide-react'
 import { Podium, RankList, sortRanking, type RankingRow, type RankingType } from './RankingParts'
+import { CLUBE } from '@/clube.config'
 
 type Season = { year: number; members_count: number; ended_at: string }
 
-const dateFmt = new Intl.DateTimeFormat('pt-PT', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Europe/Lisbon' })
+const dateFmt = new Intl.DateTimeFormat('pt-PT', { day: 'numeric', month: 'long', year: 'numeric', timeZone: CLUBE.fuso })
 
 /** Separador "Histórico" do Ranking: pódio e lista final de cada época fechada. */
 export function SeasonHistory({

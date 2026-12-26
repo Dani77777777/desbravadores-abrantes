@@ -1,5 +1,8 @@
 // Índice dos packs do VanaSentinela.
 // Acrescentar um pack = criar packs/<cidade>.json + uma linha aqui. Nada mais.
+// CLUBE NOVO: este jogo é sobre as pregações nas igrejas do distrito de Santarém. Noutro clube,
+// esconde-se em Gestão → Jogos ou fazem-se packs próprios (NOVO-CLUBE.md, ponto 2.5).
+// NÃO MUDAR o `slug` de um pack já jogado: está gravado nas pontuações.
 // Os JSON são validados com zod nos testes (schema.ts), não em produção.
 
 import type { Pack } from './types'

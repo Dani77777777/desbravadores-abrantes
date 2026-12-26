@@ -1,7 +1,8 @@
 import { CheckCircle2, Clock, XCircle } from 'lucide-react'
 import type { SuggestionRow } from '@/lib/vana-quest-suggestions-server'
+import { CLUBE } from '@/clube.config'
 
-const fmt = (iso: string) => new Date(iso).toLocaleDateString('pt-PT', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Europe/Lisbon' })
+const fmt = (iso: string) => new Date(iso).toLocaleDateString('pt-PT', { day: 'numeric', month: 'short', year: 'numeric', timeZone: CLUBE.fuso })
 
 /** As sugestões do membro e o que aconteceu a cada uma. */
 export function MySuggestions({ suggestions }: { suggestions: SuggestionRow[] }) {

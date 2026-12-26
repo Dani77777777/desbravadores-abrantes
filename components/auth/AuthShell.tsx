@@ -2,6 +2,7 @@ import Image from 'next/image'
 import Link from 'next/link'
 import { ArrowLeft, Compass, Gamepad2, Tent, Star } from 'lucide-react'
 import { displayFont } from '@/components/landing/fonts'
+import { CLUBE } from '@/clube.config'
 
 const D = displayFont.className
 
@@ -25,8 +26,8 @@ export function AuthShell({
       {/* ── Painel com a foto (só desktop) ─────────────────── */}
       <aside className="relative hidden overflow-hidden lg:block">
         <Image
-          src="/images/desbravadores todos 2.jpg"
-          alt="Membros do Clube de Desbravadores de Abrantes"
+          src={CLUBE.imagens.fotoGrupo}
+          alt={`Membros do ${CLUBE.nomeCompleto}`}
           fill
           priority
           sizes="50vw"
@@ -37,9 +38,9 @@ export function AuthShell({
 
         <div className="relative z-10 flex h-full flex-col justify-between p-10 xl:p-14">
           <Link href="/" className="flex w-fit items-center gap-2.5 text-white">
-            <img src="/images/Logo Desbravadores.png" alt="Logo" className="h-10 w-auto drop-shadow-[0_2px_8px_rgba(250,204,21,.3)]" />
+            <img src={CLUBE.imagens.logo} alt="Logo" className="h-10 w-auto drop-shadow-[0_2px_8px_rgba(250,204,21,.3)]" />
             <span className={`${D} text-xl font-extrabold`}>
-              Desbravadores <span className="text-yellow-400">Abrantes</span>
+              Desbravadores <span className="text-yellow-400">{CLUBE.terraCurta}</span>
             </span>
           </Link>
 
@@ -113,9 +114,9 @@ export function AuthShell({
         <div className="relative z-10 mx-auto flex w-full max-w-md flex-1 flex-col justify-center py-8">
           {/* Logo no telemóvel (no desktop está no painel da foto) */}
           <Link href="/" className="lp-rise mx-auto mb-7 flex items-center gap-2.5 text-white lg:hidden">
-            <img src="/images/Logo Desbravadores.png" alt="Logo" className="h-11 w-auto drop-shadow-[0_2px_8px_rgba(250,204,21,.3)]" />
+            <img src={CLUBE.imagens.logo} alt="Logo" className="h-11 w-auto drop-shadow-[0_2px_8px_rgba(250,204,21,.3)]" />
             <span className={`${D} text-xl font-extrabold leading-none`}>
-              Desbravadores <span className="text-yellow-400">Abrantes</span>
+              Desbravadores <span className="text-yellow-400">{CLUBE.terraCurta}</span>
             </span>
           </Link>
 

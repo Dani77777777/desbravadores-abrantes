@@ -135,6 +135,7 @@ export function isPackMember(p: { role: string | null; full_name: string | null 
 }
 
 /**
+ * NÃO MUDAR: a app Vana Local (outro repositório) faz o mesmo; se diferir, as assinaturas falham.
  * JSON canónico: chaves ordenadas, sem espaços. É sobre este texto que se assina,
  * e a app verifica a assinatura sobre o texto tal como o recebe.
  */

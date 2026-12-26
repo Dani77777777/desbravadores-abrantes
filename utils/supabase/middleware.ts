@@ -31,6 +31,8 @@ export async function updateSession(request: NextRequest) {
     }
   )
 
+  // NÃO MUDAR: este pedido renova a sessão. Sem ele, ou se uma resposta sair sem as cookies
+  // (ver withSessionCookies), as pessoas perdem a sessão ao acaso.
   const {
     data: { user },
   } = await supabase.auth.getUser()
@@ -74,6 +76,9 @@ export async function updateSession(request: NextRequest) {
   }
 
   // 1. Protected Routes Protection
+  // Lista das páginas públicas: uma página nova que se veja sem conta tem de entrar aqui.
+  // NÃO MUDAR à pressa: tirar uma linha deixa de fora convidados, projetores, QR codes, a app
+  // Vana Local ou o hub. Uma rota de API que entre aqui tem de verificar as permissões sozinha.
   if (
     !user &&
     request.nextUrl.pathname !== '/' &&

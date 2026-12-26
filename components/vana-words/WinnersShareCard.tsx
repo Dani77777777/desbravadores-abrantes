@@ -6,6 +6,7 @@ import { initials } from './ui'
 import { shortDisplayNames } from '@/utils/vana-words'
 import { TEAM_LABELS } from '@/types/vana-words'
 import type { VanaWordsPlayer, TeamId } from '@/types/vana-words'
+import { CLUBE } from '@/clube.config'
 
 interface Props {
   /** Jogadores da equipa vencedora (o Arauto é destacado via is_arauto) */
@@ -163,7 +164,7 @@ export const WinnersShareCard = forwardRef<HTMLDivElement, Props>(
           Parabéns aos vencedores! 🎉
         </p>
         <p className="text-xs font-bold z-10" style={{ color: 'rgba(238,241,248,.35)', letterSpacing: '0.25em', marginTop: '10px' }}>
-          CLUBE DE DESBRAVADORES DE ABRANTES
+          {CLUBE.nomeCompleto.toUpperCase()}
         </p>
       </div>
     )

@@ -1,6 +1,6 @@
-import { CLUBE } from './clube'
+import { CLUBE } from '@/clube.config'
 
-// Que festividade está em curso, no fuso de Lisboa. O cartão do Painel aparece e
+// Que festividade está em curso, no fuso do clube. O cartão do Painel aparece e
 // desaparece sozinho por estas datas. Só funções puras, sem nada do ecrã.
 
 export type FestividadeId = 'natal' | 'ano-novo'
@@ -64,7 +64,7 @@ export const FESTIVIDADES: Festividade[] = [
 ]
 
 function diaEmLisboa(agora: Date) {
-  const [ano, mes, dia] = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Lisbon', year: 'numeric', month: '2-digit', day: '2-digit' })
+  const [ano, mes, dia] = new Intl.DateTimeFormat('en-CA', { timeZone: CLUBE.fuso, year: 'numeric', month: '2-digit', day: '2-digit' })
     .format(agora)
     .split('-')
     .map(Number)

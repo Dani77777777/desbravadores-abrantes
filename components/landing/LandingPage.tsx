@@ -27,11 +27,12 @@ import {
 import { GAMES, formatMultiplier, groupGamesByMode, type GameVisibility } from "@/utils/games";
 import { GameModeHeader } from "@/components/games/GameModeHeader";
 import { HUB_URL } from "@/lib/hub-url";
+import { CLUBE } from "@/clube.config";
 import { displayFont } from "./fonts";
 import { SiteFooterView } from "./SiteFooterView";
 import { NextEventCard, type PublicEvent } from "./NextEventCard";
 
-const PHOTO = "/images/desbravadores todos 2.jpg";
+const PHOTO = CLUBE.imagens.fotoGrupo;
 const D = displayFont.className;
 
 const MARQUEE_WORDS = [
@@ -146,7 +147,7 @@ export function LandingPage({
               className="lp-rise inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/5 px-4 py-1.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-yellow-300 backdrop-blur sm:text-xs sm:tracking-[0.18em]"
               style={delay(0)}
             >
-              <MapPin className="h-3.5 w-3.5 shrink-0" /> Desbravadores · Abrantes
+              <MapPin className="h-3.5 w-3.5 shrink-0" /> Desbravadores · {CLUBE.terra}
             </div>
 
             <h1
@@ -239,7 +240,7 @@ export function LandingPage({
               <div className="relative aspect-[4/3] overflow-hidden rounded-[1.5rem] lg:aspect-square">
                 <Image
                   src={PHOTO}
-                  alt="Membros do Clube de Desbravadores de Abrantes de farda"
+                  alt={`Membros do ${CLUBE.nomeCompleto} de farda`}
                   fill
                   priority
                   sizes="(min-width: 1024px) 560px, 90vw"
@@ -251,7 +252,7 @@ export function LandingPage({
                     <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
                     <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-emerald-400" />
                   </span>
-                  A família DBV Abrantes
+                  A família {CLUBE.sigla}
                 </div>
               </div>
             </div>
@@ -411,7 +412,7 @@ export function LandingPage({
         </div>
       </section>
 
-      {/* ── O nosso clube (Abrantes) ─────────────────────────── */}
+      {/* ── O nosso clube (texto em clube.config.ts) ─────────────────────────── */}
       <section className="relative overflow-hidden bg-blue-950 py-24 text-white md:py-32">
         <Image
           src={PHOTO}
@@ -435,7 +436,7 @@ export function LandingPage({
             >
               Desbravadores
               <br />
-              <span className="text-yellow-400">de Abrantes.</span>
+              <span className="text-yellow-400">{CLUBE.deTerra}.</span>
             </h2>
           </div>
 
@@ -449,22 +450,16 @@ export function LandingPage({
             <blockquote
               className={`${D} relative text-2xl font-semibold leading-snug text-white sm:text-3xl`}
             >
-              Aqui em Abrantes não somos só um clube. Somos uma família que
-              cresce junta, no coração de Portugal.
+              {CLUBE.landing.frase}
             </blockquote>
           </figure>
 
           <div className="mt-14 grid max-w-5xl grid-cols-1 gap-8 text-lg leading-relaxed text-blue-100/85 md:grid-cols-2">
-            <p data-reveal style={delay(200)}>
-              O clube nasceu da vontade de dar aos jovens da região um espaço
-              seguro e cheio de estímulo para crescerem no corpo, na mente e no
-              espírito.
-            </p>
-            <p data-reveal style={delay(300)}>
-              As reuniões são cheias de energia: treinamos para acampamentos,
-              descobrimos a natureza do Ribatejo e preparamo-nos para ser
-              cidadãos exemplares e servos de Deus.
-            </p>
+            {CLUBE.landing.historia.map((paragrafo, i) => (
+              <p key={paragrafo} data-reveal style={delay(200 + i * 100)}>
+                {paragrafo}
+              </p>
+            ))}
           </div>
 
           <div data-reveal style={delay(380)} className="mt-12 flex flex-wrap gap-3">
@@ -746,7 +741,7 @@ export function LandingPage({
               <h2
                 className={`${D} mt-4 text-4xl font-extrabold leading-[1.05] tracking-tight text-blue-950 sm:text-5xl`}
               >
-                A aventura não acaba em Abrantes.
+                A aventura não acaba {CLUBE.emTerra}.
               </h2>
               <p className="mt-5 text-pretty text-lg leading-relaxed text-stone-600">
                 O Desbravadores Portugal é o site que junta os clubes do país, e o
@@ -812,8 +807,7 @@ export function LandingPage({
             Pronto para a tua próxima aventura?
           </h2>
           <p className="mx-auto mt-6 max-w-xl text-lg font-medium text-blue-950/75">
-            Junta-te a nós e faz parte da história do Clube de Desbravadores de
-            Abrantes.
+            Junta-te a nós e faz parte da história do {CLUBE.nomeCompleto}.
           </p>
           <div className="mt-10 flex flex-col items-center justify-center gap-5 sm:flex-row">
             <Link

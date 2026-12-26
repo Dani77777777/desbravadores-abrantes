@@ -10,6 +10,7 @@ import {
   type RetroFormat,
   type RetroSlide,
 } from '@/utils/ranking-seasons'
+import { CLUBE } from '@/clube.config'
 
 // Uma imagem da retrospetiva, em tamanho real (1080×1350 ou 1080×1920).
 // Só estilos inline: é capturada pelo html-to-image, como as imagens de partilha
@@ -45,7 +46,7 @@ const PODIUM = [
 
 const DISPLAY = displayFont.style.fontFamily
 const BODY = '"Inter", "Helvetica Neue", Arial, sans-serif'
-const SITE_URL = 'desbravadores-abrantes.vercel.app'
+const SITE_URL = CLUBE.siteHost
 const nf = new Intl.NumberFormat('pt-PT')
 
 export type RetroSlideProps = {
@@ -146,7 +147,7 @@ function Frame({ year, format, index, total, logoDataUrl, provisional, title, ki
           <span style={{ fontSize: 22, fontWeight: 800, letterSpacing: 5, textTransform: 'uppercase', color: C.gold }}>
             Retrospetiva {year}
           </span>
-          <span style={{ fontSize: 24, fontWeight: 600, color: C.muted }}>Desbravadores de Abrantes</span>
+          <span style={{ fontSize: 24, fontWeight: 600, color: C.muted }}>{CLUBE.nome}</span>
         </div>
         {provisional && (
           <span style={{ marginLeft: 'auto', fontSize: 20, fontWeight: 800, letterSpacing: 2, textTransform: 'uppercase', color: C.navyDeep, background: C.gold, borderRadius: 999, padding: '8px 18px' }}>

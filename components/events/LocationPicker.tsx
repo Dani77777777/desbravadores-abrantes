@@ -5,6 +5,7 @@ import dynamic from 'next/dynamic'
 import { Loader2, MapPin, MapPinOff, Search, X } from 'lucide-react'
 import { Input } from '@/components/ui/input'
 import { reverseGeocode, searchPlaces, type Coords, type PlaceResult } from '@/utils/maps'
+import { CLUBE } from '@/clube.config'
 
 const LocationMap = dynamic(() => import('./LocationMap').then((m) => m.LocationMap), {
   ssr: false,
@@ -69,7 +70,7 @@ export function LocationPicker({ id, text, onTextChange, coords, onCoordsChange 
             value={text}
             onChange={(e) => onTextChange(e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); search() } }}
-            placeholder="Ex: Sede do Agrupamento, Abrantes"
+            placeholder={`Ex: Sede do Agrupamento, ${CLUBE.terra}`}
             className="pl-9"
           />
         </div>

@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import { Clock, Home, Trophy, Users } from 'lucide-react'
 import type { VanaArcaBoards } from '@/types/vana-arca'
 import { formatAverage, ordinal } from '@/utils/vana-arca'
+import { CLUBE } from '@/clube.config'
 
 /** "2 d 4 h", "3 h 12 min", "8 min", "a processar…" */
 export function formatCountdown(ms: number): string {
@@ -19,7 +20,7 @@ export function formatCountdown(ms: number): string {
 
 export function prizeDateLabel(iso: string): string {
   return new Date(iso).toLocaleString('pt-PT', {
-    timeZone: 'Europe/Lisbon',
+    timeZone: CLUBE.fuso,
     weekday: 'long',
     day: 'numeric',
     month: 'long',
