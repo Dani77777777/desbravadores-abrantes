@@ -9,6 +9,7 @@ import {
   Trophy,
   Users,
   ArrowRight,
+  ArrowUpRight,
   ArrowDown,
   Shield,
   Heart,
@@ -21,11 +22,13 @@ import {
   Zap,
   Lock,
   Star,
+  Store,
 } from "lucide-react";
 import { GAMES, formatMultiplier, groupGamesByMode, type GameVisibility } from "@/utils/games";
 import { GameModeHeader } from "@/components/games/GameModeHeader";
+import { HUB_URL } from "@/lib/hub-url";
 import { displayFont } from "./fonts";
-import { SiteFooter } from "./SiteFooter";
+import { SiteFooterView } from "./SiteFooterView";
 import { NextEventCard, type PublicEvent } from "./NextEventCard";
 
 const PHOTO = "/images/desbravadores todos 2.jpg";
@@ -49,15 +52,18 @@ const delay = (ms: number) => ({ "--d": `${ms}ms` }) as CSSProperties;
  * gameVisibility: id do jogo → estado para visitantes sem conta (jogos escondidos não aparecem).
  * nextEvent: próximo evento aberto a todo o clube (null = não há, a secção não aparece).
  * gameMultipliers: id do jogo → multiplicador de pontos a decorrer (1 = pontuação normal).
+ * hubLigado: o clube está ligado ao Hub Nacional (sem isso, nada fala dele).
  */
 export function LandingPage({
   gameVisibility = {},
   nextEvent = null,
   gameMultipliers = {},
+  hubLigado = false,
 }: {
   gameVisibility?: Record<string, GameVisibility>;
   nextEvent?: PublicEvent | null;
   gameMultipliers?: Record<string, number>;
+  hubLigado?: boolean;
 }) {
   const router = useRouter();
   const rootRef = useRef<HTMLDivElement>(null);
@@ -728,6 +734,55 @@ export function LandingPage({
         </div>
       </section>
 
+      {/* ── Hub Nacional (Desbravadores Portugal) (só se o clube estiver ligado) ── */}
+      {hubLigado && (
+        <section className="bg-stone-50 py-20 md:py-24">
+          <div
+            data-reveal
+            className="mx-auto flex max-w-7xl flex-col items-start gap-10 px-4 sm:px-6 lg:flex-row lg:items-center lg:justify-between lg:px-8"
+          >
+            <div className="max-w-2xl">
+              <Kicker className="text-red-600">Desbravadores Portugal</Kicker>
+              <h2
+                className={`${D} mt-4 text-4xl font-extrabold leading-[1.05] tracking-tight text-blue-950 sm:text-5xl`}
+              >
+                A aventura não acaba em Abrantes.
+              </h2>
+              <p className="mt-5 text-pretty text-lg leading-relaxed text-stone-600">
+                O Desbravadores Portugal é o site que junta os clubes do país, e o
+                nosso já lá está.
+              </p>
+              <div className="mt-6 flex flex-wrap gap-2.5">
+                {[
+                  { icon: MapPin, label: "Mapa dos clubes", path: "/mapa" },
+                  { icon: Trophy, label: "Ranking nacional", path: "/ranking" },
+                  { icon: Store, label: "Loja dos clubes", path: "/loja" },
+                ].map(({ icon: Icon, label, path }) => (
+                  <a
+                    key={path}
+                    href={HUB_URL + path}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-2 rounded-full bg-white px-4 py-2 text-sm font-bold text-blue-950 ring-1 ring-inset ring-stone-200 transition-colors hover:bg-yellow-400 hover:ring-yellow-400"
+                  >
+                    <Icon className="h-4 w-4 text-red-600" /> {label}
+                  </a>
+                ))}
+              </div>
+            </div>
+            <a
+              href={HUB_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="group inline-flex shrink-0 items-center gap-2 rounded-full bg-blue-950 px-8 py-4 text-lg font-extrabold text-white transition-all hover:-translate-y-0.5 hover:bg-blue-900"
+            >
+              Conhecer o site nacional
+              <ArrowUpRight className="h-5 w-5 transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5" />
+            </a>
+          </div>
+        </section>
+      )}
+
       {/* ── CTA final ────────────────────────────────────────── */}
       <section className="relative overflow-hidden bg-yellow-400 py-24 text-blue-950 md:py-32">
         <div
@@ -781,7 +836,7 @@ export function LandingPage({
         </div>
       </section>
 
-      <SiteFooter />
+      <SiteFooterView hubLigado={hubLigado} />
     </div>
   );
 }

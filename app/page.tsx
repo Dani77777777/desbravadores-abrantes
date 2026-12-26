@@ -22,6 +22,7 @@ import { formatCents } from '@/lib/cofre'
 import { quotaMissingCents, quotaPeople, quotaView, type QuotaOverview } from '@/lib/quotas'
 
 import { LandingPage } from '@/components/landing/LandingPage'
+import { hubLigado } from '@/lib/hub-ligado'
 import type { PublicEvent } from '@/components/landing/NextEventCard'
 import { getJAEvents, filterJAEventsForSection } from '@/utils/ja-agenda'
 import { hasJALink, jaSignupUrl, withoutLinkedJAEvents } from '@/utils/ja-link'
@@ -81,7 +82,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
       if (result.error) result = await nextEventQuery(baseCols)
       const nextEvent = result.data
       const gameMultipliers = Object.fromEntries(GAMES.map((g) => [g.id, activeMultiplier(campaigns[g.id])]))
-      return <LandingPage gameVisibility={gameVisibility} nextEvent={nextEvent} gameMultipliers={gameMultipliers} />
+      return <LandingPage gameVisibility={gameVisibility} nextEvent={nextEvent} gameMultipliers={gameMultipliers} hubLigado={await hubLigado()} />
   }
 
   const { data: profile } = await supabase

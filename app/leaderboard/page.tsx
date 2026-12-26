@@ -1,3 +1,4 @@
+import { Suspense } from 'react'
 import { createClient } from '@/utils/supabase/server'
 import { Navbar } from '@/components/layout/Navbar'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -5,6 +6,7 @@ import { Trophy, Coins, Star, Sparkles, History, type LucideIcon } from 'lucide-
 import { displayFont } from '@/components/landing/fonts'
 import { SiteFooter } from '@/components/landing/SiteFooter'
 import { Podium, RankList, delay, sortRanking, type RankingRow, type RankingType } from '@/components/leaderboard/RankingParts'
+import { NationalPosition } from '@/components/leaderboard/NationalPosition'
 import { SeasonHistory } from '@/components/leaderboard/SeasonHistory'
 import { loadSeasonHistory, loadSeasonSettings, processRankingSeasonReset } from '@/lib/ranking-seasons-server'
 
@@ -169,6 +171,12 @@ export default async function LeaderboardPage() {
 
             {tabs.map(({ value }) => (
               <TabsContent key={value} value={value} className="mt-14 space-y-8">
+                {/* À parte do resto: se o hub demorar ou falhar, o ranking do clube abre na mesma. */}
+                {value === 'xp' && user && (
+                  <Suspense fallback={null}>
+                    <NationalPosition userId={user.id} />
+                  </Suspense>
+                )}
                 <Podium data={rankings[value]} type={value} userId={user?.id} />
                 <RankList data={rankings[value]} type={value} userId={user?.id} />
               </TabsContent>

@@ -67,6 +67,9 @@ O VanaDuelo joga-se na app Vana Local, entre pessoas de vários clubes. Só há 
 Depois de o super-admin aprovar o pedido de adesão, o guia do clube pede:
 `client_id`, `client_secret`, URL do Supabase, chave publishable e o token do hub.
 
+Depois da primeira sincronização (até 1 hora), o site do clube passa a mostrar o Desbravadores Portugal na página principal e no
+rodapé, e a posição nacional no Ranking XP. Desaparecem se o token for revogado ou se o hub deixar de o usar durante 3 dias.
+
 ## Pontos dos jogos nacionais
 
 - O líder do clube escolhe a percentagem no hub (10% a 150%); se ninguém decidir em 7 dias, entra a 100%.

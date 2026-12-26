@@ -14,7 +14,7 @@ import Link from 'next/link'
 import { AvatarPicker, type AvatarChoice } from '@/components/profile/AvatarPicker'
 import { uploadAvatar, discardUploadedAvatar } from '@/utils/avatar-upload'
 import { displayFont } from '@/components/landing/fonts'
-import { SiteFooter } from '@/components/landing/SiteFooter'
+import { SiteFooterView } from '@/components/landing/SiteFooterView'
 import { PurchaseHistory } from './PurchaseHistory'
 import { ReceivedGifts, type ReceivedGift } from './ReceivedGifts'
 import { DeleteAccountCard } from './DeleteAccountCard'
@@ -48,6 +48,8 @@ interface ProfileSettingsProps {
   appLocalPcs?: MyAppLocalPc[]
   /** null = migração do hub por correr (cartão escondido). */
   hubParticipa?: boolean | null
+  /** O clube está ligado ao Hub Nacional (link no rodapé). */
+  hubLigado: boolean
   vanaTrilhaStations?: number
   clubFamily: MyClubFamily
   familyCode?: string
@@ -90,7 +92,7 @@ function Panel({ icon: Icon, iconClass, title, description, children, className 
   )
 }
 
-export default function ProfileSettings({ profile, user, userEmail, purchases, receivedGifts = [], appLocalPcs = [], hubParticipa = null, vanaTrilhaStations = 0, clubFamily, familyCode }: ProfileSettingsProps) {
+export default function ProfileSettings({ profile, user, userEmail, purchases, receivedGifts = [], appLocalPcs = [], hubParticipa = null, hubLigado, vanaTrilhaStations = 0, clubFamily, familyCode }: ProfileSettingsProps) {
   const [fullName, setFullName] = useState(profile.full_name)
   const [avatar, setAvatar] = useState<AvatarChoice>({ file: null, url: profile.avatar_url || '' })
   const savedGender: Gender | null = profile.gender === 'm' || profile.gender === 'f' ? profile.gender : null
@@ -470,7 +472,7 @@ export default function ProfileSettings({ profile, user, userEmail, purchases, r
         </div>
       </div>
 
-      <SiteFooter />
+      <SiteFooterView hubLigado={hubLigado} />
     </div>
   )
 }

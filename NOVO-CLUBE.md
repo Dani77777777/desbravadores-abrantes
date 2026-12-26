@@ -213,6 +213,7 @@ Opcional, e pode fazer-se mais tarde. O [Hub Nacional](docs/hub-nacional-ligar-c
 - O SQL do hub (ranking, loja e pontos dos jogos nacionais e do VanaDuelo) já vem no `supabase-schema-completo.sql`: num projeto novo **não** se corre mais nada.
 - O resto (chaves assimétricas, OAuth Server, token do hub) está passo a passo em [`docs/hub-nacional-ligar-clube.md`](docs/hub-nacional-ligar-clube.md), a partir do ponto 2 do Supabase.
 - Confirmar em Gestão → **Hub Nacional** que o *Nome do clube no hub* é o do clube novo (ponto 2.1).
+- A secção do Desbravadores Portugal na página principal, o link no rodapé e a posição nacional no ranking aparecem sozinhos quando o hub sincronizar pela primeira vez (até 1 hora). Sem ligação ao hub não aparecem, e não é preciso apagar nada.
 
 ---
 

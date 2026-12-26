@@ -3,7 +3,8 @@
 // Hub Nacional: token do hub (só coordenação real) e opt-out de cada membro.
 // A segurança vive na BD (supabase-migration-hub-nacional.sql): as funções recusam
 // quem não for coordenador. O token em claro só passa por aqui uma vez, ao ser gerado.
-import { revalidatePath } from 'next/cache'
+import { revalidatePath, updateTag } from 'next/cache'
+import { HUB_LIGADO_TAG } from '@/lib/hub-ligado'
 import { createClient } from '@/utils/supabase/server'
 
 type Result<T = object> = ({ ok: true } & T) | { ok: false; error: string }
@@ -19,6 +20,7 @@ export async function gerarTokenHub(): Promise<Result<{ token: string }>> {
   if (!user) return { ok: false, error: 'Inicia sessão primeiro.' }
   const { data, error } = await supabase.rpc('hub_gerar_token')
   if (error || typeof data !== 'string') return { ok: false, error: error?.message ?? 'Não foi possível gerar o token.' }
+  updateTag(HUB_LIGADO_TAG)
   revalidatePath('/admin')
   return { ok: true, token: data }
 }
@@ -28,6 +30,7 @@ export async function revogarTokenHub(): Promise<Result> {
   if (!user) return { ok: false, error: 'Inicia sessão primeiro.' }
   const { error } = await supabase.rpc('hub_revogar_token')
   if (error) return { ok: false, error: error.message }
+  updateTag(HUB_LIGADO_TAG)
   revalidatePath('/admin')
   return { ok: true }
 }

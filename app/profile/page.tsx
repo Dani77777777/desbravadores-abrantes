@@ -3,6 +3,7 @@ import { redirect } from 'next/navigation'
 import ProfileSettings from './ProfileSettings'
 import { getMyClubFamily } from '@/lib/actions/club-families'
 import { listMyAppLocalPcs } from '@/lib/app-local/accounts'
+import { hubLigado } from '@/lib/hub-ligado'
 
 export default async function ProfilePage({ searchParams }: { searchParams: Promise<{ familia?: string }> }) {
   const supabase = await createClient()
@@ -79,6 +80,7 @@ export default async function ProfilePage({ searchParams }: { searchParams: Prom
     receivedGifts={receivedGifts || []}
     appLocalPcs={appLocalPcs || []}
     hubParticipa={hubOptout.error ? null : !hubOptout.data}
+    hubLigado={await hubLigado()}
     vanaTrilhaStations={new Set((trilhaProgress || []).map((r) => r.station)).size}
     clubFamily={clubFamily}
     familyCode={params?.familia || ''}
