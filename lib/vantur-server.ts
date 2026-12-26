@@ -3,6 +3,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { createServiceClient } from '@/utils/supabase/service'
 import { normalizeText } from '@/utils/text-normalization'
+import { lisbonDayStart } from '@/utils/vana-codigo/day'
 import { WORD_LIST } from '@/utils/vantur-word-list'
 import { VANTUR_DAILY_MODES, endlessUnlock, type EndlessRoundStatus, type EndlessSetting } from '@/utils/endless'
 import {
@@ -14,14 +15,12 @@ import {
 } from '@/lib/endless-server'
 
 /**
- * Início do "hoje" do desafio diário do VANTUR. É a regra que a página sempre
- * usou (meia-noite na hora do servidor); o Infinito usa a mesma para saber se os
- * três modos de hoje já estão jogados, e assim bate com os cartões "Concluído hoje".
+ * Início do "hoje" do desafio diário do VANTUR: a meia-noite no fuso do clube, como
+ * na página e no prémio (award_vantur_rewards). O Infinito usa-o para saber se os três
+ * modos de hoje já estão jogados, e assim bate com os cartões "Concluído hoje".
  */
 export function vanturDailyStart(): Date {
-  const start = new Date()
-  start.setHours(0, 0, 0, 0)
-  return start
+  return lisbonDayStart()
 }
 
 // Palavras bíblicas que não estão na lista fixa de palpites (sobretudo nomes

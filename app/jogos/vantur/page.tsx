@@ -11,6 +11,7 @@ import type { VanturReplaySession } from '@/components/vantur/VanturReplay';
 import EndlessModeCard from '@/components/endless/EndlessModeCard';
 import { gameUnavailableError } from '@/utils/game-access';
 import { getExtraValidWords, getVanturEndlessState } from '@/lib/vantur-server';
+import { lisbonDayStart } from '@/utils/vana-codigo/day';
 
 interface ModeCardProps {
   title: string;
@@ -76,9 +77,8 @@ export default async function VanturGamePage() {
     .eq('id', user.id)
     .single();
 
-  // Load all sessions updated today for this user
-  const todayStart = new Date();
-  todayStart.setHours(0, 0, 0, 0);
+  // Sessões de hoje, no dia do clube (o mesmo que award_vantur_rewards usa para o prémio)
+  const todayStart = lisbonDayStart();
   
   const { data: sessions } = await supabase
     .from('vantur_sessions')
@@ -105,14 +105,13 @@ export default async function VanturGamePage() {
     try {
       const supabaseAction = await (await import('@/utils/supabase/server')).createClient();
       
-      const today = new Date();
-      today.setHours(0,0,0,0);
+      // Há uma só linha por modo e o upsert não mexe em created_at: o dia vê-se em updated_at.
       const { data: existing } = await supabaseAction
         .from('vantur_sessions')
         .select('is_finished')
         .eq('user_id', uId)
         .eq('mode', modeVal)
-        .gte('created_at', today.toISOString())
+        .gte('updated_at', lisbonDayStart().toISOString())
         .single();
       
       if (existing?.is_finished) return;
