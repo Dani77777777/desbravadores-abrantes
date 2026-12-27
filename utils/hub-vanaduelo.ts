@@ -44,6 +44,6 @@ export function resumirDuelos(lotes: LoteDuelo[]): DiaDuelos[] {
   return [...dias.values()].sort((a, b) => b.dia.localeCompare(a.dia))
 }
 
-/** Os pontos vieram do hub? Os jogos nacionais e o VanaDuelo não têm autor, só a descrição. */
+/** Os pontos vieram do hub? Os jogos nacionais, o VanaDuelo e as mudanças de clube não têm autor, só a descrição. */
 export const vemDoHub = (descricao: string | null | undefined) =>
-  /^(Vana\S+ nacional — |VanaDuelo \(\d+\.º lugar\))/.test(descricao ?? '')
+  /^(Vana\S+ nacional — |VanaDuelo \(\d+\.º lugar\)|Transferência de clube: )/.test(descricao ?? '')

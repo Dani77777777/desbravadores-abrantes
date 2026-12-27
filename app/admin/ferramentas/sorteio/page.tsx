@@ -4,6 +4,7 @@ import { Navbar } from '@/components/layout/Navbar'
 import { RaffleClient } from '@/components/raffle/RaffleClient'
 import { getQuestionRaffleData } from '@/lib/actions/question-raffle'
 import { effectiveLeadershipSection, effectiveRole } from '@/utils/permissions'
+import { activeMembers } from '@/utils/club-transfer'
 import type { RaffleEvent, RaffleMember } from '@/utils/raffle'
 
 const MEMBER_COLUMNS = 'id, full_name, avatar_url, role, section, leadership_section, helper_role, helper_section'
@@ -50,7 +51,7 @@ export default async function RafflePage() {
       <Navbar user={user} profile={profile} />
       <RaffleClient
         userId={user.id}
-        members={(members || []) as RaffleMember[]}
+        members={activeMembers(members) as RaffleMember[]}
         events={(events || []) as RaffleEvent[]}
         initialQuestions={questions ?? []}
       />

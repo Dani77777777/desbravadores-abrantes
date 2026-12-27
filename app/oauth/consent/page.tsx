@@ -50,7 +50,7 @@ export default async function OAuthConsentPage({ searchParams }: { searchParams:
               ))}
             </ul>
             <p className="text-xs text-gray-500">
-              Não partilhamos pontos, Gold, email nem fotos. Podes retirar o acesso quando quiseres.
+              Ao entrar não partilhamos pontos, Gold, email nem fotos. Podes retirar o acesso quando quiseres.
             </p>
             <ConsentButtons authorizationId={details.authorization_id} />
           </>

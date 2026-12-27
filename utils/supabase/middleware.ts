@@ -2,6 +2,7 @@ import { createServerClient } from '@supabase/ssr'
 import { NextResponse, type NextRequest } from 'next/server'
 import { canAccessGame, fetchGameSetting, findGameByPath, isSpectatorPath } from '@/utils/games'
 import { effectiveRole } from '@/utils/permissions'
+import { FORMER_MEMBER_PATH, isFormerMember, openToFormerMember } from '@/utils/club-transfer'
 
 export async function updateSession(request: NextRequest) {
   let supabaseResponse = NextResponse.next({
@@ -52,6 +53,18 @@ export async function updateSession(request: NextRequest) {
         .eq('id', user.id)
         .single()).data
     : null
+
+  // Conta arquivada (a pessoa mudou de clube): só vê a página que o explica. Vem antes de tudo,
+  // para também travar as server actions e a API com uma sessão antiga.
+  if (isFormerMember(profile) && !openToFormerMember(request.nextUrl.pathname)) {
+    if ((request.method !== 'GET' && request.method !== 'HEAD') || request.nextUrl.pathname.startsWith('/api/')) {
+      return withSessionCookies(new NextResponse('Esta conta mudou de clube.', { status: 403 }))
+    }
+    const url = request.nextUrl.clone()
+    url.pathname = FORMER_MEMBER_PATH
+    url.search = ''
+    return withSessionCookies(NextResponse.redirect(url))
+  }
 
   // 0. Game availability (Gestão → Jogos). Corre antes do login: um jogo
   // indisponível mostra o aviso em vez de pedir para entrar na conta.

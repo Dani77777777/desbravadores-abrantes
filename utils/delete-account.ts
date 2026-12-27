@@ -1,5 +1,6 @@
 import { createServiceClient } from '@/utils/supabase/service'
 import { deleteOwnAvatarFile } from '@/utils/avatar-storage'
+import { isFormerMember } from '@/utils/club-transfer'
 
 type ServiceClient = ReturnType<typeof createServiceClient>
 
@@ -28,7 +29,7 @@ async function grantLegacy(
 
   const { data: people, error } = await supabaseAdmin
     .from('profiles')
-    .select('id, full_name, total_xp, current_gold')
+    .select('id, full_name, role, total_xp, current_gold')
     .in('id', [userId, heirId])
   if (error) return { error: `Erro ao preparar a herança: ${error.message}` }
 
@@ -36,6 +37,9 @@ async function grantLegacy(
   const heir = people?.find((p) => p.id === heirId)
   if (!heir) return { error: 'A pessoa escolhida para receber os pontos já não existe. Escolhe outra.' }
   if (!leaver) return { logId: null }
+  // Quem mudou de clube já levou os pontos: deixá-los aqui a alguém duplicava-os.
+  if (isFormerMember(leaver)) return { error: 'Esta conta mudou de clube e já levou o XP e o Gold: não há pontos para deixar.' }
+  if (isFormerMember(heir)) return { error: 'A pessoa escolhida mudou de clube. Escolhe outra.' }
 
   const xp = Math.max(0, leaver.total_xp ?? 0)
   const gold = Math.max(0, leaver.current_gold ?? 0)

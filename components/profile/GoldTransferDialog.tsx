@@ -10,6 +10,8 @@ import { toast } from 'sonner'
 import { createClient } from '@/utils/supabase/client'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { displayFont } from '@/components/landing/fonts'
+import { ClubTransferNotice } from '@/components/profile/ClubTransferNotice'
+import { activeMembers, isOpenTransfer, type MyTransfer } from '@/utils/club-transfer'
 
 const D = displayFont.className
 
@@ -47,12 +49,19 @@ export function GoldTransferDialog({ currentUserId, currentGold, triggerClassNam
   const [amount, setAmount] = useState('')
   const [profiles, setProfiles] = useState<Profile[]>([])
   const [selectedProfileId, setSelectedProfileId] = useState<string | null>(null)
+  // Clube para onde pediu para mudar: enquanto o pedido estiver aberto, o Gold não se transfere.
+  const [movingTo, setMovingTo] = useState<string | null>(null)
 
   const supabase = createClient()
 
   useEffect(() => {
     if (open) {
       fetchProfiles()
+      // Sem a migração das mudanças de clube, a função não existe e não há nada a avisar.
+      supabase.rpc('hub_transferencia_minha').then(({ data }) => {
+        const mine = data as MyTransfer | null
+        setMovingTo(mine && isOpenTransfer(mine) ? mine.clube : null)
+      })
     }
   }, [open])
 
@@ -68,7 +77,7 @@ export function GoldTransferDialog({ currentUserId, currentGold, triggerClassNam
     }
 
     // Filter out the current user
-    setProfiles((data || []).filter(p => p.id !== currentUserId))
+    setProfiles(activeMembers(data).filter(p => p.id !== currentUserId))
   }
 
   const filteredProfiles = profiles.filter(p =>
@@ -80,7 +89,7 @@ export function GoldTransferDialog({ currentUserId, currentGold, triggerClassNam
   const numAmount = parseInt(amount)
   const validAmount = !isNaN(numAmount) && numAmount > 0
   const tooMuch = validAmount && numAmount > currentGold
-  const canSend = !!selectedProfileId && validAmount && !tooMuch && !loading
+  const canSend = !movingTo && !!selectedProfileId && validAmount && !tooMuch && !loading
 
   async function handleTransfer() {
     const numAmount = parseInt(amount)
@@ -149,6 +158,8 @@ export function GoldTransferDialog({ currentUserId, currentGold, triggerClassNam
         </div>
 
         <div className="space-y-6 p-6">
+          {movingTo && <ClubTransferNotice clube={movingTo} />}
+
           {/* 1. Para quem */}
           <div className="space-y-2.5">
             <p className="flex items-center gap-2 text-sm font-extrabold text-blue-950">

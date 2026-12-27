@@ -12,10 +12,12 @@ import { toast } from 'sonner'
 import { createClient } from '@/utils/supabase/client'
 import { deleteOwnAccount, requestAccountDeletionCode } from './actions'
 import { HeirPicker, type HeirOption } from '@/components/profile/HeirPicker'
+import { activeMembers } from '@/utils/club-transfer'
 
 const RESEND_COOLDOWN = 60
 
-export function DeleteAccountCard({ userEmail, userId }: { userEmail: string; userId: string }) {
+/** `archived`: a pessoa mudou de clube e já levou os pontos, por isso não há nada para deixar a ninguém. */
+export function DeleteAccountCard({ userEmail, userId, archived = false }: { userEmail: string; userId: string; archived?: boolean }) {
   const router = useRouter()
   const [open, setOpen] = useState(false)
   const [step, setStep] = useState<'warning' | 'code'>('warning')
@@ -35,17 +37,17 @@ export function DeleteAccountCard({ userEmail, userId }: { userEmail: string; us
 
   // Lista de quem pode herdar o XP e o Gold, carregada ao abrir o diálogo.
   useEffect(() => {
-    if (!open || heirOptions) return
+    if (!open || heirOptions || archived) return
     let cancelled = false
     createClient()
       .from('profiles')
-      .select('id, full_name, avatar_url, section')
+      .select('id, full_name, avatar_url, section, role')
       .order('full_name', { ascending: true })
       .then(({ data }) => {
-        if (!cancelled) setHeirOptions((data || []).filter((p) => p.id !== userId))
+        if (!cancelled) setHeirOptions(activeMembers(data).filter((p) => p.id !== userId))
       })
     return () => { cancelled = true }
-  }, [open, heirOptions, userId])
+  }, [open, heirOptions, userId, archived])
 
   const heir = heirOptions?.find((o) => o.id === heirId) ?? null
 
@@ -132,22 +134,26 @@ export function DeleteAccountCard({ userEmail, userId }: { userEmail: string; us
 
               <ul className="text-sm text-slate-600 space-y-1 list-disc pl-5">
                 <li>
-                  {heir
+                  {archived
+                    ? 'O XP e o Gold que levaste para o clube novo ficam como estão.'
+                    : heir
                     ? `O teu XP e ouro passam para ${heir.full_name}.`
                     : 'Perdes todo o XP e ouro acumulados, a não ser que os deixes a alguém.'}
                 </li>
                 <li>O teu histórico de pontos e compras é apagado.</li>
-                <li>Deixas de aparecer no ranking e na tua classe.</li>
+                <li>{archived ? 'Se voltares a este clube, começas com uma conta nova.' : 'Deixas de aparecer no ranking e na tua classe.'}</li>
               </ul>
 
-              <HeirPicker
-                label="Deixar o teu XP e Gold a alguém (opcional)"
-                options={heirOptions ?? []}
-                loading={!heirOptions}
-                value={heirId}
-                onChange={setHeirId}
-                disabled={sending}
-              />
+              {!archived && (
+                <HeirPicker
+                  label="Deixar o teu XP e Gold a alguém (opcional)"
+                  options={heirOptions ?? []}
+                  loading={!heirOptions}
+                  value={heirId}
+                  onChange={setHeirId}
+                  disabled={sending}
+                />
+              )}
 
               <label className="flex items-start gap-2 rounded-lg border bg-slate-50 p-3 text-sm cursor-pointer">
                 <input

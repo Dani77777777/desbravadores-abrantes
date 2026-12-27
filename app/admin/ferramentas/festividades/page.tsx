@@ -4,6 +4,7 @@ import { Navbar } from '@/components/layout/Navbar'
 import { FestividadesClient, type MembroDoMosaico } from '@/components/festividades/FestividadesClient'
 import { FESTIVIDADES, anoDaFestividade, festividadeSeguinte, type FestividadeId } from '@/components/festividades/epoca'
 import { effectiveRole } from '@/utils/permissions'
+import { activeMembers } from '@/utils/club-transfer'
 import { isHiddenFromRanking } from '@/utils/ranking'
 
 export default async function FestividadesPage() {
@@ -26,7 +27,7 @@ export default async function FestividadesPage() {
     <div className="min-h-screen bg-stone-50">
       <Navbar user={user} profile={profile} />
       <FestividadesClient
-        membros={((membros || []) as MembroDoMosaico[]).filter((m) => !isHiddenFromRanking(m.full_name))}
+        membros={(activeMembers(membros) as MembroDoMosaico[]).filter((m) => !isHiddenFromRanking(m.full_name))}
         inicial={festividadeSeguinte(agora).id}
         anos={anos}
       />

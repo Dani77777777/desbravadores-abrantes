@@ -199,10 +199,11 @@ grep -rniE "abrantes" clube.config.ts app components lib utils public supabase/f
 
 Opcional, e pode fazer-se mais tarde. O [Hub Nacional](docs/hub-nacional-ligar-clube.md) junta o ranking, a loja partilhada e os jogos dos vários núcleos.
 
-- O SQL do hub (ranking, loja e pontos dos jogos nacionais e do VanaDuelo) já vem no `supabase-schema-completo.sql`: num projeto novo **não** se corre mais nada.
+- O SQL do hub (ranking, loja, pontos dos jogos nacionais e do VanaDuelo, e mudanças de clube) já vem no `supabase-schema-completo.sql`: num projeto novo **não** se corre mais nada.
 - O resto (chaves assimétricas, OAuth Server, token do hub) está passo a passo em [`docs/hub-nacional-ligar-clube.md`](docs/hub-nacional-ligar-clube.md), a partir do ponto 2 do Supabase.
 - Confirmar em Gestão → **Hub Nacional** que o *Nome do clube no hub* é o do clube novo (ponto 2.3).
 - A secção do Desbravadores Portugal na página principal, o link no rodapé e a posição nacional no ranking aparecem sozinhos quando o hub sincronizar pela primeira vez (até 1 hora). Sem ligação ao hub não aparecem, e não é preciso apagar nada.
+- Na primeira época, o clube só pode receber membros de outros clubes se não tiver pontos lançados com datas de anos anteriores. Se tiver, a Gestão avisa e as entradas esperam pelo fecho da época.
 
 ---
 

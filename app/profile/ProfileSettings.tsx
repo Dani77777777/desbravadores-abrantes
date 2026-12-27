@@ -20,6 +20,7 @@ import { ReceivedGifts, type ReceivedGift } from './ReceivedGifts'
 import { DeleteAccountCard } from './DeleteAccountCard'
 import { AppLocalPcs } from './AppLocalPcs'
 import { HubParticipation } from './HubParticipation'
+import { ClubTransferNotice } from '@/components/profile/ClubTransferNotice'
 import type { MyAppLocalPc } from '@/lib/app-local/accounts'
 import { GenderChoice } from '@/components/profile/GenderChoice'
 import type { Gender } from '@/utils/name-gender'
@@ -50,6 +51,8 @@ interface ProfileSettingsProps {
   hubParticipa?: boolean | null
   /** O clube está ligado ao Hub Nacional (link no rodapé). */
   hubLigado: boolean
+  /** Clube para onde pediu para mudar, com o pedido ainda aberto. */
+  movingTo?: string | null
   vanaTrilhaStations?: number
   clubFamily: MyClubFamily
   familyCode?: string
@@ -92,7 +95,7 @@ function Panel({ icon: Icon, iconClass, title, description, children, className 
   )
 }
 
-export default function ProfileSettings({ profile, user, userEmail, purchases, receivedGifts = [], appLocalPcs = [], hubParticipa = null, hubLigado, vanaTrilhaStations = 0, clubFamily, familyCode }: ProfileSettingsProps) {
+export default function ProfileSettings({ profile, user, userEmail, purchases, receivedGifts = [], appLocalPcs = [], hubParticipa = null, hubLigado, movingTo = null, vanaTrilhaStations = 0, clubFamily, familyCode }: ProfileSettingsProps) {
   const [fullName, setFullName] = useState(profile.full_name)
   const [avatar, setAvatar] = useState<AvatarChoice>({ file: null, url: profile.avatar_url || '' })
   const savedGender: Gender | null = profile.gender === 'm' || profile.gender === 'f' ? profile.gender : null
@@ -400,6 +403,8 @@ export default function ProfileSettings({ profile, user, userEmail, purchases, r
               </Link>
             </Panel>
           </div>
+
+          {movingTo && <ClubTransferNotice clube={movingTo} />}
 
           {/* Ofertas recebidas e histórico de compras */}
           <ReceivedGifts gifts={receivedGifts} />

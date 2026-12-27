@@ -23,6 +23,7 @@ import { UnconfirmedAccounts } from './UnconfirmedAccounts'
 import { isActiveOn, compareMandates, type ClubMandate, type ClubRoleChange } from '@/lib/cofre-mandates'
 import { formatDay } from '@/lib/cofre'
 import type { UnconfirmedAccount } from '@/lib/unconfirmed-accounts'
+import { FormerMembers, type FormerMember } from './FormerMembers'
 import { SECTION_LABELS, helperLabel } from '@/utils/permissions'
 import { ROLE_LABELS, SECTION_DOT, SECTION_RING } from './member-constants'
 import { displayFont } from '@/components/landing/fonts'
@@ -39,6 +40,8 @@ interface MemberListProps {
   events?: any[]
   /** Contas criadas no site por confirmar (só a coordenação real recebe linhas). */
   unconfirmedAccounts?: UnconfirmedAccount[]
+  // Contas arquivadas de quem mudou de clube (só coordenação real).
+  formerMembers?: FormerMember[]
   /** Mandatos (só coordenação real): undefined = não mostrar; null = migração por correr. */
   mandates?: ClubMandate[] | null
   /** Mudanças de cargo marcadas (só coordenação real): undefined = não mostrar; null = migração por correr. */
@@ -81,7 +84,7 @@ function ageOf(birthDate: string | null | undefined): number | null {
 
 const levelOf = (xp: number) => Math.floor((xp || 0) / 1000) + 1
 
-export function MemberList({ members, currentUserRole, adminProfile, clubMembers = [], sectionSuggestions = [], events = [], unconfirmedAccounts = [], mandates, roleChanges, today = '' }: MemberListProps) {
+export function MemberList({ members, currentUserRole, adminProfile, clubMembers = [], sectionSuggestions = [], events = [], unconfirmedAccounts = [], formerMembers = [], mandates, roleChanges, today = '' }: MemberListProps) {
   // Funções atuais de cada pessoa (Diretor, Tesoureiro, ...), para os selos.
   const titlesByProfile = new Map<string, string[]>()
   for (const m of [...(mandates || [])].sort(compareMandates)) {
@@ -306,6 +309,8 @@ export function MemberList({ members, currentUserRole, adminProfile, clubMembers
       )}
 
       <UnconfirmedAccounts accounts={unconfirmedAccounts} />
+
+      <FormerMembers members={formerMembers} />
 
       {currentUserRole === 'coordenador' && <SectionSuggestions suggestions={sectionSuggestions} />}
 

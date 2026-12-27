@@ -3,6 +3,7 @@ import { createClient } from '@/utils/supabase/server'
 import { Navbar } from '@/components/layout/Navbar'
 import { TeamsClient, type TeamsEvent } from '@/components/teams/TeamsClient'
 import { effectiveLeadershipSection, effectiveRole } from '@/utils/permissions'
+import { activeMembers } from '@/utils/club-transfer'
 import type { TeamMember } from '@/utils/teams'
 import { createServiceClient } from '@/utils/supabase/service'
 import { familyGroupsAmong } from '@/lib/checkin/family'
@@ -47,14 +48,14 @@ export default async function TeamsPage() {
 
   const [{ data: members }, { data: events }] = await Promise.all([membersQuery, eventsQuery])
   // Modo Famílias: quem é da mesma família (contas familiares) fica junto.
-  const familyGroups = await familyGroupsAmong(createServiceClient(), (members || []).map((m) => m.id))
+  const familyGroups = await familyGroupsAmong(createServiceClient(), activeMembers(members).map((m) => m.id))
 
   return (
     <div className="min-h-screen bg-stone-50">
       <Navbar user={user} profile={profile} />
       <TeamsClient
         userId={user.id}
-        members={(members || []) as TeamMember[]}
+        members={activeMembers(members) as TeamMember[]}
         events={(events || []) as TeamsEvent[]}
         familyGroups={familyGroups}
       />

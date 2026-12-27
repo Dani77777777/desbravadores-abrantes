@@ -30,6 +30,8 @@ interface OrderManagementProps {
   supplierMovements: CashMovement[]
   // Compras para oferecer: quem pode receber e quem já foi escolhido.
   members: GiftMember[]
+  // Quem mudou de clube: já não pode receber, mas o nome continua a aparecer.
+  formerMembers?: GiftMember[]
   giftRecipients: GiftRecipient[]
 }
 
@@ -38,7 +40,7 @@ const SECTION_LABELS: Record<string, string> = {
   companheiros: 'Companheiros', embaixadores: 'Embaixadores', lideres: 'Líderes',
 }
 
-export function OrderManagement({ initialPurchases, profile, products, coordinators, currentUserId, supplierMovements, members, giftRecipients }: OrderManagementProps) {
+export function OrderManagement({ initialPurchases, profile, products, coordinators, currentUserId, supplierMovements, members, formerMembers = [], giftRecipients }: OrderManagementProps) {
   const supabase = createClient()
   const router = useRouter()
   const [loading, setLoading] = useState<string | null>(null)
@@ -159,7 +161,7 @@ export function OrderManagement({ initialPurchases, profile, products, coordinat
 
   const buyerName = (order: any) => order.profiles?.full_name || order.buyer_name || 'Desconhecido'
 
-  const memberById = new Map(members.map(m => [m.id, m]))
+  const memberById = new Map([...members, ...formerMembers].map(m => [m.id, m]))
   const recipientName = (id: string | null) => (id && memberById.get(id)?.full_name) || 'Conta apagada'
 
   const giftUnits = (order: any) => (

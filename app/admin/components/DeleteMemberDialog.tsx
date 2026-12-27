@@ -11,6 +11,7 @@ import { AlertTriangle } from 'lucide-react'
 import { toast } from 'sonner'
 import { deleteMemberAccount } from '../actions'
 import { HeirPicker, type HeirOption } from '@/components/profile/HeirPicker'
+import { isFormerMember } from '@/utils/club-transfer'
 
 const CONFIRM_WORD = 'APAGAR'
 
@@ -39,7 +40,8 @@ export function DeleteMemberDialog({ member, members, open, onOpenChange }: Dele
 
   const heirOptions = members.filter((m) => m.id !== member.id)
   const heir = heirOptions.find((m) => m.id === heirId) ?? null
-  const hasPoints = (member.total_xp ?? 0) > 0 || (member.current_gold ?? 0) > 0
+  // Quem mudou de clube já levou os pontos: não há nada para deixar.
+  const hasPoints = !isFormerMember(member) && ((member.total_xp ?? 0) > 0 || (member.current_gold ?? 0) > 0)
 
   const handleDelete = async () => {
     setDeleting(true)

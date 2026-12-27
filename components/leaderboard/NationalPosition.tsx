@@ -6,7 +6,7 @@ import { createClient } from '@/utils/supabase/server'
 
 /**
  * Posição do próprio no ranking nacional (Hub Nacional). Só no Ranking XP: o hub conta o XP
- * da época e nunca recebe o Gold. Quem saiu do ranking nacional não vê nada nem é pedido ao hub.
+ * da época e nunca guarda o Gold. Quem saiu do ranking nacional não vê nada nem é pedido ao hub.
  */
 export async function NationalPosition({ userId }: { userId: string }) {
   if (!(await hubLigado())) return null

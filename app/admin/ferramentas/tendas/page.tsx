@@ -3,6 +3,7 @@ import { createClient } from '@/utils/supabase/server'
 import { Navbar } from '@/components/layout/Navbar'
 import { TripsClient } from '@/components/trips/TripsClient'
 import { effectiveLeadershipSection, effectiveRole } from '@/utils/permissions'
+import { activeMembers } from '@/utils/club-transfer'
 import type { TripEvent, TripMember } from '@/utils/trips'
 
 const MEMBER_COLUMNS =
@@ -55,7 +56,7 @@ export default async function TripsPage() {
       <Navbar user={user} profile={profile} />
       <TripsClient
         userId={user.id}
-        members={(members || []) as TripMember[]}
+        members={activeMembers(members) as TripMember[]}
         events={(events || []) as unknown as TripEvent[]}
         canConfirmGender={role === 'coordenador'}
       />

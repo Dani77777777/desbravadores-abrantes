@@ -40,6 +40,8 @@ import { getJAEvents } from '@/utils/ja-agenda'
 import { displayFont } from '@/components/landing/fonts'
 import { STORE_PRODUCT_COLUMNS } from '@/lib/store-economy'
 import { expireUnpaidStoreOrders } from '@/lib/store-maintenance'
+import { isOpenTransfer, needsAccountCheck, splitFormerMembers, type ClubTransfers } from '@/utils/club-transfer'
+import type { FormerMember } from './components/FormerMembers'
 import { deleteExpiredUnconfirmedAccounts, listUnconfirmedAccounts, type UnconfirmedAccount } from '@/lib/unconfirmed-accounts'
 
 export default async function AdminPage({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
@@ -77,7 +79,9 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
     const targetSection = effLeadership || profile.section
     membersQuery = membersQuery.eq('section', targetSection)
   }
-  const { data: members } = await membersQuery
+  const { data: allProfiles } = await membersQuery
+  // Quem mudou de clube fica à parte: não conta como membro nem aparece nas listas de escolha.
+  const { active: members, former: formerProfiles } = splitFormerMembers(allProfiles)
 
   // Lista de TODOS os membros do clube — para o seletor de nomeação de ajudantes.
   // Só carregada para coordenador/dirigente REAIS (ajudantes não nomeiam ninguém).
@@ -376,7 +380,17 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
   let mandates: ClubMandate[] | null | undefined
   // Mudanças de cargo marcadas (pendentes ou que falharam). null = migração supabase-migration-mudancas-cargo.sql por correr.
   let roleChanges: ClubRoleChange[] | null | undefined
+  let formerMembers: FormerMember[] = []
   if (activeTab === 'members' && isRealCoordenador) {
+    if (formerProfiles.length) {
+      const { data: saidas } = await supabase.from('hub_transferencias').select('user_id, outro_clube, concluido_em')
+        .eq('sentido', 'saida').eq('estado', 'concluida').order('concluido_em')
+      const saidaDe = new Map((saidas || []).map((s) => [s.user_id, s]))
+      formerMembers = formerProfiles.map((p) => ({
+        id: p.id, full_name: p.full_name, section: p.section, role: p.role,
+        clube: saidaDe.get(p.id)?.outro_clube ?? null, saiu_em: saidaDe.get(p.id)?.concluido_em ?? null,
+      }))
+    }
     await deleteExpiredUnconfirmedAccounts()
     unconfirmedAccounts = await listUnconfirmedAccounts()
     const { data: md, error: mdError } = await supabase.from('club_mandates').select('*').order('starts_on', { ascending: false })
@@ -393,6 +407,14 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
   let hubLotes: HubLotePontos[] | null = null
   // Pontos do VanaDuelo, por dia (null = migração supabase-migration-hub-vanaduelo.sql por correr).
   let hubDuelos: DiaDuelos[] | null = null
+  // Mudanças de clube (null = migração supabase-migration-hub-transferencias.sql por correr).
+  // Lidas em todas as abas por causa do contador de pedidos por decidir.
+  let clubTransfers: ClubTransfers | null = null
+  if (isRealCoordenador) {
+    const { data } = await supabase.rpc('hub_transferencias_painel')
+    clubTransfers = (data as ClubTransfers | null) ?? null
+  }
+  const transfersPending = (clubTransfers?.pedidos || []).filter((t) => isOpenTransfer(t) && (t.estado === 'por_decidir' || needsAccountCheck(t))).length
   if (activeTab === 'hub' && isRealCoordenador) {
     const [{ data: hubData }, { data: lojaData }, { data: lotesData }, { data: rotuloDuelo }, { data: duelosData }] = await Promise.all([
       supabase.rpc('hub_estado'),
@@ -551,7 +573,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
             { id: 'epocas', label: 'Épocas', icon: CalendarClock, coordOnly: true, realCoordOnly: true, count: 0, countColor: 'blue' },
             { id: 'retrospetiva', label: 'Retrospetiva', icon: Sparkles, coordOnly: true, realCoordOnly: true, count: 0, countColor: 'blue' },
             { id: 'vana-local', label: 'Vana Local', icon: MonitorSmartphone, coordOnly: true, realCoordOnly: true, count: 0, countColor: 'blue' },
-            { id: 'hub', label: 'Hub Nacional', icon: Globe2, coordOnly: true, realCoordOnly: true, count: 0, countColor: 'blue' },
+            { id: 'hub', label: 'Hub Nacional', icon: Globe2, coordOnly: true, realCoordOnly: true, count: transfersPending, countColor: 'orange' },
             { id: 'audit', label: 'Auditoria', icon: ScrollText, coordOnly: true, realCoordOnly: true, count: 0, countColor: 'blue' }
           ] as { id: string, label: string, icon: any, coordOnly: boolean, realCoordOnly?: boolean, count: number, countColor: string, href?: string }[])
             .filter(tab => (!tab.coordOnly || isCoordenador) && (!tab.realCoordOnly || isRealCoordenador))
@@ -605,6 +627,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
             sectionSuggestions={sectionSuggestions || []}
             events={events || []}
             unconfirmedAccounts={unconfirmedAccounts || []}
+            formerMembers={formerMembers}
             mandates={mandates}
             roleChanges={roleChanges}
             today={lisbonDateString()}
@@ -686,9 +709,9 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
         {activeTab === 'vana-local' && isRealCoordenador && <VanaLocalPanel devices={appLocalDevices} unassigned={appLocalUnassigned} rejected={appLocalRejected} members={appLocalMembers} />}
 
         {/* Audit tab */}
-        {activeTab === 'hub' && isRealCoordenador && <HubPanel estado={hubEstado} loja={hubLoja} lotes={hubLotes} duelos={hubDuelos} />}
+        {activeTab === 'hub' && isRealCoordenador && <HubPanel estado={hubEstado} loja={hubLoja} lotes={hubLotes} duelos={hubDuelos} mudancas={clubTransfers} />}
         {activeTab === 'audit' && isRealCoordenador && (
-          <AuditPanel members={members || []} />
+          <AuditPanel members={allProfiles || []} />
         )}
 
         {activeTab === 'surveys' && isCoordenador && (
@@ -734,7 +757,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
           ) : (
             <QuotasPanel
               data={quotasData}
-              members={(members || []).map(m => ({ id: m.id, full_name: m.full_name, section: m.section, role: m.role }))}
+              members={(allProfiles || []).map(m => ({ id: m.id, full_name: m.full_name, section: m.section, role: m.role }))}
               coordinators={(members || []).filter(m => m.role === 'coordenador').map(m => ({ id: m.id, full_name: m.full_name }))}
               currentUserId={profile.id}
               today={lisbonDateString()}
@@ -749,6 +772,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
             products={products}
             initialPurchases={purchases}
             members={members || []}
+            formerMembers={formerProfiles}
             events={events || []}
             rateInfo={storeRateInfo}
             settings={storeSettings}

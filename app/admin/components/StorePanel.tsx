@@ -12,6 +12,7 @@ import { useRouter } from 'next/navigation'
 import { ShoppingBag, Package, ClipboardList, Coins, TrendingUp } from 'lucide-react'
 import { ProductManagement } from './ProductManagement'
 import { OrderManagement } from './OrderManagement'
+import type { GiftMember } from './GiftAssignDialog'
 import type { GoldRateInfo } from '@/lib/store-economy'
 import type { CashMovement } from '@/lib/cofre'
 import type { GiftRecipient } from '@/lib/store-gifts'
@@ -23,6 +24,8 @@ interface StorePanelProps {
   products: any[]
   initialPurchases: any[]
   members: any[]
+  // Quem mudou de clube: só para mostrar o nome em encomendas antigas.
+  formerMembers?: GiftMember[]
   events: any[]
   rateInfo: GoldRateInfo | null
   settings: any | null
@@ -32,7 +35,7 @@ interface StorePanelProps {
   giftRecipients: GiftRecipient[]
 }
 
-export function StorePanel({ profile, products, initialPurchases, members, events, rateInfo, settings, supplierMovements, giftRecipients, hubShare = false }: StorePanelProps) {
+export function StorePanel({ profile, products, initialPurchases, members, formerMembers = [], events, rateInfo, settings, supplierMovements, giftRecipients, hubShare = false }: StorePanelProps) {
   const supabase = createClient()
   const router = useRouter()
   const [ecoOpen, setEcoOpen] = useState(false)
@@ -200,6 +203,7 @@ export function StorePanel({ profile, products, initialPurchases, members, event
             currentUserId={profile.id}
             supplierMovements={supplierMovements}
             members={members}
+            formerMembers={formerMembers}
             giftRecipients={giftRecipients}
           />
         </TabsContent>

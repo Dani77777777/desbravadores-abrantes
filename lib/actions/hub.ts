@@ -64,6 +64,26 @@ export async function definirLojaHub(ativa: boolean, maxAbertas?: number): Promi
   return { ok: true }
 }
 
+/** Coordenação: aceitar ou recusar uma mudança de clube (supabase-migration-hub-transferencias.sql). */
+export async function decidirMudancaClube(id: string, aceitar: boolean, motivo = '', pais = false): Promise<Result> {
+  const { supabase, user } = await currentUser()
+  if (!user) return { ok: false, error: 'Inicia sessão primeiro.' }
+  const { error } = await supabase.rpc('hub_transferencia_decidir', { p_id: id, p_aceitar: aceitar, p_motivo: motivo, p_pais: pais })
+  if (error) return { ok: false, error: error.message }
+  revalidatePath('/admin')
+  return { ok: true }
+}
+
+/** Coordenação: a conta ligada, com outro nome, é (ou não é) da pessoa que vai entrar. */
+export async function confirmarContaMudanca(id: string, certo: boolean): Promise<Result> {
+  const { supabase, user } = await currentUser()
+  if (!user) return { ok: false, error: 'Inicia sessão primeiro.' }
+  const { error } = await supabase.rpc('hub_transferencia_confirmar_conta', { p_id: id, p_certo: certo })
+  if (error) return { ok: false, error: error.message }
+  revalidatePath('/admin')
+  return { ok: true }
+}
+
 /** O membro escolhe se aparece (ou não) no ranking nacional. */
 export async function definirParticipacaoHub(participar: boolean): Promise<Result> {
   const { supabase, user } = await currentUser()

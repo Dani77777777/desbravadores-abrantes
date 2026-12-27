@@ -1,6 +1,7 @@
 # Ligar um clube ao Hub Nacional (passos manuais no clube)
 
-O hub recebe o XP da época (a ordem fica igual à do Ranking XP), as contagens dos jogos, o nome curto, a classe, se já é investido (depois da migração do VanaDuelo) e, se a coordenação ligar «Enviar fotos ao hub», a foto de perfil. Nunca recebe Gold nem email.
+O hub recebe o XP da época (a ordem fica igual à do Ranking XP), as contagens dos jogos, o nome curto, a classe, se já é investido (depois da migração do VanaDuelo) e, se a coordenação ligar «Enviar fotos ao hub», a foto de perfil. Nunca recebe email.
+Nunca guarda Gold: só o passa ao clube novo quando um membro muda de clube e os dois clubes aceitam.
 Cada clube mantém os seus dados no seu Supabase.
 
 ## Clube que já está ligado ao hub: receber os pontos dos jogos nacionais
@@ -33,6 +34,18 @@ O VanaDuelo joga-se na app Vana Local, entre pessoas de vários clubes. Só há 
 1. **SQL Editor** → corre `supabase-migration-hub-perguntas.sql` (idempotente; precisa do VanaCoro). Não tem fuso para trocar.
 2. Opcional: corre `supabase-teste-hub-perguntas.sql`. Faz os testes todos e desfaz tudo no fim.
 3. Com o código atualizado, em Gestão → VanaCoro cada pergunta pronta passa a ter «Emprestar ao encontro nacional».
+
+## Clube que já está ligado ao hub: mudanças de clube
+
+Um membro pode pedir no hub para mudar de clube e levar o XP e o Gold. **Ainda não está aberto no hub:** estes passos só
+preparam o site do clube.
+
+1. **SQL Editor** → corre `supabase-migration-hub-transferencias.sql` (idempotente). Precisa de `supabase-migration-hub-vanaduelo.sql`;
+   não precisa da loja do hub nem da app Vana Local. Nos Açores, troca antes `Europe/Lisbon` por `Atlantic/Azores` no ficheiro.
+2. Opcional: corre `supabase-teste-hub-transferencias.sql`. Faz os testes todos e desfaz tudo no fim.
+3. **Só depois** publica o código atualizado do site. Os pedidos aparecem em Gestão → Hub Nacional.
+
+- Se voltares a correr as migrações do hub, do VanaDuelo ou `supabase-migration-classes-and-announcements.sql`, corre esta outra vez a seguir.
 
 ## 1. Supabase do clube
 
@@ -84,6 +97,20 @@ rodapé, e a posição nacional no Ranking XP. Desaparecem se o token for revoga
 - Quem decide é o hub: quem ganha, os valores (iguais para todos os clubes) e os limites por dia. Não há percentagem do líder.
 - Entram pela mesma função dos jogos nacionais, com as mesmas garantias: cada jogo só entra uma vez e conta na época certa.
 - Quem muda de classe perde normalmente a investidura, e só volta a ganhar pontos no VanaDuelo depois de ser investido outra vez.
+
+## Mudanças de clube
+
+- Decide a coordenação real de cada clube, no seu próprio site. Ninguém decide o seu pedido. O token do hub sozinho não cria
+  pontos: sem o pedido aceite na Gestão, o site recusa.
+- **Sair:** encomendas por pagar ou por entregar, Gold negativo e dinheiro do clube em mão têm de ficar resolvidos. Quotas em
+  atraso e família só avisam. É obrigatório confirmar que se falou com os pais ou responsáveis.
+- **Entrar:** a coordenação vê o XP original e o convertido, o nível, o Gold e quanto ele vale em euros na loja. Se a pessoa
+  ligar uma conta com outro nome, a coordenação confirma primeiro que é a mesma.
+- Com um pedido aberto, a pessoa não transfere nem recebe Gold de outros membros.
+- A conta antiga fica arquivada: o histórico não se apaga, mas já não ganha pontos nem aparece nas listas. Está em
+  Gestão → Membros → «Mudaram de clube», e reabre se a pessoa voltar.
+- Funções do hub: `hub_transferencia_pedir`, `_resumo` e `_sair` no clube antigo; `_propor`, `_ligar` e `_entrar` no novo;
+  `hub_transferencias_estado`, `_cancelar` e `_desfazer` nos dois. Todas se podem repetir sem dar pontos duas vezes.
 
 ## Perguntas emprestadas ao encontro nacional
 

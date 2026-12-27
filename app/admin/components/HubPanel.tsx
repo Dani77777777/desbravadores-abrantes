@@ -8,6 +8,8 @@ import { GAMES } from '@/utils/games'
 import { DIAS_DUELOS, type DiaDuelos } from '@/utils/hub-vanaduelo'
 import { definirFotosHub, definirLojaHub, definirNomeClubeHub, gerarTokenHub, revogarTokenHub } from '@/lib/actions/hub'
 import { CLUBE } from '@/clube.config'
+import type { ClubTransfers } from '@/utils/club-transfer'
+import { ClubTransfersPanel } from './ClubTransfersPanel'
 
 export type HubEstado = {
   club_name: string
@@ -49,7 +51,7 @@ const fmt = (iso: string | null) =>
 const fmtDia = (dia: string) => dia.split('-').reverse().join('/')
 
 /** Hub Nacional: nome do clube, token do hub (gerar/revogar) e passos de ligação. */
-export function HubPanel({ estado, loja, lotes, duelos }: { estado: HubEstado | null; loja: HubLojaEstado | null; lotes: HubLotePontos[] | null; duelos: DiaDuelos[] | null }) {
+export function HubPanel({ estado, loja, lotes, duelos, mudancas }: { estado: HubEstado | null; loja: HubLojaEstado | null; lotes: HubLotePontos[] | null; duelos: DiaDuelos[] | null; mudancas: ClubTransfers | null }) {
   const router = useRouter()
   const [pending, start] = useTransition()
   const [token, setToken] = useState<string | null>(null)
@@ -87,11 +89,14 @@ export function HubPanel({ estado, loja, lotes, duelos }: { estado: HubEstado | 
         <h2 className="flex items-center gap-2 text-lg font-bold text-gray-900"><Globe2 className="w-5 h-5 text-blue-600" /> Hub Nacional dos Desbravadores</h2>
         <p className="mt-1 text-sm text-gray-600">
           O hub recebe o <strong>XP da época</strong> de cada membro (a ordem fica igual à do Ranking XP), o primeiro nome com a inicial do apelido,
-          a classe, se já é investido e, se ligares abaixo, a foto de perfil. Nunca recebe Gold, email nem datas de nascimento.
+          a classe, se já é investido e, se ligares abaixo, a foto de perfil. Nunca recebe email nem datas de nascimento, e nunca guarda Gold:
+          só o passa a outro clube quando um membro muda e os dois clubes aceitam.
           Entram os desbravadores e dirigentes do Ranking XP, sem quem escolheu sair
           ({estado.optout} {estado.optout === 1 ? 'membro saiu' : 'membros saíram'}). Os coordenadores não entram no ranking.
         </p>
       </div>
+
+      <ClubTransfersPanel data={mudancas} pending={pending} run={run} />
 
       <div className="rounded-2xl border bg-white p-5 shadow-sm space-y-3">
         <label className="block text-sm font-semibold text-gray-800" htmlFor="hub-nome">Nome do clube no hub</label>
