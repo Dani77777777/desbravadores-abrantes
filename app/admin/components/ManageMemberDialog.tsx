@@ -23,6 +23,7 @@ import { detectGender } from '@/utils/name-gender'
 import { IMPLAUSIBLE_BIRTH_DATE_MESSAGE, hasImplausibleBirthDate } from '@/utils/birth-date'
 import type { ClubMandate, ClubRoleChange } from '@/lib/cofre-mandates'
 import { MemberMandates } from './MemberMandates'
+import { PointsSuggestion } from './PointsSuggestion'
 import { ScheduledRoleChange } from './ScheduledRoleChange'
 
 const PRESETS = [5, 10, 25, 50, 100]
@@ -372,6 +373,24 @@ export function ManageMemberDialog({
                 </button>
               </div>
 
+              <div className="space-y-1.5">
+                <Label htmlFor="reason" className="text-[10px] uppercase font-bold text-slate-500 tracking-wider">Motivo</Label>
+                <Input
+                  id="reason"
+                  placeholder={isPenalty ? 'Ex: Má conduta na reunião' : 'Ex: Ajudou a montar o acampamento'}
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                />
+                {!isPenalty && (
+                  <PointsSuggestion
+                    reason={description}
+                    xp={amountXP}
+                    gold={amountGold}
+                    onPick={(xp, gold) => { setAmountXP(xp); setAmountGold(gold) }}
+                  />
+                )}
+              </div>
+
               <div className={`space-y-3 border p-4 rounded-xl transition-colors ${accent.box}`}>
                 {([
                   { id: 'xp', label: isPenalty ? 'Retirar XP' : 'Dar XP', icon: <Trophy className="w-3.5 h-3.5 text-indigo-600" />, value: amountXP, set: setAmountXP },
@@ -405,16 +424,6 @@ export function ManageMemberDialog({
                     </div>
                   </div>
                 ))}
-              </div>
-
-              <div className="space-y-1.5">
-                <Label htmlFor="reason" className="text-[10px] uppercase font-bold text-slate-500 tracking-wider">Motivo</Label>
-                <Input
-                  id="reason"
-                  placeholder={isPenalty ? 'Ex: Má conduta na reunião' : 'Ex: Ajudou a montar o acampamento'}
-                  value={description}
-                  onChange={(e) => setDescription(e.target.value)}
-                />
               </div>
 
               {hasPoints && (

@@ -208,6 +208,41 @@ Pagam uma vez por modo (ou pack) por dia, com o multiplicador ativo. XP e Gold i
 
 ## 💰 Pontos: XP e Gold
 
+### Quanto dar por cada coisa
+
+Referência igual para todos os clubes: **uma reunião normal vale 50 XP + 10 Gold** e o resto compara-se com ela. O site não obriga a estes valores. Os limites, os casos para dar mais ou menos, os descontos e os exemplos estão em [docs/Tabela-de-pontos.md](docs/Tabela-de-pontos.md).
+
+| O quê | XP normal | XP (menos a mais) | Gold |
+| :--- | ---: | :---: | ---: |
+| Encontro online | 30 | 20–40 | 5 |
+| **Reunião normal** | **50** | 40–60 | **10** |
+| Atividade de meio dia | 75 | 60–90 | 15 |
+| Atividade de dia inteiro | 100 | 80–120 | 20 |
+| Acampamento, por dia (máximo 400 XP + 80 Gold) | 100 | 80–120 | 20 |
+| Serviço à comunidade, meio dia / dia inteiro | 100 / 150 | 80–120 / 120–180 | 20 / 30 |
+| Bíblia e material / uniforme completo | 5 / 10 | 5 / 5–10 | 0 |
+| Ajudar a montar ou a arrumar | 15 | 10–25 | 5 |
+| Apresentar algo ao grupo | 25 | 15–40 | 5 |
+| Trazer uma visita pela primeira vez | 25 | 20–30 | 5 |
+| Tarefa simples / média / grande | 10 / 25 / 75 | 5–15 / 20–40 / 50–100 | 0 / 5 / 15 |
+| Decorar um versículo / uma passagem comprida | 10 / 25 | 5–15 / 20–40 | 0 / 5 |
+| Concluir uma insígnia ou especialidade | 50 | 40–75 | 10 |
+| Ser investido na sua classe | 150 | 100–200 | 30 |
+| QR code simples / com pergunta | 10 / 15 | 5–15 / 10–20 | 0 |
+| Caça ao tesouro (soma dos códigos) | 50 | 30–60 | 10 |
+| Responder a um inquérito | 5 | 0–10 | 0 |
+| Sugestão que o clube vai usar | 25 | 15–50 | 5 |
+| VanaQuest sugerida e aprovada | 50 | 30–100 | 0 |
+| Prémio do sorteio da Pergunta da Semana | 50 | 25–100 | 10 |
+| Concurso: 1.º / 2.º / 3.º lugar | 30 / 20 / 10 | 20–50 / 15–30 / 5–20 | 10 / 5 / 0 |
+
+- **Extras numa reunião:** no máximo 50 XP + 10 Gold por pessoa, além da presença.
+- **Atraso:** −25 %. **Falta:** 0 %, sem penalização. As penalizações à mão nunca tiram Gold.
+- **Sugestão ao escrever o motivo:** em Membros → Gerir → Pontos, o site lê o motivo do prémio e sugere o XP e o Gold da tabela (menos, normal e mais). Não usa IA nem serviços de fora e nunca preenche sozinho. As regras e as palavras estão em `utils/points-guide.ts`; o teste ao lado confirma que os valores são iguais aos do documento.
+- **Jogos:** já pagam sozinhos. Só um jogo ao vivo com pontos por reunião, e campanhas até ×2.
+
+### Como funciona no site
+
 - **XP** mede a progressão: nível = `floor(XP / 1000) + 1`.
 - **Gold** é a moeda: dá desconto na loja e pode ser transferido.
 - **Regra de ouro:** todos os pontos entram como uma linha em `points_log`. Os totais do perfil são recalculados por trigger e o trigger `protect_point_totals` rejeita qualquer outro valor.
@@ -470,7 +505,7 @@ lib/actions/    server actions (I/O com o Supabase)
 utils/          regras puras e testáveis (pontuação, equipas, sorteio, check-in …)
 types/          tipos de cada jogo
 supabase/       Edge Function send-push, modelos de email e migrações antigas
-docs/           especificações (Cofre, VanaArca, VanaCoro, VanaEspada, VanaTrilha)
+docs/           tabela de pontos e especificações (Cofre, VanaArca, VanaCoro, VanaEspada, VanaTrilha)
 NOVO-CLUBE.md   guia para criar o site de outro clube e o que não se deve mudar sem cuidado
 supabase-*.sql  setup e migrações; supabase-schema-completo.sql = tudo junto
 ```
