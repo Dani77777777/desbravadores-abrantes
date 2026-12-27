@@ -1,6 +1,8 @@
+import { Suspense } from 'react'
 import Link from 'next/link'
 import { ChevronRight, MonitorPlay, PartyPopper, Presentation, Shuffle, Tent, Timer, UsersRound, Wrench } from 'lucide-react'
 import { Card, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { RetrospectiveAppTool } from './RetrospectiveAppTool'
 
 const TOOLS = [
   {
@@ -66,7 +68,7 @@ const TOOLS = [
   },
 ]
 
-export function ToolsPanel({ isCoordenador }: { isCoordenador: boolean }) {
+export function ToolsPanel({ isCoordenador, isRealCoordenador }: { isCoordenador: boolean; isRealCoordenador: boolean }) {
   return (
     <div className="space-y-6">
       <Card>
@@ -104,6 +106,12 @@ export function ToolsPanel({ isCoordenador }: { isCoordenador: boolean }) {
             )}
           </div>
         ))}
+        {/* A app só aceita contas da coordenação real, tal como o separador Retrospetiva. */}
+        {isRealCoordenador && (
+          <Suspense fallback={null}>
+            <RetrospectiveAppTool />
+          </Suspense>
+        )}
       </div>
     </div>
   )

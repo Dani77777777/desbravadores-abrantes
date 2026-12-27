@@ -19,7 +19,7 @@ export function detectDevice(userAgent: string): VanaLocalDevice {
   return 'other'
 }
 
-export interface VanaLocalFile {
+export interface ReleaseFile {
   url: string
   /** Tamanho para mostrar ("231 MB"), ou null se o servidor não o disser. */
   size: string | null
@@ -27,19 +27,27 @@ export interface VanaLocalFile {
 
 export interface VanaLocalRelease {
   version: string
-  windows: VanaLocalFile | null
-  android: VanaLocalFile | null
+  windows: ReleaseFile | null
+  android: ReleaseFile | null
 }
 
 export function parseLatestVersion(yml: string): string | null {
   return /^version:\s*['"]?(\d+\.\d+\.\d+)['"]?\s*$/m.exec(yml)?.[1] ?? null
 }
 
-/** A última versão publicada; null se o GitHub não responder. Um ficheiro que não exista no Release fica a null. */
-export async function latestVanaLocal(request: typeof fetch = fetch): Promise<VanaLocalRelease | null> {
+/**
+ * A última versão publicada num repositório público, com os ficheiros pedidos; null se o GitHub não
+ * responder. Um ficheiro que não exista no Release fica a null. Serve também a app da retrospetiva.
+ */
+export async function latestRelease<K extends string>(
+  releases: string,
+  label: string,
+  fileNames: (version: string) => Record<K, string>,
+  request: typeof fetch = fetch
+): Promise<({ version: string } & Record<K, ReleaseFile | null>) | null> {
   const options = () => ({ next: { revalidate: REVALIDATE_SECONDS }, signal: AbortSignal.timeout(8_000) })
-  const file = async (version: string, name: string): Promise<VanaLocalFile | null> => {
-    const url = `${RELEASES}/download/v${version}/${name}`
+  const file = async (version: string, name: string): Promise<ReleaseFile | null> => {
+    const url = `${releases}/download/v${version}/${name}`
     const res = await request(url, { method: 'HEAD', ...options() })
     if (res.status === 404) return null
     if (!res.ok) throw new Error(`GitHub: ${res.status} em ${name}`)
@@ -47,16 +55,19 @@ export async function latestVanaLocal(request: typeof fetch = fetch): Promise<Va
     return { url, size: bytes > 0 ? `${Math.round(bytes / 1024 / 1024)} MB` : null }
   }
   try {
-    const res = await request(`${RELEASES}/latest/download/latest.yml`, options())
+    const res = await request(`${releases}/latest/download/latest.yml`, options())
     const version = res.ok ? parseLatestVersion(await res.text()) : null
     if (!version) throw new Error(`GitHub: ${res.status} ao ler a última versão`)
-    const [windows, android] = await Promise.all([
-      file(version, `Vana-Local-Setup-${version}.exe`),
-      file(version, `Vana-Local-${version}.apk`),
-    ])
-    return { version, windows, android }
+    const names = Object.entries(fileNames(version)) as [K, string][]
+    const files = await Promise.all(names.map(async ([key, name]) => [key, await file(version, name)] as const))
+    return { version, ...(Object.fromEntries(files) as Record<K, ReleaseFile | null>) }
   } catch (e) {
-    console.error('Vana Local (descarregar):', e)
+    console.error(`${label} (descarregar):`, e)
     return null
   }
+}
+
+/** A última versão do Vana Local; null se o GitHub não responder. */
+export function latestVanaLocal(request: typeof fetch = fetch): Promise<VanaLocalRelease | null> {
+  return latestRelease(RELEASES, 'Vana Local', (v) => ({ windows: `Vana-Local-Setup-${v}.exe`, android: `Vana-Local-${v}.apk` }), request)
 }
