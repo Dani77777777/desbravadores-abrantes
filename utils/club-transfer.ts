@@ -1,4 +1,4 @@
-// Mudança de clube (supabase-migration-hub-transferencias.sql). O Hub Nacional leva o pedido de um
+// Mudança de clube (supabase-migration-hub-transferencias.sql e -familia.sql). O Hub Nacional leva o pedido de um
 // site para o outro; quem decide é a coordenação de cada clube, em Gestão → Hub Nacional.
 // Sem React nem Supabase: só tipos e contas.
 
@@ -33,6 +33,11 @@ export type TransferValues = { xp_total: number; xp_epoca: number; gold: number;
 /** Um pedido, como vem de hub_transferencias_painel(). */
 export type ClubTransfer = {
   id: string
+  /** O pedido do hub: uma família partilha o mesmo. Em falta: a migração das famílias ainda não correu. */
+  grupo?: string
+  papel?: 'adulto' | 'crianca' | null
+  /** Nome de quem pediu, quando não é a própria pessoa (um adulto pela criança). */
+  pedido_por?: string | null
   sentido: 'saida' | 'entrada'
   estado: TransferState
   nome: string
@@ -45,7 +50,7 @@ export type ClubTransfer = {
   user_id: string | null
   conta_nome: string | null
   conta_confirmada: boolean
-  /** É o pedido de quem está a ver: não o pode decidir. */
+  /** É o pedido de quem está a ver, ou da sua família: não o pode decidir. */
   proprio: boolean
   pendencias: { tipo: string; impede: boolean; aba: string; texto: string }[]
   valores: TransferValues | null
@@ -72,6 +77,22 @@ export const needsAccountCheck = (t: ClubTransfer) =>
   t.sentido === 'entrada' && t.estado === 'aceite' && !!t.user_id && !t.conta_confirmada
 
 export const canLeave = (t: ClubTransfer) => !t.pendencias.some((p) => p.impede)
+
+/** Junta as pessoas do mesmo pedido, pela ordem em que vieram. A coordenação decide o pedido inteiro. */
+export function groupTransfers(pedidos: ClubTransfer[]): ClubTransfer[][] {
+  const grupos = new Map<string, ClubTransfer[]>()
+  for (const t of pedidos) {
+    const chave = t.grupo ?? t.id
+    grupos.set(chave, [...(grupos.get(chave) ?? []), t])
+  }
+  return [...grupos.values()]
+}
+
+/** O pedido está à espera da coordenação deste clube: por decidir, ou com uma conta por confirmar. */
+export const waitsForClub = (g: ClubTransfer[]) => g.some((t) => t.estado === 'por_decidir' || needsAccountCheck(t))
+
+/** «Ana, Rui e Eva». */
+export const joinNames = (nomes: string[]) => (nomes.length < 2 ? nomes.join('') : `${nomes.slice(0, -1).join(', ')} e ${nomes.at(-1)}`)
 
 /** Nível com um total de XP (o mesmo do Painel). */
 export const levelOf = (xp: number) => Math.floor(Math.max(0, xp) / 1000) + 1

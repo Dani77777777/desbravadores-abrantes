@@ -37,15 +37,18 @@ O VanaDuelo joga-se na app Vana Local, entre pessoas de vários clubes. Só há 
 
 ## Clube que já está ligado ao hub: mudanças de clube
 
-Um membro pode pedir no hub para mudar de clube e levar o XP e o Gold. **Ainda não está aberto no hub:** estes passos só
-preparam o site do clube.
+Um membro pode pedir no hub para mudar de clube e levar o XP e o Gold, sozinho ou com a família. O hub só mostra esta opção
+entre clubes que já fizeram estes passos.
 
 1. **SQL Editor** → corre `supabase-migration-hub-transferencias.sql` (idempotente). Precisa de `supabase-migration-hub-vanaduelo.sql`;
    não precisa da loja do hub nem da app Vana Local. Nos Açores, troca antes `Europe/Lisbon` por `Atlantic/Azores` no ficheiro.
-2. Opcional: corre `supabase-teste-hub-transferencias.sql`. Faz os testes todos e desfaz tudo no fim.
-3. **Só depois** publica o código atualizado do site. Os pedidos aparecem em Gestão → Hub Nacional.
+2. A seguir, corre `supabase-migration-hub-transferencias-familia.sql` (idempotente): junta os pedidos de uma família num só.
+   Não tem fuso para trocar. Sem ela, o clube não aparece no hub para mudanças.
+3. Opcional: corre `supabase-teste-hub-transferencias.sql` e `supabase-teste-hub-transferencias-familia.sql`. Fazem os testes
+   todos e desfazem tudo no fim.
+4. **Só depois** publica o código atualizado do site. Os pedidos aparecem em Gestão → Hub Nacional.
 
-- Se voltares a correr as migrações do hub, do VanaDuelo ou `supabase-migration-classes-and-announcements.sql`, corre esta outra vez a seguir.
+- Se voltares a correr as migrações do hub, do VanaDuelo ou `supabase-migration-classes-and-announcements.sql`, corre estas duas outra vez a seguir, pela mesma ordem.
 
 ## 1. Supabase do clube
 
@@ -106,11 +109,15 @@ rodapé, e a posição nacional no Ranking XP. Desaparecem se o token for revoga
   atraso e família só avisam. É obrigatório confirmar que se falou com os pais ou responsáveis.
 - **Entrar:** a coordenação vê o XP original e o convertido, o nível, o Gold e quanto ele vale em euros na loja. Se a pessoa
   ligar uma conta com outro nome, a coordenação confirma primeiro que é a mesma.
+- **Família:** um adulto pode levar as crianças da sua família no mesmo pedido. É um só cartão e uma só decisão; se uma pessoa
+  não puder sair ou entrar, não muda ninguém. No clube novo, o adulto cria primeiro os perfis das crianças em Perfil → Família.
 - Com um pedido aberto, a pessoa não transfere nem recebe Gold de outros membros.
 - A conta antiga fica arquivada: o histórico não se apaga, mas já não ganha pontos nem aparece nas listas. Está em
   Gestão → Membros → «Mudaram de clube», e reabre se a pessoa voltar.
 - Funções do hub: `hub_transferencia_pedir`, `_resumo` e `_sair` no clube antigo; `_propor`, `_ligar` e `_entrar` no novo;
   `hub_transferencias_estado`, `_cancelar` e `_desfazer` nos dois. Todas se podem repetir sem dar pontos duas vezes.
+- O hub usa as versões de grupo destas funções, também para quem muda sozinho, e só fala de mudanças com sites na versão 2
+  (`hub_transferencias_estado` devolve `versao`).
 
 ## Perguntas emprestadas ao encontro nacional
 

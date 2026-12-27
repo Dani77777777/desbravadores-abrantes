@@ -8,6 +8,8 @@
 -- Uma chamada que grava e a consulta que a confirma ficam sempre em instruções separadas: na
 -- mesma instrução, a consulta ainda via os dados de antes.
 --
+-- Passa com e sem supabase-migration-hub-transferencias-familia.sql.
+--
 -- O mesmo site faz aqui de clube antigo (pedidos s_…) e de clube novo (pedidos e_…).
 -- ============================================
 
@@ -233,7 +235,7 @@ BEGIN
   PERFORM public.hub_transferencia_decidir(e_ana, true);
   PERFORM pg_temp.sessao(NULL);
   r := public.hub_transferencias_estado(c_token, ARRAY[e_ana, s_ana, gen_random_uuid()]);
-  PERFORM pg_temp.verifica((r->>'versao')::int = 1 AND jsonb_array_length(r->'pedidos') = 2, 'estado dos pedidos');
+  PERFORM pg_temp.verifica((r->>'versao')::int IN (1, 2) AND jsonb_array_length(r->'pedidos') = 2, 'estado dos pedidos');
   SELECT x INTO j FROM jsonb_array_elements(r->'pedidos') x WHERE x->>'id' = e_ana::text;
   PERFORM pg_temp.verifica(j->'aceites' = v_sai->'valores' AND NOT (j->>'conta_ligada')::boolean, 'devolve os valores aceites');
   PERFORM pg_temp.verifica(public.hub_transferencia_propor(c_token, e_ana, jsonb_set(dados, '{valores,gold}', '1400'))->>'estado' = 'aceite', 'subida pequena: continua aceite');

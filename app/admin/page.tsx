@@ -40,7 +40,7 @@ import { getJAEvents } from '@/utils/ja-agenda'
 import { displayFont } from '@/components/landing/fonts'
 import { STORE_PRODUCT_COLUMNS } from '@/lib/store-economy'
 import { expireUnpaidStoreOrders } from '@/lib/store-maintenance'
-import { isOpenTransfer, needsAccountCheck, splitFormerMembers, type ClubTransfers } from '@/utils/club-transfer'
+import { groupTransfers, isOpenTransfer, splitFormerMembers, waitsForClub, type ClubTransfers } from '@/utils/club-transfer'
 import type { FormerMember } from './components/FormerMembers'
 import { deleteExpiredUnconfirmedAccounts, listUnconfirmedAccounts, type UnconfirmedAccount } from '@/lib/unconfirmed-accounts'
 
@@ -414,7 +414,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
     const { data } = await supabase.rpc('hub_transferencias_painel')
     clubTransfers = (data as ClubTransfers | null) ?? null
   }
-  const transfersPending = (clubTransfers?.pedidos || []).filter((t) => isOpenTransfer(t) && (t.estado === 'por_decidir' || needsAccountCheck(t))).length
+  const transfersPending = groupTransfers((clubTransfers?.pedidos || []).filter(isOpenTransfer)).filter(waitsForClub).length
   if (activeTab === 'hub' && isRealCoordenador) {
     const [{ data: hubData }, { data: lojaData }, { data: lotesData }, { data: rotuloDuelo }, { data: duelosData }] = await Promise.all([
       supabase.rpc('hub_estado'),

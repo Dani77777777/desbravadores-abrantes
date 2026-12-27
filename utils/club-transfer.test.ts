@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import {
-  activeMembers, canLeave, historyLabel, levelOf, needsAccountCheck, openToFormerMember, splitFormerMembers, totalAfter, type ClubTransfer,
+  activeMembers, canLeave, groupTransfers, historyLabel, joinNames, levelOf, needsAccountCheck, openToFormerMember, splitFormerMembers, totalAfter, waitsForClub, type ClubTransfer,
 } from './club-transfer'
 import { vemDoHub } from './hub-vanaduelo'
 
@@ -38,6 +38,25 @@ describe('contas', () => {
     expect(needsAccountCheck(pedido({ estado: 'aceite', user_id: 'u' }))).toBe(true)
     expect(needsAccountCheck(pedido({ estado: 'aceite', user_id: 'u', conta_confirmada: true }))).toBe(false)
     expect(needsAccountCheck(pedido({ estado: 'aceite' }))).toBe(false)
+  })
+})
+
+describe('família', () => {
+  const mae = pedido({ id: '1', grupo: 'g', nome: 'Marta E.' })
+  const rita = pedido({ id: '2', grupo: 'g', nome: 'Rita E.' })
+  test('as pessoas do mesmo pedido ficam juntas', () => {
+    const grupos = groupTransfers([mae, pedido({ id: '3', grupo: 'h' }), rita, pedido({ id: '4' })])
+    expect(grupos.map((g) => g.map((t) => t.id))).toEqual([['1', '2'], ['3'], ['4']])
+  })
+  test('uma conta por confirmar põe o pedido à espera do clube', () => {
+    const aceite = { estado: 'aceite' as const, user_id: 'u' }
+    expect(waitsForClub([{ ...mae, ...aceite, conta_confirmada: true }, { ...rita, ...aceite }])).toBe(true)
+    expect(waitsForClub([{ ...mae, ...aceite, conta_confirmada: true }])).toBe(false)
+    expect(waitsForClub([mae])).toBe(true)
+  })
+  test('nomes', () => {
+    expect(joinNames(['Ana'])).toBe('Ana')
+    expect(joinNames(['Ana', 'Rui', 'Eva'])).toBe('Ana, Rui e Eva')
   })
 })
 
