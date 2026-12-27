@@ -216,7 +216,7 @@ Pagam uma vez por modo (ou pack) por dia, com o multiplicador ativo. XP e Gold i
 - **Tetos dos jogos ao vivo:** VanaQuest e VanaEspada pagam no máximo 150 Gold + 300 XP por jogador por sessão. No VanaQuest o teto é da sessão (o 1.º recebe o máximo e os outros são reduzidos na mesma proporção); no VanaEspada é individual (quem fez menos recebe exatamente o que fez).
 - **Jogos nacionais:** os pontos chegam do Hub Nacional por `hub_receber_pontos()`, já com a percentagem escolhida pelo líder do clube, sem autor ("Hub Nacional" na Auditoria) e sem multiplicador de campanha. Cada jogo só entra uma vez (`hub_lotes_pontos`).
 - **VanaDuelo** (só existe na app Vana Local): chega pela mesma função, sempre a 100% e com os mesmos valores para todos os clubes. O hub decide quem ganha, com o `investido` que o `ranking_nacional()` lhe envia. No histórico fica «VanaDuelo (1.º lugar)».
-- **Mudança de clube** (`hub_transferencias`): o membro pede no hub e a coordenação dos dois clubes aceita, cada uma no seu site. Na saída, uma linha negativa leva o XP da época e o Gold; na entrada, duas linhas lançam o XP da época convertido pelos coeficientes (`round(XP × antigo ÷ novo)`) e, na época anterior, o que faltar para o nível não descer. O Gold passa 1 para 1. As linhas começam por «Transferência de clube:» e não se corrigem na Auditoria. A conta que saiu fica com o cargo `antigo`: não recebe pontos (um trigger ignora-os), não aparece nos rankings nem nas listas e só vê `/mudou-de-clube`. Listas novas de pessoas passam por `activeMembers()` (`utils/club-transfer.ts`).
+- **Mudança de clube** (`hub_transferencias`): o membro pede no hub e a coordenação dos dois clubes aceita, cada uma no seu site. Na saída, uma linha negativa leva o XP da época e o Gold; na entrada, duas linhas lançam o XP da época convertido pelos coeficientes (`round(XP × antigo ÷ novo)`) e, na época anterior, o que faltar para o nível não descer. O Gold passa 1 para 1. As linhas começam por «Transferência de clube:» e não se corrigem na Auditoria. A conta que saiu fica com o cargo `antigo`: não recebe pontos (um trigger ignora-os), não aparece nos rankings nem nas listas e só vê `/mudou-de-clube`. Listas novas de pessoas passam por `activeMembers()` (`utils/club-transfer.ts`). Uma família muda num só pedido (`grupo`): cada clube decide uma vez, saem e entram todos ou nenhum, e cada pessoa leva o seu XP, nível e Gold. No clube novo, o adulto tem de ligar as contas de todos.
 - **Prémios semanais do VanaArca** (top 3 e Disputa de Famílias): pagos pelo sistema (`awarded_by_user_id` vazio, "Sistema" na Auditoria), sem multiplicador de campanha; a tabela `vanaarca_weekly_payouts` garante que cada semana só se paga uma vez.
 - **Sorteio da Pergunta da Semana:** o prémio é definido pelo anfitrião; quem já ganhou um sorteio fica de fora dos seguintes, a não ser que todos os que responderam já tenham ganho.
 - **Taxa do Gold da loja** (`get_gold_rate_info`): o "Gold em circulação" soma só o Gold de desbravadores e dirigentes (cargo real), visíveis no ranking e com pelo menos um movimento no `points_log` nos últimos 90 dias. A referência ajusta-se em `store_settings.reference_total_gold` (Gestão → Loja).
@@ -329,7 +329,7 @@ npm run lint
 ### Projeto novo: um só ficheiro
 [`supabase-schema-completo.sql`](supabase-schema-completo.sql) cria **toda** a base de dados de uma vez, numa só transação:
 
-- 7 enums, 130 tabelas, 5 vistas, 265 funções/RPCs, 42 triggers, 94 índices e 206 políticas RLS (mais 9 no storage);
+- 7 enums, 130 tabelas, 5 vistas, 281 funções/RPCs, 42 triggers, 95 índices e 206 políticas RLS (mais 9 no storage);
 - as permissões exatas (incluindo as permissões por coluna do `anon` e as RPCs só para o `service_role`);
 - o trigger que cria o perfil quando alguém se regista (`on_auth_user_created`);
 - os buckets `imagens` (público: avatares e produtos da loja) e `cofre-comprovativos` (privado: comprovativos do Cofre), com as suas políticas;
@@ -362,7 +362,12 @@ Depois de correr o SQL:
 4. **Primeiro coordenador:** criar a conta no site, fazer o onboarding e correr o comando da secção 5.2 do ficheiro (põe `role = 'coordenador'`). A partir daí os cargos geram-se no painel.
 
 ### Migrações individuais (base existente)
-Não há ferramenta de migrações: cada `supabase-*.sql` na raiz é corrido à mão no SQL Editor e é idempotente. O `supabase-schema-completo.sql` é o resultado de as aplicar todas por esta ordem (os `supabase-teste-*.sql` são dados de teste do VanaCoro e os testes dos pontos, das perguntas e das mudanças de clube do hub; não entram):
+Não há ferramenta de migrações: cada `supabase-*.sql` na raiz é corrido à mão no SQL Editor, uma vez e por esta ordem. O `supabase-schema-completo.sql` é o resultado de as aplicar todas por esta ordem (os `supabase-teste-*.sql` são dados de teste do VanaCoro e os testes dos pontos, das perguntas e das mudanças de clube do hub; não entram):
+
+> [!WARNING]
+> **Não repetir uma migração antiga numa base em uso.** Repetida logo a seguir não faz mal, mas depois de outra ter mudado as mesmas funções, repõe a versão antiga ou dá erro. A `-store-v2-euros` marca ainda como pagas as encomendas por pagar.
+>
+> Para saber o que falta correr, usar o [`supabase-verificar.sql`](supabase-verificar.sql) no SQL Editor: só lê, e diz se cada ficheiro em falta se pode correr e o que correr a seguir.
 
 <details>
 <summary>Ordem das migrações</summary>
@@ -438,16 +443,17 @@ Não há ferramenta de migrações: cada `supabase-*.sql` na raiz é corrido à 
 69. `-hub-perguntas` (precisa da 66 e da 31; testes em `supabase-teste-hub-perguntas.sql`)
 70. `-hub-vanaduelo` (precisa da 66 e da 46/47, e traz a 68; se voltares a correr a 46, a 66 ou a 68, corre esta outra vez; testes em `supabase-teste-hub-vanaduelo.sql`)
 71. `-hub-transferencias` (precisa da 70, das épocas do ranking e das mudanças de cargo; se voltares a correr a 66, a 70 ou a `-classes-and-announcements`, corre esta outra vez; testes em `supabase-teste-hub-transferencias.sql`)
+72. `-hub-transferencias-familia` (precisa da 71; sempre que voltares a correr a 66, a 68, a 70 ou a 71, corre a 71 e esta a seguir; testes em `supabase-teste-hub-transferencias-familia.sql`)
 
 (`-x` = `supabase-migration-x.sql`.)
 </details>
 
 Regras ao escrever uma migração nova:
-- idempotente (`IF NOT EXISTS`, `DROP POLICY IF EXISTS`, `CREATE OR REPLACE`); `DROP FUNCTION` antes de mudar o tipo de retorno;
+- idempotente enquanto for a mais recente a mexer naqueles objetos (`IF NOT EXISTS`, `DROP POLICY IF EXISTS`, `CREATE OR REPLACE`), e sem `UPDATE` que estrague dados novos se for repetida; `DROP FUNCTION` antes de mudar o tipo de retorno;
 - quando um setup já foi corrido, a migração tem só a diferença;
 - verificações de permissão à prova de `NULL` (ver "Como é garantido");
 - só se publicam no Realtime tabelas **sem segredos**; os listeners de DELETE filtrados precisam de `REPLICA IDENTITY FULL`;
-- depois, voltar a gerar o `supabase-schema-completo.sql` para ele continuar a ter tudo.
+- depois, voltar a gerar o `supabase-schema-completo.sql` e o `supabase-verificar.sql` para eles continuarem a ter tudo.
 
 ---
 

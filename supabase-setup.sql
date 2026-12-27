@@ -308,6 +308,7 @@ CREATE POLICY "Users can view relevant announcements" ON public.announcements FO
             target_section = public.get_my_section()
             OR target_section = public.get_my_leadership_section()
         )
+    )
     -- Global messages (sent to everyone)
     OR (
         target_role IS NULL
