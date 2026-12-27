@@ -10,6 +10,7 @@ import { definirFotosHub, definirLojaHub, definirNomeClubeHub, gerarTokenHub, re
 import { CLUBE } from '@/clube.config'
 import type { ClubTransfers } from '@/utils/club-transfer'
 import { ClubTransfersPanel } from './ClubTransfersPanel'
+import { NationalAwardsList, type HubPremio } from './NationalAwardsList'
 
 export type HubEstado = {
   club_name: string
@@ -51,7 +52,7 @@ const fmt = (iso: string | null) =>
 const fmtDia = (dia: string) => dia.split('-').reverse().join('/')
 
 /** Hub Nacional: nome do clube, token do hub (gerar/revogar) e passos de ligação. */
-export function HubPanel({ estado, loja, lotes, duelos, mudancas }: { estado: HubEstado | null; loja: HubLojaEstado | null; lotes: HubLotePontos[] | null; duelos: DiaDuelos[] | null; mudancas: ClubTransfers | null }) {
+export function HubPanel({ estado, loja, lotes, premios, duelos, mudancas }: { estado: HubEstado | null; loja: HubLojaEstado | null; lotes: HubLotePontos[] | null; premios: HubPremio[] | null; duelos: DiaDuelos[] | null; mudancas: ClubTransfers | null }) {
   const router = useRouter()
   const [pending, start] = useTransition()
   const [token, setToken] = useState<string | null>(null)
@@ -224,6 +225,8 @@ export function HubPanel({ estado, loja, lotes, duelos, mudancas }: { estado: Hu
           <p className="mt-1">Para o clube receber os pontos dos jogos nacionais, corre <code>supabase-migration-hub-jogos-nacionais.sql</code> no SQL Editor do Supabase deste clube.</p>
         </div>
       )}
+
+      <NationalAwardsList premios={premios} />
 
       {duelos ? (
         <div className="rounded-2xl border bg-white p-5 shadow-sm space-y-3">

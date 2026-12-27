@@ -164,7 +164,7 @@ Estes valores estão no código e são iguais em todos os clubes com a mesma ver
 | VanaCoro | 60 a quem ganha, 30 à outra equipa | 30 / 15 |
 | VanaCamp | 30 ao lado vencedor, 20 a quem sobrevive, mais bónus por papel | 15 / 10, mais bónus |
 
-O VanaDuelo e os jogos dos encontros nacionais são decididos no Hub Nacional, não no clube.
+O VanaDuelo e os jogos dos encontros nacionais são decididos no Hub Nacional, não no clube. Os **prémios nacionais** também: 50, 100 ou 150 XP, sem Gold, por mérito num encontro com vários clubes.
 
 ### Os jogos pesam muito: atenção
 

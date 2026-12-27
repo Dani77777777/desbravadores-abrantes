@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import {
-  AlertOctagon, AlertTriangle, ArrowDownRight, ArrowUpRight, Bot, CalendarCheck, ChevronLeft, ChevronRight,
+  AlertOctagon, AlertTriangle, ArrowDownRight, ArrowUpRight, Award, Bot, CalendarCheck, ChevronLeft, ChevronRight,
   ClipboardList, Coins, Download, Gamepad2, Hand, History, ListChecks, MessageCircleQuestion, MessageSquare, QrCode, Repeat,
   Pencil, RotateCcw, Search, ShieldCheck, ShoppingBag, Trash2, Trophy, Users, Wrench, X,
 } from 'lucide-react'
@@ -45,6 +45,7 @@ const CATEGORIES: Record<string, { label: string; icon: any }> = {
   loja:          { label: 'Loja',              icon: ShoppingBag },
   transferencia: { label: 'Transferências',    icon: Repeat },
   jogo:          { label: 'Jogos',             icon: Gamepad2 },
+  premio:        { label: 'Prémios nacionais', icon: Award },
   reset:         { label: 'Reset de época',    icon: RotateCcw },
   outro:         { label: 'Sem origem clara',  icon: Bot },
 }
@@ -77,7 +78,7 @@ function awarderRoleLabel(role?: string, realRole?: string, helperRole?: string,
   return r ? ROLE_LABELS[r] || r : ''
 }
 
-/** Quem atribuiu. Sem autor: os jogos nacionais e o VanaDuelo vêm do Hub Nacional; o resto é automático. */
+/** Quem atribuiu. Sem autor: os jogos nacionais, os prémios nacionais e o VanaDuelo vêm do Hub Nacional; o resto é automático. */
 function awarderName(r: { is_self?: boolean; awarded_by_user_id?: string | null; awarded_by_name?: string | null; description?: string | null }) {
   if (r.is_self) return 'O próprio'
   if (r.awarded_by_name) return r.awarded_by_name

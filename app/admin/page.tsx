@@ -22,6 +22,7 @@ import { SeasonsPanel } from './components/SeasonsPanel'
 import { RetrospectivePanel } from './components/RetrospectivePanel'
 import { VanaLocalPanel } from './components/VanaLocalPanel'
 import { HubPanel, type HubEstado, type HubLojaEstado, type HubLotePontos } from './components/HubPanel'
+import type { HubPremio } from './components/NationalAwardsList'
 import { inicioDuelos, resumirDuelos, type DiaDuelos, type LoteDuelo } from '@/utils/hub-vanaduelo'
 import { listDevices, type DeviceListItem } from '@/lib/app-local/server'
 import { listAssignableMembers, listRejectedBatches, listUnassigned } from '@/lib/app-local/results'
@@ -405,6 +406,8 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
   let hubLoja: HubLojaEstado | null = null
   // Pontos de jogos nacionais (null = migração supabase-migration-hub-jogos-nacionais.sql por correr).
   let hubLotes: HubLotePontos[] | null = null
+  // Prémios nacionais (null = migração supabase-migration-hub-premios.sql por correr).
+  let hubPremios: HubPremio[] | null = null
   // Pontos do VanaDuelo, por dia (null = migração supabase-migration-hub-vanaduelo.sql por correr).
   let hubDuelos: DiaDuelos[] | null = null
   // Mudanças de clube (null = migração supabase-migration-hub-transferencias.sql por correr).
@@ -416,7 +419,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
   }
   const transfersPending = groupTransfers((clubTransfers?.pedidos || []).filter(isOpenTransfer)).filter(waitsForClub).length
   if (activeTab === 'hub' && isRealCoordenador) {
-    const [{ data: hubData }, { data: lojaData }, { data: lotesData }, { data: rotuloDuelo }, { data: duelosData }] = await Promise.all([
+    const [{ data: hubData }, { data: lojaData }, { data: lotesData }, { data: rotuloDuelo }, { data: duelosData }, { data: premiosData }] = await Promise.all([
       supabase.rpc('hub_estado'),
       supabase.rpc('hub_loja_estado'),
       supabase.from('hub_lotes_pontos').select('id, jogo, evento, percentagem, jogado_em, recebido_em, aplicados, ignorados')
@@ -425,10 +428,13 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
       supabase.from('hub_lotes_pontos').select('jogado_em, aplicados, ignorados').eq('jogo', 'vana-duelo')
         .gte('jogado_em', inicioDuelos())
         .order('jogado_em', { ascending: false }).limit(1000),
+      supabase.from('hub_premios_recebidos').select('id, tipo, evento, motivo, xp, dado_em, recebido_em, aplicados, ignorados, membros:conteudo->membros')
+        .order('recebido_em', { ascending: false }).limit(50),
     ])
     hubEstado = (hubData as HubEstado | null) ?? null
     hubLoja = (lojaData as HubLojaEstado | null) ?? null
     hubLotes = (lotesData as HubLotePontos[] | null) ?? null
+    hubPremios = (premiosData as unknown as HubPremio[] | null) ?? null
     // Só a migração do VanaDuelo dá nome ao jogo: é assim que se sabe se já correu.
     if (rotuloDuelo === 'VanaDuelo' && duelosData) hubDuelos = resumirDuelos(duelosData as LoteDuelo[])
   }
@@ -709,7 +715,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
         {activeTab === 'vana-local' && isRealCoordenador && <VanaLocalPanel devices={appLocalDevices} unassigned={appLocalUnassigned} rejected={appLocalRejected} members={appLocalMembers} />}
 
         {/* Audit tab */}
-        {activeTab === 'hub' && isRealCoordenador && <HubPanel estado={hubEstado} loja={hubLoja} lotes={hubLotes} duelos={hubDuelos} mudancas={clubTransfers} />}
+        {activeTab === 'hub' && isRealCoordenador && <HubPanel estado={hubEstado} loja={hubLoja} lotes={hubLotes} premios={hubPremios} duelos={hubDuelos} mudancas={clubTransfers} />}
         {activeTab === 'audit' && isRealCoordenador && (
           <AuditPanel members={allProfiles || []} />
         )}

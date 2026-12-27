@@ -6,6 +6,7 @@ import Link from 'next/link'
 import { displayFont } from '@/components/landing/fonts'
 import { SiteFooter } from '@/components/landing/SiteFooter'
 import { CLUBE } from '@/clube.config'
+import { EntryDescription } from './EntryDescription'
 
 const D = displayFont.className
 const TZ = CLUBE.fuso
@@ -130,7 +131,7 @@ export default async function PointsHistoryPage() {
                             {gained ? <TrendingUp className="h-5 w-5" /> : <TrendingDown className="h-5 w-5" />}
                           </span>
                           <div className="min-w-0 flex-1">
-                            <p className="truncate text-sm font-bold text-blue-950 sm:text-base">{entry.description}</p>
+                            <EntryDescription text={entry.description || ''} />
                             <p className="mt-0.5 flex items-center gap-1 text-xs text-stone-400">
                               <Calendar className="h-3 w-3" />
                               {new Date(entry.created_at).toLocaleDateString('pt-PT', {

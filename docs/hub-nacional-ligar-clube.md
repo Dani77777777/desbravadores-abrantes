@@ -29,6 +29,19 @@ O VanaDuelo joga-se na app Vana Local, entre pessoas de vários clubes. Só há 
 - Com o código do site atualizado, Gestão → Hub Nacional mostra um resumo por dia e a Auditoria mostra «Hub Nacional» como
   autor; sem ele, os pontos entram na mesma e a Auditoria mostra «Sistema».
 
+## Clube que já está ligado ao hub: receber os prémios nacionais
+
+Num encontro com vários clubes, o hub pode dar XP a um desbravador ou a um clube que o mereça. Só há uma coisa a fazer:
+
+1. **SQL Editor** → corre `supabase-migration-hub-premios.sql` (idempotente). Não precisa dos jogos nacionais, da loja do hub
+   nem da app Vana Local. Nos Açores, troca antes `Europe/Lisbon` por `Atlantic/Azores` no ficheiro.
+2. Opcional: corre `supabase-teste-hub-premios.sql`. Faz os testes todos e desfaz tudo no fim.
+
+- Enquanto a migração não correr, nada se perde: o hub guarda os prémios e volta a tentar.
+- Se voltares a correr uma das migrações da Auditoria (`-points-security-audit`, `-audit-…`), corre esta outra vez a seguir.
+- Com o código do site atualizado, os prémios aparecem em Gestão → Hub Nacional e a Auditoria mostra «Hub Nacional» como
+  autor; sem ele, os pontos entram na mesma e a Auditoria mostra «Sistema».
+
 ## Clube que já está ligado ao hub: emprestar perguntas ao encontro nacional
 
 1. **SQL Editor** → corre `supabase-migration-hub-perguntas.sql` (idempotente; precisa do VanaCoro). Não tem fuso para trocar.
@@ -56,7 +69,8 @@ entre clubes que já fizeram estes passos.
    Para a loja partilhada, corre a seguir `supabase-migration-hub-loja.sql` (precisa da Loja com as
    compras para oferecer). Depois liga «Loja no hub» na Gestão → Hub Nacional e escolhe em cada artigo da Loja
    «Partilhar no Hub Nacional».
-   Para receber os pontos dos jogos nacionais e do VanaDuelo, corre `supabase-migration-hub-vanaduelo.sql`.
+   Para receber os pontos dos jogos nacionais e do VanaDuelo, corre `supabase-migration-hub-vanaduelo.sql`; para os prémios
+   nacionais, `supabase-migration-hub-premios.sql`.
    Num projeto criado com o `supabase-schema-completo.sql` atual já está tudo: salta para o ponto 2.
 2. **Project Settings → JWT Keys** → passa para **chaves assimétricas** (ES256 ou RS256).
    Com a chave HS256 por omissão o OAuth Server não consegue emitir o `id_token`.
@@ -93,6 +107,15 @@ rodapé, e a posição nacional no Ranking XP. Desaparecem se o token for revoga
   token pode dar pontos**. Se houver suspeita de que alguém o viu, revoga-o e gera outro na Gestão → Hub Nacional.
 - As campanhas e os multiplicadores do clube não se aplicam. O mesmo jogo nunca entra duas vezes.
 - Contam na época em que o jogo foi jogado; se essa época já fechou, contam na atual e a descrição diz a data do jogo.
+- Um engano corrige-se na Auditoria do clube: depois de entregues, o hub já não os altera.
+
+## Prémios nacionais
+
+- Quem dá os prémios é só o super-admin do hub, a inscritos num evento: 50, 100 ou 150 XP, nunca Gold. Não há percentagem do
+  líder e o valor é igual para todos os clubes.
+- Num prémio de clube, cada participante recebe o mesmo valor.
+- Entram por `hub_receber_premio(token, premio)`. O mesmo prémio nunca entra duas vezes, as campanhas do clube não se aplicam e
+  o site recusa mais de 300 XP por pessoa em cada prémio.
 - Um engano corrige-se na Auditoria do clube: depois de entregues, o hub já não os altera.
 
 ## Pontos do VanaDuelo

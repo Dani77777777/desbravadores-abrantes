@@ -11,8 +11,8 @@
 -- Não mostra nomes nem emails, só contagens.
 --
 -- COMO SABE: não há registo das migrações corridas, por isso compara a base com o estado que
--- resulta de correr as 123 migrações pela ordem do README (até supabase-migration-hub-transferencias-familia.sql, 2026-12-27):
--- 3924 objetos (tabelas, colunas, funções, políticas, permissões, triggers, Realtime…).
+-- resulta de correr as 124 migrações pela ordem do README (até supabase-migration-hub-premios.sql, 2026-12-27):
+-- 3947 objetos (tabelas, colunas, funções, políticas, permissões, triggers, Realtime…).
 -- As funções comparam-se pelo conteúdo, por isso também apanha versões antigas.
 --
 -- MIGRAÇÃO NOVA: este ficheiro foi gerado e tem de voltar a ser gerado. Até lá, uma função que a
@@ -88,7 +88,7 @@ $vbd$;
 CREATE OR REPLACE FUNCTION pg_temp.vbd_ficheiros() RETURNS TABLE (i int, ficheiro text, conselho text)
 LANGUAGE sql IMMUTABLE AS $vbd$
   SELECT split_part(l, '~', 1)::int, split_part(l, '~', 2), split_part(l, '~', 3)
-    FROM regexp_split_to_table($dados$1~supabase-setup.sql~N
+    FROM regexp_split_to_table(replace($dados$1~supabase-setup.sql~N
 2~supabase-push-setup.sql~S
 3~supabase-setup-store.sql~N
 4~supabase/migrations/20260225_qr_system.sql~N
@@ -124,7 +124,7 @@ LANGUAGE sql IMMUTABLE AS $vbd$
 34~supabase-setup-vana-trilha.sql~91
 35~supabase-seed-vana-trilha-questions.sql~S
 36~supabase-migration-classes-and-announcements.sql~N
-37~supabase-migration-points-security-audit.sql~81,97
+37~supabase-migration-points-security-audit.sql~97,124
 38~supabase-migration-role-safeguards.sql~S
 39~supabase-migration-points-reset.sql~N
 40~supabase-migration-game-settings.sql~S
@@ -137,7 +137,7 @@ LANGUAGE sql IMMUTABLE AS $vbd$
 47~supabase-migration-vana-espada-acf-fix.sql~S
 48~supabase-migration-game-points-multiplier.sql~91,104
 49~supabase-setup-tools-raffle.sql~S
-50~supabase-migration-audit-helper-label.sql~81
+50~supabase-migration-audit-helper-label.sql~124
 51~supabase-migration-event-rsvp.sql~S
 52~supabase-setup-tools-timer-trips.sql~S
 53~supabase-setup-tools-teams.sql~S
@@ -162,13 +162,13 @@ LANGUAGE sql IMMUTABLE AS $vbd$
 72~supabase-setup-vana-coro.sql~74
 73~supabase-seed-vana-coro-perguntas.sql~S
 74~supabase-migration-vana-coro-grupos.sql~S
-75~supabase-migration-audit-vanasketch.sql~81
+75~supabase-migration-audit-vanasketch.sql~124
 76~supabase-migration-vana-coro-jogo.sql~77
 77~supabase-migration-vana-coro-duelo.sql~S
 78~supabase-migration-vana-coro-familias.sql~S
 79~supabase-setup-event-checkin.sql~S
 80~supabase-migration-club-families.sql~S
-81~supabase-migration-audit-pergunta-semana.sql~S
+81~supabase-migration-audit-pergunta-semana.sql~124
 82~supabase-migration-store-security-fix.sql~N
 83~supabase-migration-cofre.sql~N
 84~supabase-migration-ranking-hide-tests.sql~N
@@ -210,7 +210,8 @@ LANGUAGE sql IMMUTABLE AS $vbd$
 120~supabase-migration-hub-perguntas.sql~S
 121~supabase-migration-hub-vanaduelo.sql~122,123
 122~supabase-migration-hub-transferencias.sql~123
-123~supabase-migration-hub-transferencias-familia.sql~S$dados$, '\n') l;
+123~supabase-migration-hub-transferencias-familia.sql~S
+124~supabase-migration-hub-premios.sql~S$dados$, chr(13), ''), '\n') l;
 $vbd$;
 
 -- Uma linha por objeto: ficheiro ~ tipo ~ nome ~ valor esperado ~ versões antigas (valor@ficheiro).
@@ -2567,8 +2568,6 @@ LANGUAGE sql IMMUTABLE AS $vbd$
 80~s~club_family_invites.club_family_invites_code_key~856fb44e
 80~s~club_family_invites.club_family_invites_family_id_fkey~f7dc8370
 80~s~club_family_invites.club_family_invites_created_by_fkey~c4a76d59
-81~v~points_audit~
-81~d~points_audit~1b744ada
 82~c~store_settings.unpaid_expiry_days~integer not null
 82~c~store_settings.max_guest_unpaid_orders~integer not null
 82~o~store_settings.unpaid_expiry_days~aab32389
@@ -3996,14 +3995,10 @@ LANGUAGE sql IMMUTABLE AS $vbd$
 120~s~hub_perguntas.hub_perguntas_emprestada_por_fkey~d1addc29
 121~r~hub_lotes_pontos~true
 121~f~ranking_game_label(text)~0e8cfa9c~63e2a034@96
-121~f~app_local_points_date(timestamp with time zone)~c4e30620
 121~f~app_local_points_description(text,timestamp with time zone)~bbb2879f
-121~f~hub_token_valido(text)~cc627968
 121~f~hub_receber_pontos(text,jsonb)~e928c6b6~60285d6e@119
 121~x~ranking_game_label(text)~anon,authenticated,service_role
-121~x~app_local_points_date(timestamp with time zone)~anon,authenticated,service_role
 121~x~app_local_points_description(text,timestamp with time zone)~anon,authenticated,service_role
-121~x~hub_token_valido(text)~service_role
 121~x~hub_receber_pontos(text,jsonb)~anon,authenticated,service_role
 121~i~hub_lotes_pontos_recebido_idx~8ba40072
 121~p~public.hub_lotes_pontos.Hub: coordenação real lê os lotes de pontos~7097eab2
@@ -4142,7 +4137,36 @@ LANGUAGE sql IMMUTABLE AS $vbd$
 123~x~hub_transferencia_pendencias(uuid)~service_role
 123~i~hub_transferencias_grupo_idx~c51d33ff
 123~s~hub_transferencias.hub_transferencias_papel_check~1ee4314e
-123~s~hub_transferencias.hub_transferencias_pedido_por_fkey~fe656cdd$dados$, chr(13), ''), '\n') l;
+123~s~hub_transferencias.hub_transferencias_pedido_por_fkey~fe656cdd
+124~v~points_audit~
+124~d~points_audit~81e9e7e7
+124~f~app_local_points_date(timestamp with time zone)~c4e30620
+124~f~hub_token_valido(text)~cc627968
+124~x~app_local_points_date(timestamp with time zone)~anon,authenticated,service_role
+124~x~hub_token_valido(text)~service_role
+124~t~hub_premios_recebidos~
+124~r~hub_premios_recebidos~true
+124~c~hub_premios_recebidos.id~uuid not null
+124~c~hub_premios_recebidos.tipo~text not null
+124~c~hub_premios_recebidos.evento~text not null
+124~c~hub_premios_recebidos.motivo~text not null
+124~c~hub_premios_recebidos.xp~integer not null
+124~c~hub_premios_recebidos.dado_em~timestamp with time zone not null
+124~c~hub_premios_recebidos.recebido_em~timestamp with time zone not null
+124~c~hub_premios_recebidos.conteudo~jsonb not null
+124~c~hub_premios_recebidos.aplicados~integer not null
+124~c~hub_premios_recebidos.ignorados~jsonb not null
+124~o~hub_premios_recebidos.recebido_em~97bc592b
+124~o~hub_premios_recebidos.aplicados~cfcd2084
+124~o~hub_premios_recebidos.ignorados~9613c3fc
+124~f~hub_receber_premio(text,jsonb)~6154df80
+124~x~hub_receber_premio(text,jsonb)~anon,authenticated,service_role
+124~g~hub_premios_recebidos~authenticated:SELECT,service_role:DELETE,service_role:INSERT,service_role:SELECT,service_role:UPDATE
+124~i~hub_premios_recebidos_recebido_idx~db1d97f6
+124~s~hub_premios_recebidos.hub_premios_recebidos_tipo_check~3c1040f5
+124~s~hub_premios_recebidos.hub_premios_recebidos_xp_check~413c7e04
+124~s~hub_premios_recebidos.hub_premios_recebidos_pkey~90276e02
+124~p~public.hub_premios_recebidos.Hub: coordenação real lê os prémios recebidos~7097eab2$dados$, chr(13), ''), '\n') l;
 $vbd$;
 
 -- O que uma migração tirou e não pode continuar na base.
@@ -4298,10 +4322,11 @@ BEGIN
     ('Contas por confirmar', false, $q$SELECT count(*) FROM auth.users WHERE email_confirmed_at IS NULL AND last_sign_in_at IS NULL AND email IS NOT NULL AND COALESCE(raw_app_meta_data->>'provider', 'email') = 'email' AND COALESCE(confirmation_sent_at, created_at) < now() - interval '2 hours'$q$, 'Não há contas por confirmar com o link expirado.', '%s contas por confirmar já deviam ter sido apagadas.', 'Apagam-se ao abrir Gestão → Membros.'),
     ('Coordenação', true, $q$SELECT CASE WHEN EXISTS (SELECT 1 FROM public.profiles WHERE role::text = 'coordenador') THEN 0 ELSE 1 END$q$, 'Há pelo menos um coordenador.', 'Não há nenhum coordenador (%s problema).', 'Ver a secção 5.2 do supabase-schema-completo.sql.'),
     ('Mudanças de cargo', true, $q$SELECT count(*) FROM public.club_role_changes WHERE status = 'falhou' OR (status = 'pendente' AND effective_on < (now() AT TIME ZONE 'Europe/Lisbon')::date)$q$, 'Não há mudanças de cargo atrasadas nem falhadas.', '%s mudanças de cargo falharam ou estão atrasadas.', 'Gestão → Membros → mudanças marcadas.'),
+    ('Criação de perfis', true, $q$SELECT count(*) FROM pg_policies WHERE schemaname = 'public' AND tablename = 'profiles' AND cmd IN ('INSERT', 'ALL')$q$, 'Ninguém pode criar o próprio perfil com o cargo que quiser.', '%s políticas deixam uma conta sem perfil criar o próprio perfil já como coordenador.', 'Em Abrantes: corre o supabase-corrigir-abrantes.sql. Noutro clube, mostra esta linha.'),
     ('Tabelas sem proteção', true, $q$SELECT count(*) FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relkind IN ('r', 'p') AND NOT relrowsecurity$q$, 'Todas as tabelas têm RLS ligada.', '%s tabelas estão sem RLS: qualquer pessoa pode lê-las.', 'Database → Tables mostra quais são. Resolve já.'),
     ('Índices e restrições', false, $q$SELECT (SELECT count(*) FROM pg_index i JOIN pg_class c ON c.oid = i.indrelid WHERE c.relnamespace = 'public'::regnamespace AND NOT i.indisvalid) + (SELECT count(*) FROM pg_constraint WHERE connamespace = 'public'::regnamespace AND NOT convalidated)$q$, 'Todos válidos.', '%s índices ou restrições por validar.', 'Mostra esta linha.'),
     ('Imagens e comprovativos', true, $q$SELECT count(*) FROM (VALUES ('imagens', true), ('cofre-comprovativos', false)) b (id, publico) WHERE NOT EXISTS (SELECT 1 FROM storage.buckets s WHERE s.id = b.id AND s.public = b.publico)$q$, 'Os dois buckets existem e o dos comprovativos é privado.', '%s buckets em falta ou com o acesso errado (o cofre-comprovativos tem de ser privado).', 'Storage → Buckets.'),
-    ('Notificações push', false, $q$SELECT CASE WHEN EXISTS (SELECT 1 FROM pg_trigger t JOIN pg_proc p ON p.oid = t.tgfoid WHERE t.tgrelid = 'public.announcements'::regclass AND p.proname = 'http_request' AND t.tgenabled <> 'D') THEN 0 ELSE 1 END$q$, 'O webhook dos comunicados está ligado.', 'Falta o webhook que envia as notificações dos comunicados (%s em falta).', 'Database → Webhooks: tabela announcements, INSERT, função send-push.'),
+    ('Notificações push', false, $q$SELECT CASE WHEN EXISTS (SELECT 1 FROM pg_trigger t JOIN pg_proc p ON p.oid = t.tgfoid WHERE t.tgrelid = 'public.announcements'::regclass AND (p.proname = 'http_request' OR p.prosrc LIKE '%/send-push%') AND t.tgenabled <> 'D') THEN 0 ELSE 1 END$q$, 'O webhook dos comunicados está ligado.', 'Falta o webhook que envia as notificações dos comunicados (%s em falta).', 'Database → Webhooks: tabela announcements, INSERT, função send-push.'),
     ('Hub Nacional', false, $q$SELECT CASE WHEN NOT EXISTS (SELECT 1 FROM public.hub_tokens WHERE revoked_at IS NULL) OR EXISTS (SELECT 1 FROM public.hub_tokens WHERE revoked_at IS NULL AND last_used_at > now() - interval '3 days') THEN 0 ELSE 1 END$q$, 'Ligação em dia (ou o clube não está ligado).', 'Há token, mas o hub não o usa há mais de 3 dias (%s aviso).', 'Gestão → Hub Nacional.'),
     ('Erros nos ecrãs', false, $q$SELECT count(*) FROM public.client_error_logs WHERE created_at > now() - interval '7 days'$q$, 'Nenhum erro registado nos últimos 7 dias.', '%s erros registados nos últimos 7 dias.', 'SELECT * FROM public.client_error_logs ORDER BY created_at DESC LIMIT 20;'),
     ('Espaço ocupado', false, $q$SELECT CASE WHEN pg_database_size(current_database()) > 400 * 1024 * 1024 THEN pg_database_size(current_database()) / 1024 / 1024 ELSE 0 END$q$, 'Menos de 400 MB (o plano gratuito tem 500 MB).', 'A base já ocupa %s MB (o plano gratuito tem 500 MB).', 'Database → Reports mostra as tabelas maiores.')
@@ -4386,7 +4411,7 @@ BEGIN
   RETURN QUERY SELECT l ->> 0, l ->> 1, l ->> 2, l ->> 3
     FROM unnest(v_linhas) WITH ORDINALITY x(l, ord)
    ORDER BY CASE left(l ->> 0, 1) WHEN '❌' THEN 1 WHEN '✅' THEN 3 ELSE 2 END, ord;
-  RETURN QUERY SELECT 'ℹ️'::text, 'Não se confirmam sozinhas'::text, '-vana-quest-v2 · -store-product-images · -levels-revert · -leaderboard-dirigentes · -event-rsvp-leader-response · -audit-vanasketch'::text,
+  RETURN QUERY SELECT 'ℹ️'::text, 'Não se confirmam sozinhas'::text, '-vana-quest-v2 · -store-product-images · -levels-revert · -leaderboard-dirigentes · -event-rsvp-leader-response · -audit-vanasketch · -audit-pergunta-semana'::text,
     'Tudo o que traziam foi substituído por ficheiros mais recentes, que estão verificados acima.'::text;
 END;
 $vbd$;

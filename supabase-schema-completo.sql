@@ -9,11 +9,11 @@
 -- Realtime e os dados iniciais dos jogos.
 --
 -- É o estado final de todas as migrações supabase-*.sql e supabase/migrations/*
--- do repositório (até 2026-12-27, incluindo as mudanças de clube, sozinho ou em família, as quotas, as contribuições, as inscrições, as campanhas de pontos em fila, os eventos ligados à Juventude Adventista, o modo Infinito, as compras para oferecer, a app Vana Local: PCs ativados e pontos dos jogos sem internet, a classe Líder e o Hub Nacional: ranking, loja partilhada, pontos dos jogos nacionais e pontos do VanaDuelo), aplicadas por ordem cronológica. Não inclui
--- os ficheiros supabase-teste-*.sql (dados de teste do VanaCoro e testes dos pontos, das perguntas e das mudanças de clube do hub).
+-- do repositório (até 2026-12-27, incluindo as mudanças de clube, sozinho ou em família, as quotas, as contribuições, as inscrições, as campanhas de pontos em fila, os eventos ligados à Juventude Adventista, o modo Infinito, as compras para oferecer, a app Vana Local: PCs ativados e pontos dos jogos sem internet, a classe Líder e o Hub Nacional: ranking, loja partilhada, pontos dos jogos nacionais, prémios nacionais e pontos do VanaDuelo), aplicadas por ordem cronológica. Não inclui
+-- os ficheiros supabase-teste-*.sql (dados de teste do VanaCoro e testes dos pontos, dos prémios, das perguntas e das mudanças de clube do hub).
 --
--- Conteúdo: 7 enums · 130 tabelas · 5 vistas · 281 funções · 42 triggers
---           95 índices · 206 políticas RLS (+ 9 no storage) · 2 triggers de perfil em auth.users
+-- Conteúdo: 7 enums · 132 tabelas · 5 vistas · 291 funções · 44 triggers
+--           96 índices · 207 políticas RLS (+ 9 no storage) · 2 triggers de perfil em auth.users
 --           459 linhas de dados iniciais (definições, packs, versículos, perguntas), mais as
 --           2172 palavras do VANTUR e as definições do modo Infinito e do hub
 --
@@ -91,6 +91,7 @@
 --       vana_quest_suggestions (sugestões de VanaQuests dos membros, Fase 6)
 --   Hub Nacional (só coordenação real; cada membro gere a sua saída do ranking):
 --       hub_tokens, hub_settings, hub_optout, hub_lotes_pontos (pontos dos jogos nacionais),
+--       hub_premios_recebidos (prémios nacionais),
 --       hub_transferencias (mudanças de clube; a conta que sai fica com o cargo 'antigo');
 --       colunas hub_* em store_products e store_purchases (loja partilhada)
 --   Registo de erros do cliente (ecrãs de erro):
@@ -4528,6 +4529,7 @@ CREATE VIEW public.points_audit WITH (security_invoker='true') AS
                         CASE
                             WHEN (pl.description ~~* 'Reset de pontos%'::text) THEN 'reset'::text
                             WHEN (pl.event_id IS NOT NULL) THEN 'evento'::text
+                            WHEN ((pl.awarded_by_user_id IS NULL) AND (pl.description ~~ 'Prémio nacional — %'::text)) THEN 'premio'::text
                             WHEN (pl.description ~~* 'Tarefa concluída%'::text) THEN 'tarefa'::text
                             WHEN ((pl.description ~~* 'Resgate de código%'::text) OR (pl.description ~~* 'Questão resolvida%'::text)) THEN 'qr'::text
                             WHEN (pl.description ~~* 'Recompensa por sugestão%'::text) THEN 'sugestao'::text
@@ -27359,6 +27361,186 @@ $$;
 REVOKE ALL ON FUNCTION public.hub_receber_pontos(text, jsonb) FROM PUBLIC;
 -- O hub chama-a com a chave publishable do clube; é o token que a protege.
 GRANT EXECUTE ON FUNCTION public.hub_receber_pontos(text, jsonb) TO anon, authenticated;
+
+--
+-- Prémios nacionais (supabase-migration-hub-premios.sql, 2026-12-27): XP dado por mérito num
+-- encontro com vários clubes, à parte dos jogos nacionais e sem percentagem do líder. Usa
+-- hub_token_valido e app_local_points_date, criadas acima. A origem `premio` já está na vista
+-- points_audit.
+--
+
+-- 2. PRÉMIOS RECEBIDOS ------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS public.hub_premios_recebidos (
+  id           uuid PRIMARY KEY,                    -- dado pelo hub; é o que evita repetidos
+  tipo         text NOT NULL CHECK (tipo IN ('individual', 'clube')),
+  evento       text NOT NULL,
+  motivo       text NOT NULL,
+  xp           integer NOT NULL CHECK (xp BETWEEN 1 AND 300),   -- a cada pessoa
+  dado_em      timestamptz NOT NULL,
+  recebido_em  timestamptz NOT NULL DEFAULT now(),
+  conteudo     jsonb NOT NULL,                      -- o prémio tal como o hub o enviou
+  aplicados    integer NOT NULL DEFAULT 0,          -- quantos membros receberam
+  ignorados    jsonb NOT NULL DEFAULT '[]'::jsonb   -- [{ id, nome, motivo }]
+);
+CREATE INDEX IF NOT EXISTS hub_premios_recebidos_recebido_idx ON public.hub_premios_recebidos (recebido_em DESC);
+COMMENT ON TABLE public.hub_premios_recebidos IS 'Prémios nacionais recebidos do Hub Nacional (um registo por prémio). Só hub_receber_premio() escreve.';
+
+ALTER TABLE public.hub_premios_recebidos ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "Hub: coordenação real lê os prémios recebidos" ON public.hub_premios_recebidos;
+CREATE POLICY "Hub: coordenação real lê os prémios recebidos" ON public.hub_premios_recebidos
+  FOR SELECT USING (public.hub_is_real_coordinator());
+-- Sem políticas de escrita: ninguém escreve diretamente.
+REVOKE ALL ON public.hub_premios_recebidos FROM PUBLIC, anon, authenticated;
+GRANT SELECT ON public.hub_premios_recebidos TO authenticated;
+GRANT ALL ON public.hub_premios_recebidos TO service_role;
+
+-- 3. RECEBER UM PRÉMIO (chamado pelo hub) --------------------------------------------------
+-- Os erros de validação usam o código HUB01: só esses voltam em { ok: false, erro }.
+CREATE OR REPLACE FUNCTION public.hub_receber_premio(p_token text, p_premio jsonb)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE
+  c_uuid constant text := '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$';
+  c_max_membros constant int := 300;
+  c_max_xp constant int := 300;
+  v_id uuid;
+  v_tipo text;
+  v_evento text;
+  v_motivo text;
+  v_xp int;
+  v_dado timestamptz;
+  v_membros jsonb;
+  v_descricao text;
+  v_ignorados jsonb;
+  v_aplicados int;
+  v_premio public.hub_premios_recebidos%ROWTYPE;
+BEGIN
+  IF NOT public.hub_token_valido(p_token) THEN
+    RAISE EXCEPTION 'token_invalido' USING ERRCODE = '28000';
+  END IF;
+
+  -- Validar o prémio todo antes de escrever.
+  IF p_premio IS NULL OR jsonb_typeof(p_premio) <> 'object' THEN
+    RAISE EXCEPTION 'Prémio inválido.' USING ERRCODE = 'HUB01';
+  END IF;
+  IF COALESCE(p_premio->>'id', '') !~ c_uuid THEN
+    RAISE EXCEPTION 'O id do prémio é inválido.' USING ERRCODE = 'HUB01';
+  END IF;
+  v_id := (p_premio->>'id')::uuid;
+
+  -- Repetido (o caso normal: o hub não recebeu a primeira resposta).
+  SELECT * INTO v_premio FROM public.hub_premios_recebidos WHERE id = v_id;
+  IF FOUND THEN
+    RETURN jsonb_build_object('ok', true, 'repetido', true, 'aplicados', v_premio.aplicados, 'ignorados', v_premio.ignorados);
+  END IF;
+
+  v_tipo := COALESCE(p_premio->>'tipo', '');
+  IF v_tipo NOT IN ('individual', 'clube') THEN
+    RAISE EXCEPTION 'O tipo do prémio é inválido.' USING ERRCODE = 'HUB01';
+  END IF;
+  v_evento := btrim(regexp_replace(COALESCE(p_premio->>'evento', ''), '\s+', ' ', 'g'));
+  IF char_length(v_evento) NOT BETWEEN 1 AND 120 THEN
+    RAISE EXCEPTION 'O nome do evento é inválido.' USING ERRCODE = 'HUB01';
+  END IF;
+  v_motivo := btrim(regexp_replace(COALESCE(p_premio->>'motivo', ''), '\s+', ' ', 'g'));
+  IF char_length(v_motivo) NOT BETWEEN 1 AND 120 THEN
+    RAISE EXCEPTION 'O motivo do prémio é inválido.' USING ERRCODE = 'HUB01';
+  END IF;
+  -- Em dois passos: o Postgres não garante a ordem dentro de um OR, e o ::int rebentava com 1.5.
+  IF jsonb_typeof(p_premio->'xp') IS DISTINCT FROM 'number' OR p_premio->>'xp' !~ '^[0-9]{1,6}$' THEN
+    RAISE EXCEPTION 'O XP tem de ser um número inteiro entre 1 e %.', c_max_xp USING ERRCODE = 'HUB01';
+  END IF;
+  v_xp := (p_premio->>'xp')::int;
+  IF v_xp NOT BETWEEN 1 AND c_max_xp THEN
+    RAISE EXCEPTION 'O XP tem de ser um número inteiro entre 1 e %.', c_max_xp USING ERRCODE = 'HUB01';
+  END IF;
+
+  -- A data traz sempre o fuso (Z ou +01:00), para não depender da hora do servidor.
+  BEGIN
+    IF COALESCE(p_premio->>'dado_em', '') !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+(Z|[+-][0-9]{2}:?[0-9]{2})$' THEN
+      RAISE EXCEPTION 'A data do prémio é inválida.' USING ERRCODE = 'HUB01';
+    END IF;
+    v_dado := (p_premio->>'dado_em')::timestamptz;
+  EXCEPTION WHEN invalid_datetime_format OR datetime_field_overflow OR invalid_time_zone_displacement_value THEN
+    RAISE EXCEPTION 'A data do prémio é inválida.' USING ERRCODE = 'HUB01';
+  END;
+  -- Quem marca a hora é o servidor do hub: só se aceitam pequenas diferenças de relógio.
+  IF v_dado > now() + interval '10 minutes' THEN
+    RAISE EXCEPTION 'A data do prémio está no futuro.' USING ERRCODE = 'HUB01';
+  END IF;
+  v_dado := LEAST(v_dado, now());
+
+  v_membros := p_premio->'membros';
+  IF jsonb_typeof(v_membros) IS DISTINCT FROM 'array' OR jsonb_array_length(v_membros) = 0 THEN
+    RAISE EXCEPTION 'O prémio não tem membros.' USING ERRCODE = 'HUB01';
+  END IF;
+  IF jsonb_array_length(v_membros) > c_max_membros THEN
+    RAISE EXCEPTION 'O prémio tem membros a mais (máximo %).', c_max_membros USING ERRCODE = 'HUB01';
+  END IF;
+  IF v_tipo = 'individual' AND jsonb_array_length(v_membros) <> 1 THEN
+    RAISE EXCEPTION 'Um prémio individual é só para uma pessoa.' USING ERRCODE = 'HUB01';
+  END IF;
+  IF EXISTS (
+    SELECT 1 FROM jsonb_array_elements(v_membros) AS m
+     WHERE jsonb_typeof(m) <> 'object' OR COALESCE(m->>'id', '') !~ c_uuid
+  ) THEN
+    RAISE EXCEPTION 'Há um membro com o id inválido.' USING ERRCODE = 'HUB01';
+  END IF;
+  IF (SELECT count(DISTINCT lower(m->>'id')) FROM jsonb_array_elements(v_membros) AS m) <> jsonb_array_length(v_membros) THEN
+    RAISE EXCEPTION 'O prémio tem membros repetidos.' USING ERRCODE = 'HUB01';
+  END IF;
+
+  -- O registo entra ANTES dos pontos. Com dois pedidos ao mesmo tempo, o segundo espera aqui
+  -- pelo primeiro e já o encontra gravado.
+  INSERT INTO public.hub_premios_recebidos (id, tipo, evento, motivo, xp, dado_em, conteudo)
+  VALUES (v_id, v_tipo, v_evento, v_motivo, v_xp, v_dado, p_premio)
+  ON CONFLICT (id) DO NOTHING;
+  IF NOT FOUND THEN
+    SELECT * INTO v_premio FROM public.hub_premios_recebidos WHERE id = v_id;
+    RETURN jsonb_build_object('ok', true, 'repetido', true, 'aplicados', v_premio.aplicados, 'ignorados', v_premio.ignorados);
+  END IF;
+
+  -- O fecho da época espera por este prémio (e este por ele): os pontos nunca caem numa época
+  -- que está a fechar neste momento.
+  PERFORM 1 FROM public.ranking_season_settings WHERE id = 1 FOR SHARE;
+
+  -- Quem não recebe, e porquê (cargo REAL: um ajudante continua a ser desbravador).
+  SELECT COALESCE(jsonb_agg(jsonb_build_object('id', x.id, 'nome', x.nome, 'motivo', x.motivo) ORDER BY x.nome, x.id), '[]'::jsonb)
+    INTO v_ignorados
+    FROM (
+      SELECT (m->>'id')::uuid AS id,
+             left(NULLIF(btrim(COALESCE(m->>'nome', '')), ''), 80) AS nome,
+             CASE WHEN p.id IS NULL THEN 'A conta já não existe neste site.'
+                  WHEN p.role NOT IN ('desbravador', 'dirigente') THEN 'Já não é desbravador nem dirigente.'
+             END AS motivo
+        FROM jsonb_array_elements(v_membros) AS m
+        LEFT JOIN public.profiles p ON p.id = (m->>'id')::uuid
+    ) x
+   WHERE x.motivo IS NOT NULL;
+
+  v_descricao := 'Prémio nacional — ' || v_evento || ': ' || v_motivo
+    || CASE WHEN v_dado >= public.ranking_season_start() THEN ''
+            ELSE ' (dado a ' || to_char(v_dado AT TIME ZONE 'Europe/Lisbon', 'DD/MM/YYYY') || ')' END;
+
+  -- Sempre pela mesma ordem, para dois prémios ao mesmo tempo não se bloquearem um ao outro.
+  INSERT INTO public.points_log (target_user_id, awarded_by_user_id, amount_xp, amount_gold, description, created_at)
+  SELECT (m->>'id')::uuid, NULL, v_xp, 0, v_descricao, public.app_local_points_date(v_dado)
+    FROM jsonb_array_elements(v_membros) AS m
+   WHERE NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_ignorados) AS i WHERE (i->>'id')::uuid = (m->>'id')::uuid)
+   ORDER BY (m->>'id')::uuid;
+  GET DIAGNOSTICS v_aplicados = ROW_COUNT;
+
+  UPDATE public.hub_premios_recebidos SET aplicados = v_aplicados, ignorados = v_ignorados WHERE id = v_id;
+  RETURN jsonb_build_object('ok', true, 'repetido', false, 'aplicados', v_aplicados, 'ignorados', v_ignorados);
+
+EXCEPTION WHEN SQLSTATE 'HUB01' THEN
+  RETURN jsonb_build_object('ok', false, 'erro', SQLERRM);
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.hub_receber_premio(text, jsonb) FROM PUBLIC;
+-- O hub chama-a com a chave publishable do clube; é o token que a protege.
+GRANT EXECUTE ON FUNCTION public.hub_receber_premio(text, jsonb) TO anon, authenticated;
+
 
 --
 -- Perguntas emprestadas ao encontro nacional (supabase-migration-hub-perguntas.sql, 2026-12-23):

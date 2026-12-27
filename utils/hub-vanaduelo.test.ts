@@ -31,6 +31,10 @@ describe('vemDoHub', () => {
     expect(vemDoHub('VanaDuelo (1.º lugar)')).toBe(true)
     expect(vemDoHub('VanaDuelo (12.º lugar) (jogado a 05/01/2026)')).toBe(true)
   })
+  test('prémios nacionais', () => {
+    expect(vemDoHub('Prémio nacional — Camporee 2027: Melhor espírito de equipa')).toBe(true)
+    expect(vemDoHub('Prémio de participação')).toBe(false)
+  })
   test('os jogos do clube e o vazio, não', () => {
     for (const d of ['VanaQuest — Quest (1.º lugar)', 'VanaArca: prémio', 'VanaDuelo', '', null, undefined]) expect(vemDoHub(d)).toBe(false)
   })
