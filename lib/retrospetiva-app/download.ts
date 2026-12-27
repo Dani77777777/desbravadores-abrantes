@@ -13,6 +13,11 @@ export const RETRO_APP_RELEASES_URL = `${RELEASES}/latest`
  */
 export const RETRO_APP_LINK = 'retrospetiva-video://abrir'
 
+/** O mesmo, já com a conta (a partir da 1.0.0; as anteriores só abrem). A app conhece o clube pelo projeto do Supabase. */
+export function retroAppEntryLink(supabaseUrl: string, code: string): string {
+  return `retrospetiva-video://entrar?projeto=${new URL(supabaseUrl).host.split('.')[0]}&codigo=${code}`
+}
+
 export type Computer = 'windows' | 'mac'
 
 /** null em telemóveis, tablets e Linux. Um iPad apresenta-se como Mac: isso só se vê no browser. */

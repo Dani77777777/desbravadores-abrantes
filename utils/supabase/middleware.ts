@@ -128,6 +128,8 @@ export async function updateSession(request: NextRequest) {
     // ativação manda para o login com o regresso ao código, e clubes.json é público.
     !request.nextUrl.pathname.startsWith('/api/app-local/') &&
     !request.nextUrl.pathname.startsWith('/app-local/') &&
+    // App da retrospetiva: troca o código do link pela conta (a rota valida o código)
+    !request.nextUrl.pathname.startsWith('/api/retro-app/') &&
     // Descarregar a app: não precisa de conta
     request.nextUrl.pathname !== '/vana-local' &&
     // Consentimento do OAuth Server (hub nacional): a página manda para o login com o regresso.

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { detectComputer, latestRetroApp } from './download'
+import { detectComputer, latestRetroApp, retroAppEntryLink } from './download'
 
 describe('detectComputer', () => {
   const cases: [string, string, ReturnType<typeof detectComputer>][] = [
@@ -11,6 +11,10 @@ describe('detectComputer', () => {
     ['sem user-agent', '', null],
   ]
   for (const [name, ua, computer] of cases) test(name, () => expect(detectComputer(ua)).toBe(computer))
+})
+
+test('link com a conta', () => {
+  expect(retroAppEntryLink('https://abcd.supabase.co', 'x_-1')).toBe('retrospetiva-video://entrar?projeto=abcd&codigo=x_-1')
 })
 
 test('uma versão sem ficheiro para o Mac não dá um link partido', async () => {

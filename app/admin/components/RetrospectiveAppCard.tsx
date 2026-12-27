@@ -4,6 +4,7 @@ import { useState, useSyncExternalStore } from 'react'
 import { AppWindow, Clapperboard, Download, Loader2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import type { ReleaseFile } from '@/lib/app-local/download'
+import { createRetroAppEntryLink } from '../retro-app-actions'
 import { RETRO_APP_LINK, RETRO_APP_RELEASES_URL, type Computer } from '@/lib/retrospetiva-app/download'
 
 const NAMES = { windows: 'Windows', mac: 'Mac' } as const
@@ -18,7 +19,7 @@ const OPEN_TIMEOUT_MS = 2500
  * Abre a app pelo link dela. Os browsers não dizem se um programa está instalado; o que se vê é a
  * página perder o foco, para a app ou para a pergunta «Abrir a Retrospetiva em Vídeo?».
  */
-function openApp(): Promise<boolean> {
+function openApp(link: string): Promise<boolean> {
   return new Promise((resolve) => {
     const finish = (opened: boolean) => {
       clearTimeout(timer)
@@ -33,12 +34,12 @@ function openApp(): Promise<boolean> {
 
     if ('userAgentData' in navigator) {
       // Chrome e Edge: sem a app, não acontece nada.
-      window.location.href = RETRO_APP_LINK
+      window.location.href = link
     } else {
       // Firefox e Safari trocavam a página por um erro; numa moldura escondida, o erro não se vê.
       const frame = document.createElement('iframe')
       frame.style.display = 'none'
-      frame.src = RETRO_APP_LINK
+      frame.src = link
       document.body.appendChild(frame)
       setTimeout(() => frame.remove(), OPEN_TIMEOUT_MS + 500)
     }
@@ -56,7 +57,9 @@ export function RetrospectiveAppCard({ computer, version, file }: { computer: Co
   async function open() {
     setNotFound(false)
     setState('opening')
-    const opened = await openApp()
+    // Sem o código (falhou a rede, por exemplo) a app abre na mesma e pede o login.
+    const link = await createRetroAppEntryLink().catch(() => null)
+    const opened = await openApp(link ?? RETRO_APP_LINK)
     setNotFound(!opened)
     setState(opened ? 'idle' : 'install')
   }
@@ -72,7 +75,7 @@ export function RetrospectiveAppCard({ computer, version, file }: { computer: Co
         <div className="min-w-0 flex-1">
           <h3 className="text-lg font-bold text-gray-900">Retrospetiva em Vídeo</h3>
           <p className="text-sm text-gray-500">
-            A app para {name} que faz o vídeo da época, com o pódio, os números do clube e as fotos dos eventos.
+            A app para {name} que faz o vídeo da época, com o pódio, os números do clube e as fotos dos eventos. Abre já com a tua conta.
           </p>
         </div>
       </div>
