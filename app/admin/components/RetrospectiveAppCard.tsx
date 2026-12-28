@@ -1,67 +1,76 @@
 'use client'
 
-import { useState, useSyncExternalStore } from 'react'
+import { useRef, useState, useSyncExternalStore } from 'react'
 import { AppWindow, Clapperboard, Download, Loader2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import type { ReleaseFile } from '@/lib/app-local/download'
 import { createRetroAppEntryLink } from '../retro-app-actions'
 import { RETRO_APP_LINK, RETRO_APP_RELEASES_URL, type Computer } from '@/lib/retrospetiva-app/download'
+import { openingWait, watchOpening } from '@/lib/retrospetiva-app/opening'
 
 const NAMES = { windows: 'Windows', mac: 'Mac' } as const
 
 const noSubscription = () => () => {}
 const hasTouchScreen = () => navigator.maxTouchPoints > 1
 
-/** Tempo para o computador reagir ao link antes de concluirmos que a app não está instalada. */
-const OPEN_TIMEOUT_MS = 2500
+/** Quanto demorou a app a abrir neste computador da última vez (ms). */
+const LAST_OPENING_KEY = 'retro-app-abertura-ms'
 
-/**
- * Abre a app pelo link dela. Os browsers não dizem se um programa está instalado; o que se vê é a
- * página perder o foco, para a app ou para a pergunta «Abrir a Retrospetiva em Vídeo?».
- */
-function openApp(link: string): Promise<boolean> {
-  return new Promise((resolve) => {
-    const finish = (opened: boolean) => {
-      clearTimeout(timer)
-      window.removeEventListener('blur', onLeave)
-      document.removeEventListener('visibilitychange', onLeave)
-      resolve(opened)
-    }
-    const onLeave = () => finish(true)
-    const timer = setTimeout(() => finish(false), OPEN_TIMEOUT_MS)
-    window.addEventListener('blur', onLeave)
-    document.addEventListener('visibilitychange', onLeave)
+function waitForThisComputer(): number {
+  let lastMs: number | null = null
+  try { lastMs = Number(localStorage.getItem(LAST_OPENING_KEY)) || null } catch { /* sem armazenamento: conta só o PC */ }
+  const { hardwareConcurrency: cores, deviceMemory: memoryGb } = navigator as Navigator & { deviceMemory?: number }
+  return openingWait({ cores, memoryGb, lastMs })
+}
 
-    if ('userAgentData' in navigator) {
-      // Chrome e Edge: sem a app, não acontece nada.
-      window.location.href = link
-    } else {
-      // Firefox e Safari trocavam a página por um erro; numa moldura escondida, o erro não se vê.
-      const frame = document.createElement('iframe')
-      frame.style.display = 'none'
-      frame.src = link
-      document.body.appendChild(frame)
-      setTimeout(() => frame.remove(), OPEN_TIMEOUT_MS + 500)
-    }
-  })
+/** Abre a app pelo link dela e espera até ela aparecer. */
+async function openApp(link: string, signal: AbortSignal): Promise<boolean> {
+  const opening = watchOpening(window, waitForThisComputer(), signal)
+  let frame: HTMLIFrameElement | null = null
+  if ('userAgentData' in navigator) {
+    // Chrome e Edge: sem a app, não acontece nada.
+    window.location.href = link
+  } else {
+    // Firefox e Safari trocavam a página por um erro; numa moldura escondida, o erro não se vê.
+    frame = document.createElement('iframe')
+    frame.style.display = 'none'
+    frame.src = link
+    document.body.appendChild(frame)
+  }
+  const { opened, ms } = await opening
+  frame?.remove()
+  if (ms) {
+    try { localStorage.setItem(LAST_OPENING_KEY, String(Math.round(ms))) } catch { /* fica para a próxima */ }
+  }
+  return opened
 }
 
 export function RetrospectiveAppCard({ computer, version, file }: { computer: Computer; version: string | null; file: ReleaseFile | null }) {
   const [state, setState] = useState<'idle' | 'opening' | 'install'>('idle')
   const [notFound, setNotFound] = useState(false)
+  const attempt = useRef<AbortController | null>(null)
   const isTouch = useSyncExternalStore(noSubscription, hasTouchScreen, () => false)
 
   // Um iPad apresenta-se como Mac, mas nenhum Mac tem ecrã tátil.
   if (computer === 'mac' && isTouch) return null
 
   async function open() {
+    const current = new AbortController()
+    attempt.current = current
     setNotFound(false)
     setState('opening')
     // Sem o código (falhou a rede, por exemplo) a app abre na mesma e pede o login.
     const link = await createRetroAppEntryLink().catch(() => null)
-    const opened = await openApp(link ?? RETRO_APP_LINK)
+    if (current.signal.aborted) return
+    const opened = await openApp(link ?? RETRO_APP_LINK, current.signal)
+    if (current.signal.aborted) return
     setNotFound(!opened)
     setState(opened ? 'idle' : 'install')
+  }
+
+  function showInstall() {
+    attempt.current?.abort()
+    setState('install')
   }
 
   const name = NAMES[computer]
@@ -87,11 +96,10 @@ export function RetrospectiveAppCard({ computer, version, file }: { computer: Co
               {state === 'opening' ? <Loader2 className="h-4 w-4 animate-spin" /> : <AppWindow className="h-4 w-4" />}
               {state === 'opening' ? 'A abrir…' : 'Abrir a app'}
             </Button>
-            {state === 'idle' && (
-              <button type="button" onClick={() => setState('install')} className="cursor-pointer text-sm font-semibold text-blue-700 hover:underline">
-                Ainda não a tenho
-              </button>
-            )}
+            <button type="button" onClick={showInstall} className="cursor-pointer text-sm font-semibold text-blue-700 hover:underline">
+              Ainda não a tenho
+            </button>
+            {state === 'opening' && <p className="w-full text-sm text-gray-500">Num computador mais lento, a app pode demorar um pouco a aparecer.</p>}
           </div>
         ) : (
           <div className="space-y-3">
