@@ -16,6 +16,7 @@ import { Menu, X, LogOut, User, Shield, MessageSquare, Trophy, Phone, ShoppingBa
 import { PushNotificationButton } from '@/components/notifications/PushNotificationButton'
 import { createClient } from '@/utils/supabase/client'
 import { usePathname, useRouter } from 'next/navigation'
+import { roleName } from '@/utils/role-labels'
 import { isAdminRole, isHelper, helperLabel } from '@/utils/permissions'
 import { displayFont } from '@/components/landing/fonts'
 import { CLUBE } from '@/clube.config'
@@ -116,7 +117,7 @@ export function Navbar({ user, profile }: NavbarProps) {
   }, [isOpen])
 
   const isAdmin = isAdminRole(profile)
-  const roleLabel = isHelper(profile) ? helperLabel(profile) : `${profile?.role} • ${profile?.section}`
+  const roleLabel = isHelper(profile) ? helperLabel(profile) : `${roleName(profile?.role, profile?.gender)} • ${profile?.section}`
   const avatarSrc = profile?.avatar_url || user?.user_metadata?.avatar_url
 
   const items = user ? [...USER_ITEMS, ...(isAdmin ? [ADMIN_ITEM] : [])] : GUEST_ITEMS

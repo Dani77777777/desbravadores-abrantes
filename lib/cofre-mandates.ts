@@ -5,6 +5,7 @@
 // =============================================
 
 import { formatDay } from './cofre'
+import { inGender } from '../utils/role-labels'
 
 export interface ClubMandate {
   id: string
@@ -73,14 +74,15 @@ export interface ClubRoleChange {
   created_at: string
 }
 
-/** "Dirigente (Rebentos)", "Coordenador · Secretário", "Membro". */
+/** "Dirigente (Rebentos)", "Coordenador · Secretário", "Membro", no género da pessoa. */
 export function roleChangeTarget(
   c: Pick<ClubRoleChange, 'new_role' | 'new_leadership_section' | 'new_title'>,
   roleLabels: Record<string, string>,
   sectionLabels: Record<string, string>,
+  gender?: string | null,
 ): string {
-  const role = roleLabels[c.new_role] || c.new_role
+  const role = inGender(roleLabels[c.new_role] || c.new_role, gender)
   if (c.new_role === 'dirigente' && c.new_leadership_section) return `${role} (${sectionLabels[c.new_leadership_section] || c.new_leadership_section})`
-  if (c.new_role === 'coordenador' && c.new_title) return `${role} · ${c.new_title}`
+  if (c.new_role === 'coordenador' && c.new_title) return `${role} · ${inGender(c.new_title, gender)}`
   return role
 }

@@ -43,6 +43,7 @@ describe('mudanças de cargo', () => {
     expect(roleChangeTarget({ new_role: 'dirigente', new_leadership_section: 'rebentos', new_title: null }, roles, sections)).toBe('Dirigente (Rebentos)')
     expect(roleChangeTarget({ new_role: 'dirigente', new_leadership_section: null, new_title: null }, roles, sections)).toBe('Dirigente')
     expect(roleChangeTarget({ new_role: 'coordenador', new_leadership_section: null, new_title: 'Secretário' }, roles, sections)).toBe('Coordenador · Secretário')
+    expect(roleChangeTarget({ new_role: 'coordenador', new_leadership_section: null, new_title: 'Secretário' }, roles, sections, 'f')).toBe('Coordenadora · Secretária')
     expect(roleChangeTarget({ new_role: 'desbravador', new_leadership_section: null, new_title: null }, roles, sections)).toBe('Membro')
   })
 })

@@ -6,6 +6,7 @@ import { lisbonDateString } from '@/utils/vana-codigo/day'
 import { KIND_LABELS, METHOD_LABELS, formatCents, formatDay, monthRange, periodLabel } from '@/lib/cofre'
 import { KIND_ORDER, loadCofreReport, parsePeriod } from '@/lib/cofre-report'
 import { mandateSpanNote, mandatesForPeriod, type ClubMandate } from '@/lib/cofre-mandates'
+import { inGender } from '@/utils/role-labels'
 import { PrintButton } from './PrintButton'
 import { processRoleChanges } from '@/lib/role-changes-server'
 import { CLUBE } from '@/clube.config'
@@ -50,6 +51,12 @@ export default async function CofreReportPage({ searchParams }: { searchParams: 
     .lte('starts_on', to)
     .or(`ends_on.is.null,ends_on.gte.${from}`)
   const signers = mandatesError ? [] : mandatesForPeriod((mandateRows as ClubMandate[]) || [], from, to)
+  // O sexo de cada pessoa, para a função sair no feminino quando for o caso.
+  const signerIds = signers.flatMap(m => (m.profile_id ? [m.profile_id] : []))
+  const { data: signerProfiles } = signerIds.length
+    ? await supabase.from('profiles').select('id, gender').in('id', signerIds)
+    : { data: [] }
+  const genderOf = new Map((signerProfiles || []).map(p => [p.id as string, p.gender as string | null]))
   const thisMonth = monthRange(today)
   const lastMonth = monthRange(today, -1)
   const query = `from=${from}&to=${to}`
@@ -268,8 +275,9 @@ export default async function CofreReportPage({ searchParams }: { searchParams: 
           {signers.length > 0
             ? signers.map(m => {
                 const note = mandateSpanNote(m, from, to)
+                const title = inGender(m.title, m.profile_id ? genderOf.get(m.profile_id) : null)
                 return (
-                  <SignatureLine key={m.id} name={m.person_name} title={note ? `${m.title} · ${note}` : m.title} />
+                  <SignatureLine key={m.id} name={m.person_name} title={note ? `${title} · ${note}` : title} />
                 )
               })
             : [0, 1, 2, 3].map(i => <SignatureLine key={i} />)}

@@ -17,6 +17,7 @@ import {
 import { toast } from 'sonner'
 import { triggerResetPassword } from '../actions'
 import { SECTION_LABELS, helperLabel } from '@/utils/permissions'
+import { inGender } from '@/utils/role-labels'
 import { ROLE_LABELS, SECTION_DOT } from './member-constants'
 import type { SectionSuggestion } from './SectionSuggestions'
 import { detectGender } from '@/utils/name-gender'
@@ -260,7 +261,7 @@ export function ManageMemberDialog({
               <DialogDescription asChild>
                 <div className="flex flex-wrap items-center gap-1.5 mt-1">
                   <Badge variant="secondary" className="text-[10px] h-5 bg-white border-slate-200 text-slate-600">
-                    {ROLE_LABELS[member.role] || member.role}
+                    {inGender(ROLE_LABELS[member.role] || member.role, gender)}
                   </Badge>
                   <span className="inline-flex items-center gap-1 text-xs text-slate-500">
                     <span className={`h-2 w-2 rounded-full ${SECTION_DOT[member.section] || 'bg-slate-400'}`} />
@@ -483,7 +484,7 @@ export function ManageMemberDialog({
                     <SelectTrigger className="w-full bg-white"><SelectValue /></SelectTrigger>
                     <SelectContent>
                       {Object.entries(ROLE_LABELS).map(([val, label]) => (
-                        <SelectItem key={val} value={val}>{label}</SelectItem>
+                        <SelectItem key={val} value={val}>{inGender(label, gender)}</SelectItem>
                       ))}
                     </SelectContent>
                   </Select>
@@ -564,19 +565,21 @@ export function ManageMemberDialog({
               {removesLastCoordinator ? (
                 <p className="flex items-start gap-2 text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg p-3">
                   <AlertTriangle className="w-4 h-4 shrink-0" />
-                  {isSelf ? 'És o único coordenador.' : 'Este é o único coordenador.'} Promove primeiro outra pessoa a Coordenador; depois já é possível mudar este cargo.
+                  {gender === 'f'
+                    ? isSelf ? 'És a única coordenadora.' : 'Esta é a única coordenadora.'
+                    : isSelf ? 'És o único coordenador.' : 'Este é o único coordenador.'} Promove primeiro outra pessoa a Coordenador; depois já é possível mudar este cargo.
                 </p>
               ) : isSelf && member.role === 'coordenador' && tempRole !== 'coordenador' && (
                 <p className="flex items-start gap-2 text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg p-3">
                   <AlertTriangle className="w-4 h-4 shrink-0" />
-                  Estás a retirar o teu próprio cargo de coordenador. Vais perder acesso a esta área assim que guardares.
+                  Estás a retirar o teu próprio cargo de {gender === 'f' ? 'coordenadora' : 'coordenador'}. Vais perder acesso a esta área assim que guardares.
                 </p>
               )}
 
               {promotesHelper && (
                 <p className="flex items-start gap-2 text-xs text-blue-800 bg-blue-50 border border-blue-200 rounded-lg p-3">
                   <Shield className="w-4 h-4 shrink-0" />
-                  Este membro é {helperLabel(member)}. Ao passar a {ROLE_LABELS[tempRole]}, deixa de ser ajudante e sai do ranking.
+                  Este membro é {helperLabel(member)}. Ao passar a {inGender(ROLE_LABELS[tempRole], gender)}, deixa de ser ajudante e sai do ranking.
                 </p>
               )}
 
@@ -586,12 +589,12 @@ export function ManageMemberDialog({
 
               {/* Função na coordenação (Diretor, Vice-Diretor, Secretário, Tesoureiro): só coordenadores, não dirigentes */}
               {mandates !== undefined && (member.role === 'coordenador' || (mandates?.length ?? 0) > 0) && (
-                <MemberMandates member={member} mandates={mandates} today={lisbonToday} />
+                <MemberMandates member={member} gender={gender} mandates={mandates} today={lisbonToday} />
               )}
 
               {/* Mudança de cargo marcada para um dia futuro */}
               {roleChanges !== undefined && (
-                <ScheduledRoleChange member={member} change={roleChanges === null ? null : roleChanges[0]} today={lisbonToday} />
+                <ScheduledRoleChange member={member} gender={gender} change={roleChanges === null ? null : roleChanges[0]} today={lisbonToday} />
               )}
 
               {sectionHistory.length > 0 && (

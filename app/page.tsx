@@ -2,6 +2,7 @@ import { createClient } from '@/utils/supabase/server'
 import { redirect } from 'next/navigation'
 import { Navbar } from '@/components/layout/Navbar'
 import Link from 'next/link'
+import { roleName } from '@/utils/role-labels'
 import { GoldTransferDialog } from '@/components/profile/GoldTransferDialog'
 import { TaskCompleteButton } from '@/components/tasks/TaskCompleteButton'
 import { AnnouncementsFeed } from '@/components/dashboard/AnnouncementsFeed'
@@ -262,7 +263,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
                   {sectionLabel}
                 </span>
                 <span className="rounded-full bg-white/10 px-3 py-1 text-xs font-bold uppercase tracking-wide text-blue-100 ring-1 ring-inset ring-white/15">
-                  {profile.role}
+                  {roleName(profile.role, profile.gender)}
                 </span>
                 {!profile.is_invested && (
                   <span className="inline-flex items-center gap-1 rounded-full bg-red-500/90 px-3 py-1 text-xs font-bold uppercase tracking-wide text-white">

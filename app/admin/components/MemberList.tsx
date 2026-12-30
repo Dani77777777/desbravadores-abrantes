@@ -25,6 +25,7 @@ import { formatDay } from '@/lib/cofre'
 import type { UnconfirmedAccount } from '@/lib/unconfirmed-accounts'
 import { FormerMembers, type FormerMember } from './FormerMembers'
 import { SECTION_LABELS, helperLabel } from '@/utils/permissions'
+import { inGender } from '@/utils/role-labels'
 import { ROLE_LABELS, SECTION_DOT, SECTION_RING } from './member-constants'
 import { displayFont } from '@/components/landing/fonts'
 
@@ -172,7 +173,7 @@ export function MemberList({ members, currentUserRole, adminProfile, clubMembers
     const rows = filtered.map((m) => [
       m.full_name,
       SECTION_LABELS[m.section] || m.section,
-      m.helper_role ? helperLabel(m) : ROLE_LABELS[m.role] || m.role,
+      m.helper_role ? helperLabel(m) : inGender(ROLE_LABELS[m.role] || m.role, m.gender),
       isInvested(m) ? 'Sim' : 'Não',
       levelOf(m.total_xp),
       m.total_xp ?? 0,
@@ -212,7 +213,7 @@ export function MemberList({ members, currentUserRole, adminProfile, clubMembers
         <span className="rounded-full bg-yellow-400 px-1.5 py-0.5 text-[10px] font-extrabold text-blue-950">TU</span>
       )}
       {member.role !== 'desbravador' && (
-        <span className="rounded-full bg-violet-100 px-2 py-0.5 text-[10px] font-extrabold text-violet-700">{ROLE_LABELS[member.role] || member.role}</span>
+        <span className="rounded-full bg-violet-100 px-2 py-0.5 text-[10px] font-extrabold text-violet-700">{inGender(ROLE_LABELS[member.role] || member.role, member.gender)}</span>
       )}
       {roleChanges?.some(c => c.profile_id === member.id) && (() => {
         const c = roleChanges.find(x => x.profile_id === member.id)!
@@ -221,7 +222,7 @@ export function MemberList({ members, currentUserRole, adminProfile, clubMembers
           : <span className="rounded-full bg-blue-50 px-2 py-0.5 text-[10px] font-extrabold text-blue-700 ring-1 ring-inset ring-blue-200">Muda a {formatDay(c.effective_on).slice(0, 5)}</span>
       })()}
       {(titlesByProfile.get(member.id) || []).map(t => (
-        <span key={t} className="rounded-full bg-stone-100 px-2 py-0.5 text-[10px] font-extrabold text-stone-700 ring-1 ring-inset ring-stone-300">{t}</span>
+        <span key={t} className="rounded-full bg-stone-100 px-2 py-0.5 text-[10px] font-extrabold text-stone-700 ring-1 ring-inset ring-stone-300">{inGender(t, member.gender)}</span>
       ))}
       {member.role === 'dirigente' && member.leadership_section && (
         <span className="rounded-full bg-blue-50 px-2 py-0.5 text-[10px] font-extrabold text-blue-700 ring-1 ring-inset ring-blue-200">

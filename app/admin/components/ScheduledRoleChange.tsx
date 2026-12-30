@@ -12,6 +12,7 @@ import { createClient } from '@/utils/supabase/client'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { SECTION_LABELS } from '@/utils/permissions'
+import { inGender } from '@/utils/role-labels'
 import { ROLE_LABELS } from './member-constants'
 import { formatDay } from '@/lib/cofre'
 import { MANDATE_TITLES, roleChangeTarget, type ClubRoleChange } from '@/lib/cofre-mandates'
@@ -27,8 +28,10 @@ const addDays = (iso: string, n: number) => {
   return d.toISOString().slice(0, 10)
 }
 
-export function ScheduledRoleChange({ member, change, today }: {
+export function ScheduledRoleChange({ member, gender, change, today }: {
   member: { id: string; full_name: string | null; role: string }
+  /** Sexo do perfil, para mostrar os cargos no género da pessoa. */
+  gender: string | null
   /** Mudança pendente ou que falhou; undefined = nenhuma; null = migração por correr. */
   change: ClubRoleChange | null | undefined
   today: string
@@ -59,7 +62,7 @@ export function ScheduledRoleChange({ member, change, today }: {
     router.refresh()
   }
 
-  const target = change ? roleChangeTarget(change, ROLE_LABELS, SECTION_LABELS) : ''
+  const target = change ? roleChangeTarget(change, ROLE_LABELS, SECTION_LABELS, gender) : ''
 
   return (
     <div className="space-y-2 border-t pt-3">
@@ -100,13 +103,14 @@ export function ScheduledRoleChange({ member, change, today }: {
         <p className="text-xs text-slate-500">Para mudar o cargo sozinho num dia futuro (ex.: a partir de 1 de janeiro).</p>
       )}
 
-      {!change && open && <RoleChangeForm member={member} today={today} onDone={() => setOpen(false)} />}
+      {!change && open && <RoleChangeForm member={member} gender={gender} today={today} onDone={() => setOpen(false)} />}
     </div>
   )
 }
 
-function RoleChangeForm({ member, today, onDone }: {
+function RoleChangeForm({ member, gender, today, onDone }: {
   member: { id: string; role: string }
+  gender: string | null
   today: string
   onDone: () => void
 }) {
@@ -151,7 +155,7 @@ function RoleChangeForm({ member, today, onDone }: {
         <label className="space-y-1">
           <span className={LABEL}>Passa a</span>
           <select value={role} onChange={e => setRole(e.target.value)} className={SELECT}>
-            {Object.entries(ROLE_LABELS).map(([val, label]) => <option key={val} value={val}>{label}</option>)}
+            {Object.entries(ROLE_LABELS).map(([val, label]) => <option key={val} value={val}>{inGender(label, gender)}</option>)}
           </select>
         </label>
       </div>
@@ -171,7 +175,7 @@ function RoleChangeForm({ member, today, onDone }: {
           <span className={LABEL}>Função na coordenação</span>
           <select value={title} onChange={e => setTitle(e.target.value)} className={SELECT}>
             <option value={KEEP}>{isCoord ? 'Manter a função atual' : 'Sem função (adiciona-se depois)'}</option>
-            {MANDATE_TITLES.map(t => <option key={t} value={t}>{t}</option>)}
+            {MANDATE_TITLES.map(t => <option key={t} value={t}>{inGender(t, gender)}</option>)}
             <option value={OTHER}>Outro</option>
           </select>
           {title === OTHER && (
@@ -182,9 +186,9 @@ function RoleChangeForm({ member, today, onDone }: {
 
       <p className="text-[11px] text-slate-500">
         {role !== 'coordenador' && isCoord
-          ? 'Nesse dia deixa de ser coordenador e as funções na coordenação terminam na véspera.'
+          ? `Nesse dia deixa de ser ${gender === 'f' ? 'coordenadora' : 'coordenador'} e as funções na coordenação terminam na véspera.`
           : finalTitle
-            ? `Nesse dia ${isCoord ? 'as funções atuais terminam e ' : ''}começa a função de ${finalTitle}.`
+            ? `Nesse dia ${isCoord ? 'as funções atuais terminam e ' : ''}começa a função de ${inGender(finalTitle, gender)}.`
             : 'O cargo muda sozinho nesse dia.'}
       </p>
 

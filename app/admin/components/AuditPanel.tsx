@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { createClient } from '@/utils/supabase/client'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Button } from '@/components/ui/button'
@@ -16,6 +16,7 @@ import { useRouter } from 'next/navigation'
 import { LOCKED_CATEGORIES, MovementCorrectionDialog, type MovementCorrection } from './MovementCorrectionDialog'
 import { SECTION_LABELS, helperLabel } from '@/utils/permissions'
 import { vemDoHub } from '@/utils/hub-vanaduelo'
+import { inGender } from '@/utils/role-labels'
 import { ROLE_LABELS } from './member-constants'
 import { LegacyPointsSeasons } from './LegacyPointsSeasons'
 
@@ -71,11 +72,11 @@ interface Filters {
 }
 
 /** Cargo de quem atribuiu: Ajudantes aparecem como tal, não com o cargo efetivo (Dirigente/Coordenador). */
-function awarderRoleLabel(role?: string, realRole?: string, helperRole?: string, helperSection?: string) {
+function awarderRoleLabel(gender: string | null | undefined, role?: string, realRole?: string, helperRole?: string, helperSection?: string) {
   const helper = helperLabel({ helper_role: helperRole, helper_section: helperSection })
   if (helper) return helper
   const r = realRole || role
-  return r ? ROLE_LABELS[r] || r : ''
+  return r ? inGender(ROLE_LABELS[r] || r, gender) : ''
 }
 
 /** Quem atribuiu. Sem autor: os jogos nacionais, os prémios nacionais e o VanaDuelo vêm do Hub Nacional; o resto é automático. */
@@ -113,6 +114,7 @@ function applyFilters(query: any, f: Filters) {
 export function AuditPanel({ members }: { members: any[] }) {
   const supabase = createClient()
   const router = useRouter()
+  const genderById = useMemo(() => new Map<string, string | null>(members.map((m) => [m.id, m.gender])), [members])
   const [correction, setCorrection] = useState<MovementCorrection | null>(null)
 
   const [filters, setFilters] = useState<Filters>({
@@ -214,7 +216,7 @@ export function AuditPanel({ members }: { members: any[] }) {
     const lines = (data || []).map((r: any) => [
       new Date(r.created_at).toISOString(), r.target_name, SECTION_LABELS[r.target_section] || r.target_section,
       r.amount_xp, r.amount_gold, CATEGORIES[r.category]?.label || r.category, r.description,
-      r.awarded_by_name || awarderName(r), awarderRoleLabel(r.awarded_by_role, r.awarded_by_real_role, r.awarded_by_helper_role, r.awarded_by_helper_section),
+      r.awarded_by_name || awarderName(r), awarderRoleLabel(genderById.get(r.awarded_by_user_id), r.awarded_by_role, r.awarded_by_real_role, r.awarded_by_helper_role, r.awarded_by_helper_section),
       r.is_suspicious ? 'Suspeito' : r.category === 'auto' ? 'Auto-atribuição (coordenação)' : '',
     ].map(esc).join(';'))
     const blob = new Blob(['﻿' + [header.map(esc).join(';'), ...lines].join('\n')], { type: 'text/csv;charset=utf-8' })
@@ -393,7 +395,7 @@ export function AuditPanel({ members }: { members: any[] }) {
           <TopList
             title="Quem mais atribuiu pontos"
             items={(overview?.top_awarders || []).map((r: any) => ({
-              id: r.user_id, name: r.name || 'Sistema', value: `${r.movements} mov.`, sub: awarderRoleLabel(r.role, r.real_role, r.helper_role, r.helper_section),
+              id: r.user_id, name: r.name || 'Sistema', value: `${r.movements} mov.`, sub: awarderRoleLabel(genderById.get(r.user_id), r.role, r.real_role, r.helper_role, r.helper_section),
             }))}
             onSelect={(id) => { setView('movements'); setFilter('memberId', id) }}
           />
@@ -489,7 +491,7 @@ export function AuditPanel({ members }: { members: any[] }) {
 
         <div className={loading ? 'opacity-60 transition-opacity' : 'transition-opacity'}>
           {view === 'movements' ? (
-            <MovementsTable rows={rows} loading={loading} onCorrect={setCorrection} />
+            <MovementsTable rows={rows} genderById={genderById} loading={loading} onCorrect={setCorrection} />
           ) : (
             <ChangesTable rows={changes} loading={loading} />
           )}
@@ -612,7 +614,7 @@ function CategoryBadge({ category }: { category: string }) {
   )
 }
 
-function MovementsTable({ rows, loading, onCorrect }: { rows: any[]; loading: boolean; onCorrect: (c: MovementCorrection) => void }) {
+function MovementsTable({ rows, genderById, loading, onCorrect }: { rows: any[]; genderById: Map<string, string | null>; loading: boolean; onCorrect: (c: MovementCorrection) => void }) {
   if (!loading && rows.length === 0) {
     return (
       <div className="flex flex-col items-center py-14 text-slate-400">
@@ -670,7 +672,7 @@ function MovementsTable({ rows, loading, onCorrect }: { rows: any[]; loading: bo
                 </p>
                 {!r.is_self && r.awarded_by_role && (
                   <p className="text-[11px] text-slate-400">
-                    {awarderRoleLabel(r.awarded_by_role, r.awarded_by_real_role, r.awarded_by_helper_role, r.awarded_by_helper_section)}
+                    {awarderRoleLabel(genderById.get(r.awarded_by_user_id), r.awarded_by_role, r.awarded_by_real_role, r.awarded_by_helper_role, r.awarded_by_helper_section)}
                   </p>
                 )}
               </td>

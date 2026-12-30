@@ -23,6 +23,7 @@ import { HubParticipation } from './HubParticipation'
 import { ClubTransferNotice } from '@/components/profile/ClubTransferNotice'
 import type { MyAppLocalPc } from '@/lib/app-local/accounts'
 import { GenderChoice } from '@/components/profile/GenderChoice'
+import { roleName } from '@/utils/role-labels'
 import type { Gender } from '@/utils/name-gender'
 import { ClubFamilyPanel } from '@/components/profile/ClubFamilyPanel'
 import type { MyClubFamily } from '@/lib/actions/club-families'
@@ -171,7 +172,7 @@ export default function ProfileSettings({ profile, user, userEmail, purchases, r
 
   const sectionColor = SECTION_COLORS[profile.section as keyof typeof SECTION_COLORS] || 'bg-blue-700'
   const sectionLabel = profile.section.charAt(0).toUpperCase() + profile.section.slice(1)
-  const roleLabel = profile.role.charAt(0).toUpperCase() + profile.role.slice(1)
+  const roleLabel = roleName(profile.role, profile.gender)
   const level = Math.floor(profile.total_xp / 1000) + 1
   const xpInLevel = profile.total_xp % 1000
 

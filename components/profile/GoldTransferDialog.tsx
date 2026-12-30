@@ -11,6 +11,7 @@ import { createClient } from '@/utils/supabase/client'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { displayFont } from '@/components/landing/fonts'
 import { ClubTransferNotice } from '@/components/profile/ClubTransferNotice'
+import { roleName } from '@/utils/role-labels'
 import { activeMembers, isOpenTransfer, type MyTransfer } from '@/utils/club-transfer'
 
 const D = displayFont.className
@@ -33,6 +34,7 @@ interface Profile {
   current_gold: number
   role: string
   section: string
+  gender: string | null
 }
 
 interface GoldTransferDialogProps {
@@ -68,7 +70,7 @@ export function GoldTransferDialog({ currentUserId, currentGold, triggerClassNam
   async function fetchProfiles() {
     const { data, error } = await supabase
       .from('profiles')
-      .select('id, full_name, avatar_url, current_gold, role, section')
+      .select('id, full_name, avatar_url, current_gold, role, section, gender')
       .order('full_name', { ascending: true })
 
     if (error) {
@@ -177,7 +179,7 @@ export function GoldTransferDialog({ currentUserId, currentGold, triggerClassNam
                   <p className="truncate font-bold text-blue-950">{selectedProfile.full_name}</p>
                   <p className="flex items-center gap-1.5 text-xs capitalize text-stone-500">
                     <span className={`h-2 w-2 rounded-full ${SECTION_DOTS[selectedProfile.section] || 'bg-stone-400'}`} />
-                    {selectedProfile.section} • {selectedProfile.role}
+                    {selectedProfile.section} • {roleName(selectedProfile.role, selectedProfile.gender)}
                   </p>
                 </div>
                 <button
@@ -219,7 +221,7 @@ export function GoldTransferDialog({ currentUserId, currentGold, triggerClassNam
                           <p className="truncate text-sm font-bold text-blue-950">{p.full_name}</p>
                           <p className="flex items-center gap-1.5 text-[11px] capitalize text-stone-500">
                             <span className={`h-1.5 w-1.5 rounded-full ${SECTION_DOTS[p.section] || 'bg-stone-400'}`} />
-                            {p.section} • {p.role}
+                            {p.section} • {roleName(p.role, p.gender)}
                           </p>
                         </div>
                       </button>

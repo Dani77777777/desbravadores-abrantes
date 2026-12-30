@@ -15,6 +15,7 @@ import {
   Search, Check, X, Eye, ChevronDown, ChevronUp, Share2,
 } from 'lucide-react'
 import { SECTION_LABELS } from '@/utils/permissions'
+import { inGender } from '@/utils/role-labels'
 import { ROLE_LABELS, SECTION_DOT } from './member-constants'
 import { BirthdayShareDialog, type BirthdayMember } from '@/components/birthdays/BirthdayShareDialog'
 
@@ -380,7 +381,7 @@ export function AnnouncementPanel({ profile, members, sentAnnouncements, sentRec
                           <span className="inline-flex items-center gap-1 text-[11px] text-slate-500 shrink-0">
                             <span className={`h-1.5 w-1.5 rounded-full ${SECTION_DOT[m.section] || 'bg-slate-300'}`} />
                             {SECTION_LABELS[m.section]}
-                            {m.role !== 'desbravador' && <span className="text-slate-400">· {ROLE_LABELS[m.role]}</span>}
+                            {m.role !== 'desbravador' && <span className="text-slate-400">· {inGender(ROLE_LABELS[m.role], m.gender)}</span>}
                           </span>
                         </button>
                       )
