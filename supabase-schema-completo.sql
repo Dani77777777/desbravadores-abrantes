@@ -9,10 +9,10 @@
 -- Realtime e os dados iniciais dos jogos.
 --
 -- É o estado final de todas as migrações supabase-*.sql e supabase/migrations/*
--- do repositório (até 2026-12-27, incluindo as mudanças de clube, sozinho ou em família, as quotas, as contribuições, as inscrições, as campanhas de pontos em fila, os eventos ligados à Juventude Adventista, o modo Infinito, as compras para oferecer, a app Vana Local: PCs ativados e pontos dos jogos sem internet, a classe Líder e o Hub Nacional: ranking, loja partilhada, pontos dos jogos nacionais, prémios nacionais e pontos do VanaDuelo), aplicadas por ordem cronológica. Não inclui
+-- do repositório (até 2027-01-02, incluindo as mudanças de clube, sozinho ou em família, as quotas, as contribuições, as inscrições, as campanhas de pontos em fila, os eventos ligados à Juventude Adventista, o modo Infinito, as compras para oferecer, a app Vana Local: PCs ativados e pontos dos jogos sem internet, a classe Líder e o Hub Nacional: ranking, loja partilhada, pontos dos jogos nacionais, prémios nacionais e pontos do VanaDuelo, e os pedidos de conta de pai/mãe), aplicadas por ordem cronológica. Não inclui
 -- os ficheiros supabase-teste-*.sql (dados de teste do VanaCoro e testes dos pontos, dos prémios, das perguntas e das mudanças de clube do hub).
 --
--- Conteúdo: 7 enums · 132 tabelas · 5 vistas · 291 funções · 44 triggers
+-- Conteúdo: 7 enums · 133 tabelas · 5 vistas · 291 funções · 44 triggers
 --           96 índices · 207 políticas RLS (+ 9 no storage) · 2 triggers de perfil em auth.users
 --           459 linhas de dados iniciais (definições, packs, versículos, perguntas), mais as
 --           2172 palavras do VANTUR e as definições do modo Infinito e do hub
@@ -51,6 +51,7 @@
 --       event_guests
 --   Famílias (os adultos entram nas contas das crianças):
 --       club_families, club_family_members, club_family_invites,
+--       parent_account_requests (pedidos de conta de pai/mãe),
 --       family_account_links,
 --       family_account_requests (legado das contas familiares, já migradas)
 --   QR codes de pontos:
@@ -29024,6 +29025,25 @@ BEGIN
   END LOOP;
 END $$;
 
+
+-- ===========================================================================
+-- Conta de pai/mãe (supabase-migration-conta-pai-mae.sql, 2027-01-02): pedidos da coordenação
+-- para o email de uma criança passar para uma conta nova do pai ou da mãe.
+-- ===========================================================================
+
+CREATE TABLE IF NOT EXISTS public.parent_account_requests (
+  -- A criança que está a usar o email do pai ou da mãe.
+  user_id       uuid PRIMARY KEY REFERENCES public.profiles(id) ON DELETE CASCADE,
+  -- O adulto fica isento de quotas (não participa como desbravador).
+  quota_exempt  boolean NOT NULL DEFAULT true,
+  requested_by  uuid REFERENCES public.profiles(id) ON DELETE SET NULL,
+  created_at    timestamptz NOT NULL DEFAULT now()
+);
+
+ALTER TABLE public.parent_account_requests ENABLE ROW LEVEL SECURITY;
+-- Sem políticas de propósito: o browser não lê nem escreve aqui diretamente.
+REVOKE ALL ON public.parent_account_requests FROM PUBLIC, anon, authenticated;
+GRANT ALL ON public.parent_account_requests TO service_role;
 
 -- ===========================================================================
 -- 2. AUTH: perfil criado no registo

@@ -144,7 +144,7 @@ export async function deleteFamilyAccount(childId: string): Promise<Result> {
   const admin = createServiceClient()
   const { data: target, error: targetError } = await admin.auth.admin.getUserById(childId)
   if (targetError || !target.user?.app_metadata?.family_account) {
-    return { error: 'Só podes apagar perfis criados pela família. Contas com email próprio mantêm-se por segurança.' }
+    return { error: 'Só podes apagar perfis criados pela família. Esta conta já existia antes: para a apagar, fala com a coordenação.' }
   }
   const { error } = await admin.auth.admin.deleteUser(childId)
   if (error) return { error: `Não foi possível apagar a conta: ${error.message}` }

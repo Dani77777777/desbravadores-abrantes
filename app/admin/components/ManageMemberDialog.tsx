@@ -24,6 +24,7 @@ import { detectGender } from '@/utils/name-gender'
 import { IMPLAUSIBLE_BIRTH_DATE_MESSAGE, hasImplausibleBirthDate } from '@/utils/birth-date'
 import type { ClubMandate, ClubRoleChange } from '@/lib/cofre-mandates'
 import { MemberMandates } from './MemberMandates'
+import { ParentAccountRequest } from './ParentAccountRequest'
 import { PointsSuggestion } from './PointsSuggestion'
 import { ScheduledRoleChange } from './ScheduledRoleChange'
 
@@ -647,6 +648,10 @@ export function ManageMemberDialog({
                 </Button>
               )}
             </div>
+
+            {isRealCoordenador && !isSelf && (
+              <ParentAccountRequest key={member.id} memberId={member.id} firstName={member.full_name?.split(' ')[0] || 'esta pessoa'} />
+            )}
 
             {isCoordenador && (
               <div className="rounded-xl border border-red-200 bg-red-50/40 p-4 space-y-3">

@@ -11,8 +11,8 @@
 -- Não mostra nomes nem emails, só contagens.
 --
 -- COMO SABE: não há registo das migrações corridas, por isso compara a base com o estado que
--- resulta de correr as 124 migrações pela ordem do README (até supabase-migration-hub-premios.sql, 2026-12-27):
--- 3947 objetos (tabelas, colunas, funções, políticas, permissões, triggers, Realtime…).
+-- resulta de correr as 125 migrações pela ordem do README (até supabase-migration-conta-pai-mae.sql, 2027-01-02):
+-- 3959 objetos (tabelas, colunas, funções, políticas, permissões, triggers, Realtime…).
 -- As funções comparam-se pelo conteúdo, por isso também apanha versões antigas.
 --
 -- MIGRAÇÃO NOVA: este ficheiro foi gerado e tem de voltar a ser gerado. Até lá, uma função que a
@@ -211,7 +211,8 @@ LANGUAGE sql IMMUTABLE AS $vbd$
 121~supabase-migration-hub-vanaduelo.sql~122,123
 122~supabase-migration-hub-transferencias.sql~123
 123~supabase-migration-hub-transferencias-familia.sql~S
-124~supabase-migration-hub-premios.sql~S$dados$, chr(13), ''), '\n') l;
+124~supabase-migration-hub-premios.sql~S
+125~supabase-migration-conta-pai-mae.sql~S$dados$, chr(13), ''), '\n') l;
 $vbd$;
 
 -- Uma linha por objeto: ficheiro ~ tipo ~ nome ~ valor esperado ~ versões antigas (valor@ficheiro).
@@ -4166,7 +4167,19 @@ LANGUAGE sql IMMUTABLE AS $vbd$
 124~s~hub_premios_recebidos.hub_premios_recebidos_tipo_check~3c1040f5
 124~s~hub_premios_recebidos.hub_premios_recebidos_xp_check~413c7e04
 124~s~hub_premios_recebidos.hub_premios_recebidos_pkey~90276e02
-124~p~public.hub_premios_recebidos.Hub: coordenação real lê os prémios recebidos~7097eab2$dados$, chr(13), ''), '\n') l;
+124~p~public.hub_premios_recebidos.Hub: coordenação real lê os prémios recebidos~7097eab2
+125~t~parent_account_requests~
+125~r~parent_account_requests~true
+125~c~parent_account_requests.user_id~uuid not null
+125~c~parent_account_requests.quota_exempt~boolean not null
+125~c~parent_account_requests.requested_by~uuid
+125~c~parent_account_requests.created_at~timestamp with time zone not null
+125~o~parent_account_requests.quota_exempt~b326b506
+125~o~parent_account_requests.created_at~97bc592b
+125~g~parent_account_requests~service_role:DELETE,service_role:INSERT,service_role:SELECT,service_role:UPDATE
+125~s~parent_account_requests.parent_account_requests_pkey~9f59b261
+125~s~parent_account_requests.parent_account_requests_user_id_fkey~2b5aabff
+125~s~parent_account_requests.parent_account_requests_requested_by_fkey~e9325a77$dados$, chr(13), ''), '\n') l;
 $vbd$;
 
 -- O que uma migração tirou e não pode continuar na base.

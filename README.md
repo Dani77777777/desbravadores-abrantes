@@ -48,6 +48,10 @@ Plataforma *mobile-first* de gamificação e gestão do **Clube de Desbravadores
   - Os adultos criam a família, criam perfis de criança (sem email) e convidam outras contas por código/link (`/familia/CÓDIGO`, 48 h, uma utilização).
   - **Todos os adultos da família entram nas contas de todas as crianças** (troca de sessão real na Navbar, com "Voltar para…" por cookie assinado durante 12 h). As crianças não entram nas contas dos adultos.
   - Adulto/Criança segue a idade (18+), mas só a coordenação o muda à mão. A coordenação vê e corrige todas as famílias em Membros → Famílias do clube.
+- **Conta de pai/mãe** (`lib/parent-account.ts`, tabela `parent_account_requests`): para quando uma criança se registou com o email de um adulto, que por isso não consegue criar conta.
+  - A coordenação real faz o pedido em Membros → Gerir → Conta e escolhe se o adulto fica isento de quotas. No Painel da criança aparece um cartão.
+  - O adulto preenche os dados, escolhe a palavra-passe e confirma um código enviado para esse email. O email passa para a conta nova dele; a criança mantém a conta (XP, Gold, histórico, palavra-passe) e fica na família dele, sem email ou com um próprio.
+  - Se um passo falhar, tudo volta ao que estava e o pedido continua ativo.
 
 ### Painel do membro (`/`)
 - Nível, XP, Gold e medalha de investidura.
@@ -365,7 +369,7 @@ npm run lint
 ### Projeto novo: um só ficheiro
 [`supabase-schema-completo.sql`](supabase-schema-completo.sql) cria **toda** a base de dados de uma vez, numa só transação:
 
-- 7 enums, 132 tabelas, 5 vistas, 291 funções/RPCs, 44 triggers, 96 índices e 207 políticas RLS (mais 9 no storage);
+- 7 enums, 133 tabelas, 5 vistas, 291 funções/RPCs, 44 triggers, 96 índices e 207 políticas RLS (mais 9 no storage);
 - as permissões exatas (incluindo as permissões por coluna do `anon` e as RPCs só para o `service_role`);
 - o trigger que cria o perfil quando alguém se regista (`on_auth_user_created`);
 - os buckets `imagens` (público: avatares e produtos da loja) e `cofre-comprovativos` (privado: comprovativos do Cofre), com as suas políticas;
@@ -481,6 +485,7 @@ Não há ferramenta de migrações: cada `supabase-*.sql` na raiz é corrido à 
 71. `-hub-transferencias` (precisa da 70, das épocas do ranking e das mudanças de cargo; se voltares a correr a 66, a 70 ou a `-classes-and-announcements`, corre esta outra vez; testes em `supabase-teste-hub-transferencias.sql`)
 72. `-hub-transferencias-familia` (precisa da 71; sempre que voltares a correr a 66, a 68, a 70 ou a 71, corre a 71 e esta a seguir; testes em `supabase-teste-hub-transferencias-familia.sql`)
 73. `-hub-premios` (precisa da 66 e da 46/47; não mexe nas outras do hub; se voltares a correr a `-points-security-audit`, a `-audit-helper-label`, a `-audit-vanasketch` ou a `-audit-pergunta-semana`, corre esta outra vez; testes em `supabase-teste-hub-premios.sql`)
+74. `-conta-pai-mae` (precisa da `-club-families` e da `-cofre-quotas`)
 
 (`-x` = `supabase-migration-x.sql`.)
 </details>

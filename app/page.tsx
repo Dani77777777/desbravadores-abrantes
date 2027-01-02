@@ -11,6 +11,9 @@ import { TripAssignments, type TripAssignmentRow } from '@/components/dashboard/
 import { pendingRsvpCount } from '@/utils/event-rsvp'
 import { User, Trophy, Coins, Megaphone, History, ListChecks, CheckCircle2, Clock, ShieldCheck, Hourglass, CalendarCheck, AlertTriangle, Receipt, Ticket, Wallet } from 'lucide-react'
 import { switchableAccounts } from '@/lib/family-accounts'
+import { parentCardFor } from '@/lib/parent-account'
+import { createServiceClient } from '@/utils/supabase/service'
+import { ParentAccountCard } from '@/components/family/ParentAccountCard'
 import { hasImplausibleBirthDate } from '@/utils/birth-date'
 import { displayFont } from '@/components/landing/fonts'
 import { SiteFooter } from '@/components/landing/SiteFooter'
@@ -205,6 +208,9 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
     (account) => account.relation === 'child' && hasImplausibleBirthDate(account.birthDate)
   )
 
+  // Pedido da coordenação: a criança usa o email do pai ou da mãe, que cria aqui a conta dele.
+  const parentCard = await parentCardFor(createServiceClient(), user)
+
   const level = Math.floor(profile.total_xp / 1000) + 1
   const xpInLevel = profile.total_xp % 1000
 
@@ -363,6 +369,9 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
       {/* ── Conteúdo ──────────────────────────────────────────── */}
       <div className="relative -mt-10 rounded-t-[2.5rem] bg-stone-50 pb-20 pt-10">
         <main className="mx-auto max-w-7xl space-y-10 px-4 sm:px-6 lg:px-8">
+          {/* Sempre montado (mesmo sem pedido): a mensagem final fica no ecrã depois de criada a conta */}
+          <ParentAccountCard email={parentCard?.email ?? null} childName={profile.full_name} displayClass={D} />
+
           {/* Tenda e boleias da próxima saída (só aparece depois de a liderança publicar) */}
           <TripAssignments rows={(tripRows || []) as TripAssignmentRow[]} userId={user.id} displayClass={D} />
 

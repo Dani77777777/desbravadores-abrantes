@@ -159,6 +159,10 @@ function LoginContent() {
               O link é válido durante 1 hora. Depois disso a conta por confirmar é apagada e tens de te registar outra vez.
             </p>
             <p className="mt-1 text-sm text-stone-400">Não encontras? Espreita a pasta de spam.</p>
+            {/* Neutra de propósito: não confirma se o email já tem conta. */}
+            <p className="mt-3 rounded-2xl bg-amber-50 p-3 text-sm text-amber-900 ring-1 ring-inset ring-amber-200">
+              Se o email não chegar, pode já haver uma conta com ele (por exemplo, a do teu filho ou filha). Fala com a coordenação, que te ajuda a criar a tua.
+            </p>
             <button
               type="button"
               onClick={() => { setSentTo(null); setIsSignUp(false) }}
